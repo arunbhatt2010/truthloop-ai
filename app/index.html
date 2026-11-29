@@ -2519,6 +2519,7 @@ START NEW PATTERN
   </div>
   <nav id="tlQuickMenu" class="tl-quick-menu" hidden aria-label="TruthLoop links">
     <a href="/how-to-use-truthloop.html">How TruthLoop Works &amp; Report Generation</a>
+    <a href="/supported-investigation-sources.html">Supported Sources &amp; Limitations</a>
     <a href="/TruthLoop_AI_Pre_Due_Diligence_Article.html" target="_blank" rel="noopener">Pre-Due-Diligence Guide for Investors &amp; Founders</a>
     <a href="/privacy.html">Privacy Policy</a>
     <a href="/terms.html">Terms</a>
@@ -3677,7 +3678,7 @@ function validateLoop7ReportReady(reportText){
   return true;
 }
 async function recoverLoop7ReportAfterUiError(error, context){
-  console.error("LOOP7_POST_RESPONSE_UI_ERROR", {context, error});
+  console.error("LOOP7_POST_RESPONSE_UI_ERROR", {context});
 
   const report = String(latestTruthLoopReport || "").trim();
   if(!report){
@@ -3697,7 +3698,7 @@ async function recoverLoop7ReportAfterUiError(error, context){
       await showPaywall();
       return;
     } catch(accessError) {
-      console.error("LOOP7_ACCESS_UI_RECOVERY_FAILED", accessError);
+      console.error("LOOP7_ACCESS_UI_RECOVERY_FAILED");
       const box = document.getElementById("loop7Processing");
       if(box){
         box.innerHTML = `
@@ -3712,7 +3713,7 @@ async function recoverLoop7ReportAfterUiError(error, context){
   try {
     outputBox.innerHTML = renderLoop7Report(report);
   } catch(renderError) {
-    console.error("LOOP7_REPORT_FORMAT_RENDER_FAILED", renderError);
+    console.error("LOOP7_REPORT_FORMAT_RENDER_FAILED");
     const escapedReport = report.replace(/[&<>"']/g, char => ({
       "&":"&amp;", "<":"&lt;", ">":"&gt;", "\"":"&quot;", "'":"&#39;"
     }[char]));
@@ -3734,15 +3735,16 @@ async function recoverLoop7ReportAfterUiError(error, context){
     if(typeof window.setTruthLoopMenuVisibility === "function") window.setTruthLoopMenuVisibility(true);
     saveJourney();
   } catch(uiError) {
-    console.warn("LOOP7_POST_REPORT_UI_RECOVERY_PARTIAL", uiError);
+    console.warn("LOOP7_POST_REPORT_UI_RECOVERY_PARTIAL");
   }
 }
 
 function showLoop7ProcessingError(error){
   stopLoop7ReportAnimation();
 
-  // Keep technical/API details in the console only. Never expose raw errors or debug text.
-  console.error("LOOP7_PROCESSING_FAILURE_DETAILS", error);
+  // The user receives only the approved, plain-language failure message.
+  // Raw exception details remain on the server when the failure is server-side.
+  console.error("LOOP7_PROCESSING_FAILURE");
   if(!String(latestTruthLoopReport || "").trim()){
     alert("TruthLoop could not generate the investigation report. Please try again.");
   }
@@ -3787,10 +3789,10 @@ function handleLoop7InvestigationFailure(payload){
   const safeUrl = escapeHtml(String(failure.requestedUrl || investigationSource || ""));
   const reasonLabel = escapeHtml(String(failure.reasonLabel || "The primary public source could not be examined."));
   const userMessage = escapeHtml(String(failure.userMessage || "TruthLoop AI could not collect usable public content from the submitted URL. No investigation report has been generated."));
-  const technicalDetail = String(failure.technicalDetail || "").trim();
+  // Only the approved, user-facing explanation is rendered here.
+  // Technical details, internal codes, HTTP diagnostics and stack traces are never displayed.
   const recommendedAction = escapeHtml(String(failure.recommendedAction || "Check the URL and try again, or submit another supported public URL."));
   const supportedSourcesMessage = escapeHtml(String(failure.supportedSourcesMessage || "TruthLoop AI currently supports investigations through public websites, GitHub, LinkedIn and X. Other platforms are not currently supported."));
-  const safeTechnicalDetail = technicalDetail ? escapeHtml(technicalDetail) : "";
 
   // A collection failure is not a report. Clear report state before persisting
   // the journey so refresh/recovery cannot restore a stale report or paywall.
@@ -3840,7 +3842,6 @@ function handleLoop7InvestigationFailure(payload){
       <div style="padding:13px 14px;margin:12px 0;border-radius:11px;background:rgba(2,6,23,.48);border:1px solid rgba(148,163,184,.16);">
         <div style="font-size:11px;font-weight:800;letter-spacing:.8px;text-transform:uppercase;color:#fbbf24;margin-bottom:4px;">Why it failed</div>
         <div style="font-weight:700;color:#fff;">${reasonLabel}</div>
-        ${safeTechnicalDetail ? `<div style="margin-top:7px;color:#aebbd0;font-size:13px;overflow-wrap:anywhere;">${safeTechnicalDetail}</div>` : ""}
         ${safeUrl ? `<div style="margin-top:8px;color:#94a3b8;font-size:12px;overflow-wrap:anywhere;">Submitted URL: ${safeUrl}</div>` : ""}
       </div>
       <div style="padding:13px 14px;margin:12px 0;border-radius:11px;background:rgba(2,6,23,.30);border:1px solid rgba(148,163,184,.14);">
@@ -3854,15 +3855,14 @@ function handleLoop7InvestigationFailure(payload){
   `;
 
   try{
+    // Keep analytics aggregate-only; internal failure codes and platform diagnostics
+    // remain in private server logs and are not forwarded to third-party analytics.
     track("loop7_primary_collection_failed", {
-      report_mode: mode,
-      failure_code: String(failure.code || "PRIMARY_INVESTIGATION_FAILED"),
-      failure_reason: String(failure.reasonCode || "unknown"),
-      source_platform: String(failure.platform || "unknown")
+      report_mode: mode
     });
-  }catch(trackError){ console.warn("LOOP7_FAILURE_ANALYTICS_ERROR", trackError); }
+  }catch(trackError){ console.warn("LOOP7_FAILURE_ANALYTICS_ERROR"); }
 
-  try{ saveJourney(); }catch(saveError){ console.warn("LOOP7_FAILURE_STATE_SAVE_ERROR", saveError); }
+  try{ saveJourney(); }catch(saveError){ console.warn("LOOP7_FAILURE_STATE_SAVE_ERROR"); }
 
   const editButton = document.getElementById("tlFailureEditUrlBtn");
   if(editButton){
@@ -3888,9 +3888,9 @@ function tlReportPaywallDiagnostic(stage, detail){
   try{
     const oldPanel = document.getElementById("tlReportPaywallDiagnostics");
     if(oldPanel) oldPanel.remove();
-    console.debug("TL_REPORT_PAYWALL_DIAGNOSTIC", stage, detail === undefined ? "" : detail);
+    console.debug("TL_REPORT_PAYWALL_DIAGNOSTIC", stage);
   }catch(diagnosticError){
-    console.warn("TL_REPORT_PAYWALL_DIAGNOSTIC_FAILED", diagnosticError);
+    console.warn("TL_REPORT_PAYWALL_DIAGNOSTIC_FAILED");
   }
 }
 /* TL_REPORT_TO_PAYWALL_DIAGNOSTICS_END */
@@ -3994,7 +3994,7 @@ async function startDirectLoop7Report(profileLinkOverride = ""){
     }
   }catch(error){
     tlReportPaywallDiagnostic("DIRECT_LOOP7_ERROR", error);
-    console.error("DIRECT_LOOP7_ERROR", error);
+    console.error("DIRECT_LOOP7_ERROR");
 
     // Do not turn a received final report into an investigation failure merely
     // because a later frontend helper or report-rendering step throws.
@@ -4003,11 +4003,10 @@ async function startDirectLoop7Report(profileLinkOverride = ""){
     // authoritative recovery source even if fetchLoop7Investigation did not return.
     if((directFinalReplyReceived || String(latestTruthLoopReport || "").trim()) && String(latestTruthLoopReport || "").trim()){
       console.warn("DIRECT_LOOP7_FINAL_REPORT_PRESERVED", {
-        replyChars: String(latestTruthLoopReport).length,
-        error
+        replyChars: String(latestTruthLoopReport).length
       });
       try { stopLoop7ReportAnimation(); } catch(stopError) {
-        console.warn("DIRECT_LOOP7_PROGRESS_STOP_ERROR", stopError);
+        console.warn("DIRECT_LOOP7_PROGRESS_STOP_ERROR");
       }
 
       if(!loop7Unlocked && !TL_TEMPORARY_TEST_BYPASS){
@@ -4019,7 +4018,7 @@ async function startDirectLoop7Report(profileLinkOverride = ""){
           tlReportPaywallDiagnostic("RECOVERY_SHOW_PAYWALL_RESOLVED");
         }catch(recoveryError){
           tlReportPaywallDiagnostic("DIRECT_LOOP7_PAYWALL_RECOVERY_ERROR", recoveryError);
-          console.error("DIRECT_LOOP7_PAYWALL_RECOVERY_ERROR", recoveryError);
+          console.error("DIRECT_LOOP7_PAYWALL_RECOVERY_ERROR");
         }
       }
       if(loop7Unlocked || TL_TEMPORARY_TEST_BYPASS){
@@ -4028,7 +4027,7 @@ async function startDirectLoop7Report(profileLinkOverride = ""){
           try{
             outputBox.innerHTML = renderLoop7Report(latestTruthLoopReport);
           }catch(renderError){
-            console.error("DIRECT_LOOP7_RECOVERY_RENDER_ERROR", renderError);
+            console.error("DIRECT_LOOP7_RECOVERY_RENDER_ERROR");
             const escapedReport = String(latestTruthLoopReport).replace(/[&<>"']/g, char => ({
               "&":"&amp;", "<":"&lt;", ">":"&gt;", "\"":"&quot;", "'":"&#39;"
             }[char]));
@@ -4045,7 +4044,7 @@ async function startDirectLoop7Report(profileLinkOverride = ""){
           if(composer) composer.style.display = "block";
           if(typeof window.setTruthLoopMenuVisibility === "function") window.setTruthLoopMenuVisibility(true);
         }catch(recoveryUiError){
-          console.warn("DIRECT_LOOP7_POST_REPORT_UI_RECOVERY_ERROR", recoveryUiError);
+          console.warn("DIRECT_LOOP7_POST_REPORT_UI_RECOVERY_ERROR");
         }
       }
     }else{
@@ -4135,7 +4134,7 @@ async function fetchLoop7Investigation(profileLink, reportMode = "conversation")
   const requestKey = normalizedUrl.toLowerCase();
   if(loop7ApiRequestInFlight){
     if(loop7ApiRequestInFlight.key === requestKey){
-      console.warn("LOOP7_DUPLICATE_CALL_SUPPRESSED", {mode, url:requestKey, reason:"same_request_in_flight"});
+      console.warn("LOOP7_DUPLICATE_CALL_SUPPRESSED", {mode, reason:"same_request_in_flight"});
       return loop7ApiRequestInFlight.promise;
     }
     throw new Error("Another Loop 7 report is already being generated. Please wait for it to finish.");
@@ -4158,7 +4157,7 @@ async function fetchLoop7Investigation(profileLink, reportMode = "conversation")
     localStorage.setItem(cooldownKey, String(now));
   }catch(error){
     if(error && /already requested|Another Loop 7 report/.test(String(error.message || ""))) throw error;
-    console.warn("LOOP7_COOLDOWN_STORAGE_UNAVAILABLE", String(error?.message || error));
+    console.warn("LOOP7_COOLDOWN_STORAGE_UNAVAILABLE");
   }
 
   const promise = fetchLoop7InvestigationOnce(normalizedUrl, mode);
@@ -4208,9 +4207,9 @@ async function fetchLoop7InvestigationOnce(profileLink, reportMode = "conversati
       status: response.status,
       elapsedMs: Date.now() - loop7DiagnosticStartedAt
     });
-    let detail = "";
-    try { detail = (await response.text()).trim().slice(0,240); } catch (_) {}
-    throw new Error(`Loop 7 API failed (${response.status})${detail ? ": " + detail : ""}`);
+    // Do not copy server diagnostics into a browser exception or console.
+    // The server retains the underlying error details in its private logs.
+    throw new Error("The investigation service could not complete this request.");
   }
 
   const contentType = loop7ResponseContentType;
@@ -4229,12 +4228,12 @@ async function fetchLoop7InvestigationOnce(profileLink, reportMode = "conversati
     try {
       captureEvidenceSourceRegistry(payload);
     } catch(registryError) {
-      console.warn("LOOP7_FINAL_REGISTRY_CAPTURE_ERROR", registryError);
+      console.warn("LOOP7_FINAL_REGISTRY_CAPTURE_ERROR");
     }
     try {
       saveJourney();
     } catch(storageError) {
-      console.error("LOOP7_FINAL_REPORT_SAVE_ERROR", storageError);
+      console.error("LOOP7_FINAL_REPORT_SAVE_ERROR");
     }
 
     console.info("LOOP7_FINAL_PAYLOAD_PRESERVED", {
@@ -4287,7 +4286,7 @@ async function fetchLoop7InvestigationOnce(profileLink, reportMode = "conversati
         );
       }
       try{ handleLoop7ProgressPayload(payload); }
-      catch(progressError){ console.warn("LOOP7_PROGRESS_UPDATE_ERROR", progressError); }
+      catch(progressError){ console.warn("LOOP7_PROGRESS_UPDATE_ERROR"); }
     };
 
     // First support an ordinary JSON response body.
@@ -4297,7 +4296,7 @@ async function fetchLoop7InvestigationOnce(profileLink, reportMode = "conversati
       rawBodyWasJson = true;
       consumeFallbackPayload(JSON.stringify(jsonPayload));
     }catch(parseError){
-      if(rawBodyWasJson) console.warn("LOOP7_RESPONSE_FALLBACK_PARSE_ERROR", parseError);
+      if(rawBodyWasJson) console.warn("LOOP7_RESPONSE_FALLBACK_PARSE_ERROR");
     }
 
     // If it was not JSON, parse the complete body as SSE frames. This also
@@ -4332,7 +4331,6 @@ async function fetchLoop7InvestigationOnce(profileLink, reportMode = "conversati
     }
     if(recoveredServerError) {
       console.error("TL_LOOP7_DIAG_NON_STREAMING_SERVER_ERROR", {
-        message: String(recoveredServerError.message || "").slice(0, 240),
         elapsedMs: Date.now() - loop7DiagnosticStartedAt
       });
       throw recoveredServerError;
@@ -4420,7 +4418,7 @@ async function fetchLoop7InvestigationOnce(profileLink, reportMode = "conversati
     try{
       handleLoop7ProgressPayload(payload);
     }catch(error){
-      console.warn("LOOP7_PROGRESS_UPDATE_ERROR", error);
+      console.warn("LOOP7_PROGRESS_UPDATE_ERROR");
     }
   };
 
@@ -4470,10 +4468,10 @@ async function fetchLoop7InvestigationOnce(profileLink, reportMode = "conversati
         try {
           const cancelResult = reader.cancel();
           if(cancelResult && typeof cancelResult.catch === "function"){
-            cancelResult.catch(cancelError => console.warn("LOOP7_FINAL_STREAM_CANCEL_WARNING", cancelError));
+            cancelResult.catch(cancelError => console.warn("LOOP7_FINAL_STREAM_CANCEL_WARNING"));
           }
         } catch(cancelError) {
-          console.warn("LOOP7_FINAL_STREAM_CANCEL_WARNING", cancelError);
+          console.warn("LOOP7_FINAL_STREAM_CANCEL_WARNING");
         }
         if(investigationFailurePayload){
           console.info("LOOP7_INVESTIGATION_FAILURE_STREAM_RETURNED", {
@@ -4498,7 +4496,6 @@ async function fetchLoop7InvestigationOnce(profileLink, reportMode = "conversati
     // badly afterwards. Keep the error only if no complete report is recovered.
     streamReadError = error;
     console.error("TL_LOOP7_DIAG_SSE_READ_ERROR", {
-      message: String(error?.message || error || "Unknown stream read error").slice(0, 240),
       chunks: loop7DiagnosticChunkCount,
       decodedChars: loop7DiagnosticDecodedChars,
       elapsedMs: Date.now() - loop7DiagnosticStartedAt
@@ -4531,7 +4528,6 @@ async function fetchLoop7InvestigationOnce(profileLink, reportMode = "conversati
   }
   if(serverStreamError) {
     console.error("TL_LOOP7_DIAG_SSE_SERVER_ERROR", {
-      message: String(serverStreamError.message || "").slice(0, 240),
       elapsedMs: Date.now() - loop7DiagnosticStartedAt
     });
     throw serverStreamError;
@@ -4580,14 +4576,9 @@ acquisitionContext: {
     
 if(!res.ok){    
 const errorText=await res.text();    
-console.error("API ERROR:",errorText);    
+console.error("API_REQUEST_FAILED");    
 return { reply:"Server error 😃" };    
 }    
-  console.log("SENDING:", {  
-messages,  
-loopLevel,  
-currentCategory  
-});  
 const data = await res.json();
   captureEvidenceSourceRegistry(data);  
  if (data.platformCard) {
@@ -4597,12 +4588,12 @@ const data = await res.json();
     return;
 
   } 
-console.log("API RESPONSE:", data);
+console.info("API_RESPONSE_RECEIVED");
 return data;  
     
 }catch(err){    
     
-console.error("FETCH FAIL:",err);    
+console.error("API_NETWORK_REQUEST_FAILED");    
 return { reply:"Network error 😃" };    
     
 }    
@@ -6435,12 +6426,12 @@ async function showPaywall(){
             });
             unlockLoop7Report("razorpay");
           } catch(verifyError) {
-            console.error("RAZORPAY_SERVER_VERIFICATION_FAILED", verifyError);
+            console.error("RAZORPAY_SERVER_VERIFICATION_FAILED");
             track("razorpay_payment_verification_failed", {
               payment_method:"razorpay", currency:paymentCurrency,
               report_mode:reportMode, ...paymentAnalyticsContext()
             });
-            console.warn("PAYMENT_VERIFICATION_NOTICE", verifyError.message || "Payment verification is pending.");
+            console.warn("PAYMENT_VERIFICATION_NOTICE");
             razorpayBtn.disabled = false;
             razorpayBtn.dataset.tlPaymentBusy = "0";
             razorpayBtn.innerText = originalButtonText;
@@ -6461,8 +6452,8 @@ async function showPaywall(){
       });
       rzp.open();
     } catch(error) {
-      console.error("RAZORPAY_ORDER_OR_CHECKOUT_ERROR", error);
-      console.warn("RAZORPAY_CHECKOUT_NOTICE", error.message || "Unable to start Razorpay checkout.");
+      console.error("RAZORPAY_ORDER_OR_CHECKOUT_ERROR");
+      console.warn("RAZORPAY_CHECKOUT_NOTICE");
       razorpayBtn.disabled = false;
       razorpayBtn.dataset.tlPaymentBusy = "0";
       razorpayBtn.innerText = originalButtonText;
@@ -6558,7 +6549,7 @@ function restoreSavedDirectReportArchive(){
     investigationSource = saved.investigationSource || "";
     temp.innerHTML = renderLoop7Report(saved.report);
   }catch(error){
-    console.error("TL_DIRECT_REPORT_ARCHIVE_RESTORE_FAILED", error);
+    console.error("TL_DIRECT_REPORT_ARCHIVE_RESTORE_FAILED");
     return false;
   }finally{
     evidenceSourceRegistry = previousRegistry;
@@ -6841,7 +6832,7 @@ if (loopLevel === 7) {
     }
 
   } catch (error) {
-    console.error("RESTORED_LOOP7_ERROR", error);
+    console.error("RESTORED_LOOP7_ERROR");
     await recoverLoop7ReportAfterUiError(error, "restored_journey");
   }
 
@@ -6953,7 +6944,7 @@ document.getElementById("profileBelief").innerText =
 
       return;
     } catch(error) {
-      console.error("LOOP7_ERROR", error);
+      console.error("LOOP7_ERROR");
       await recoverLoop7ReportAfterUiError(error, "in_progress_journey");
       isLoading = false;
       nextBtn.disabled = false;
@@ -6992,7 +6983,7 @@ userReply.innerHTML=`<div class="tl-user-label">You</div><div class="tl-user-tex
 activeBodyForNewLoop.appendChild(userReply);
 if(loopIndicator && !activeBodyForNewLoop.contains(loopIndicator)) activeBodyForNewLoop.appendChild(loopIndicator);
 const data=await callAPI();
-console.log("CALL API RESULT:", data);
+console.info("CALL_API_RESULT_RECEIVED");
 if(data && typeof data.reply === "string" && data.reply.trim()){
   track("loop_response_received", {loop: loopLevel});
 }
@@ -7031,7 +7022,7 @@ if (loopLevel >= 7) {
 try{
     // showShareCard(data.reply);
 }catch(e){
-    console.log("share error", e);
+    console.warn("SHARE_ACTION_FAILED");
 }
 
 // Duplicate call bhi comment
@@ -7264,7 +7255,7 @@ function saveJourney() {
         : 0
     });
   } catch(error) {
-    console.error("JOURNEY_MEMORY_SAVE_ERROR", error);
+    console.error("JOURNEY_MEMORY_SAVE_ERROR");
   }
 }
 
@@ -7289,7 +7280,7 @@ function loadJourney() {
     const parsed = JSON.parse(saved);
     return parsed && typeof parsed === "object" ? parsed : null;
   } catch(error) {
-    console.error("JOURNEY_MEMORY_LOAD_ERROR", error);
+    console.error("JOURNEY_MEMORY_LOAD_ERROR");
     return null;
   }
 }
@@ -7476,12 +7467,12 @@ async function startLinkedInOAuth() {
 
         }
 
-        console.warn("LINKEDIN_OAUTH_FAILED", data.reason || "OAuth failed.");
+        console.warn("LINKEDIN_OAUTH_FAILED");
 
     } catch (err) {
 
-        console.error(err);
-        console.warn("LINKEDIN_CONNECTION_FAILED", err);
+        console.error("LINKEDIN_OAUTH_REQUEST_FAILED");
+        console.warn("LINKEDIN_CONNECTION_FAILED");
 
     }
 
@@ -7930,7 +7921,7 @@ TRUTHLOOP_TEMP_ERUDA_DEBUGGER_END
         form.appendChild(message);
       }
       message.textContent="Sorry, feedback could not be sent. Please try again.";
-      console.warn("TRUTHLOOP_FEEDBACK_EMAIL_FAILED",error?.message || error);
+      console.warn("TRUTHLOOP_FEEDBACK_EMAIL_FAILED");
     }
   });
 })();
