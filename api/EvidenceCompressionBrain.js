@@ -28,7 +28,7 @@
 const MAX_TOTAL_PACKAGE_CHARS = 1600000;
 const ECB_OUTPUT_LIMIT = 1600000;
 const ECB_TRANSPORT_LIMIT = 1600000;
-const MAX_PCF_WEBSITE_CONTENT_CHARS = 1350000;
+const MAX_PCF_WEBSITE_CONTENT_CHARS = 1500000;
 const MAX_ADDITIONAL_PLATFORM_CONTENT_CHARS = 100000;
 const MAX_INPUT_PACKAGE_CHARS = 10000000;
 
@@ -409,7 +409,10 @@ const selectChecklistWebsitePages = (items, limit = MAX_WEBSITE_SOURCES) => {
 const compressWebsitePageToBudget = (content, maxChars) => {
   const original = String(content || "");
   if (!original || original.length <= maxChars) return original;
-  const sentenceAllowance = Math.min(5000, Math.max(100, Math.ceil(Math.max(250, maxChars) / 60)));
+  // Permit enough complete sentences to use the allocated website budget.
+  // A 5,000-sentence ceiling could discard large amounts of valid evidence
+  // even when the page was only slightly above the 1.5M combined cap.
+  const sentenceAllowance = Math.min(30000, Math.max(100, Math.ceil(Math.max(250, maxChars) / 60)));
   const selected = meaningfulText(original, Math.max(250, maxChars), sentenceAllowance);
   if (selected && selected.length <= maxChars) return selected;
   return original.slice(0, Math.max(250, maxChars)).trimEnd();
@@ -1071,8 +1074,25 @@ async function loadEvidenceCompressionBrain({
       ? linkedinEvidence.source
       : {};
 
-  // LinkedIn profile details are intentionally not part of this evidence contract.
-  const profileInput = null;
+  // Preserve an actually collected LinkedIn profile as a traceable source.
+  // A URL-only placeholder is not evidence and must not create a source record.
+  const linkedinProfileCandidate =
+    (linkedinEvidence?.profile && typeof linkedinEvidence.profile === "object" ? linkedinEvidence.profile : null) ||
+    (linkedinSource?.linkedinProfile && typeof linkedinSource.linkedinProfile === "object" ? linkedinSource.linkedinProfile : null) ||
+    (linkedinSource?.profile && typeof linkedinSource.profile === "object" ? linkedinSource.profile : null);
+  const hasLinkedInProfileDetails = !!(linkedinProfileCandidate && [
+    linkedinProfileCandidate.name, linkedinProfileCandidate.fullName,
+    linkedinProfileCandidate.headline, linkedinProfileCandidate.about,
+    linkedinProfileCandidate.description, linkedinProfileCandidate.summary,
+    linkedinProfileCandidate.bio, linkedinProfileCandidate.currentCompany,
+    linkedinProfileCandidate.company, linkedinProfileCandidate.location,
+    linkedinProfileCandidate.industry, linkedinProfileCandidate.website,
+    linkedinProfileCandidate.websiteUrl, linkedinProfileCandidate.followersCount,
+    linkedinProfileCandidate.followers, linkedinProfileCandidate.connectionsCount,
+    linkedinProfileCandidate.connections, linkedinProfileCandidate.employeeCount,
+    linkedinProfileCandidate.companySize, linkedinProfileCandidate.size
+  ].some(value => value !== null && value !== undefined && String(value).trim() !== ""));
+  const profileInput = hasLinkedInProfileDetails ? linkedinProfileCandidate : null;
 
   const postsInput =
     Array.isArray(linkedinEvidence?.posts)
@@ -1155,7 +1175,7 @@ async function loadEvidenceCompressionBrain({
       linkedinPostsSelected: linkedinPostsInput.length,
       linkedinArticlesAvailable: 0,
       linkedinArticlesSelected: 0,
-      linkedinProfileSelected: false,
+      linkedinProfileSelected: !!profileInput,
       githubSelected: !!githubInput,
       xProfileSelected: !!xInput, xPostsSelected: xPostsInput.length,
       redditProfileSelected: false, redditPostsSelected: 0, redditCollection: "disabled"
@@ -1304,7 +1324,14 @@ async function loadEvidenceCompressionBrain({
         connectionsCount:
           profileInput?.connectionsCount ??
           linkedinEvidence?.connectionsCount ??
-          null
+          null,
+        website:
+          firstText(profileInput?.website, profileInput?.websiteUrl).slice(0, 500) || null,
+        industry:
+          firstText(profileInput?.industry).slice(0, 180) || null,
+        companySize:
+          firstText(profileInput?.companySize, profileInput?.size, profileInput?.employeeRange).slice(0, 120) || null,
+        employeeCount: profileInput?.employeeCount ?? null
       }
     : null;
 
