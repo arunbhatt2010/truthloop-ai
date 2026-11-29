@@ -722,15 +722,36 @@ let investigationState = {
         if (truthLoopPackage) crossEvidenceInput.truthLoopPackage = truthLoopPackage;
 
         const crossEvidencePackage = await loadCrossEvidenceBrain(crossEvidenceInput);
+        if (crossEvidencePackage?.investigationFailure === true) {
+          // Preserve the structured, approved customer explanation from CEB.
+          // Never forward internal reason codes, technicalDetail, HTTP diagnostics,
+          // actor errors, stack traces or raw backend messages to the browser.
+          const sourceFailure = crossEvidencePackage.failure || {};
+          const publicFailurePayload = {
+            type: "investigation_failure",
+            investigationFailure: true,
+            failure: {
+              reasonLabel: String(sourceFailure.reasonLabel || "The primary public source could not be examined."),
+              userMessage: String(sourceFailure.userMessage || "TruthLoop AI could not collect usable public content from the submitted URL. No investigation report has been generated."),
+              recommendedAction: String(sourceFailure.recommendedAction || "Check the URL or submit another supported public URL."),
+              requestedUrl: String(sourceFailure.requestedUrl || profileLink || ""),
+              supportedSourcesMessage: String(sourceFailure.supportedSourcesMessage || "TruthLoop AI currently supports investigations through public websites, GitHub, LinkedIn and X. Other platforms are not currently supported.")
+            }
+          };
+          console.warn("LOOP7_PRIMARY_SOURCE_REJECTED", JSON.stringify({
+            platform: sourceFailure.platform || null,
+            reasonCode: sourceFailure.reasonCode || null,
+            retryable: !!sourceFailure.retryable
+          }));
+          if (wantsLoop7Progress && loop7StreamStarted) {
+            sendLoop7Progress(publicFailurePayload);
+            endLoop7ProgressStream();
+            return;
+          }
+          return res.status(200).json(publicFailurePayload);
+        }
         if (!crossEvidencePackage || crossEvidencePackage.success !== true) {
-          throw new Error(
-            `CEB_FAILED: ${JSON.stringify({
-              success: crossEvidencePackage?.success ?? null,
-              sourcesProcessed: crossEvidencePackage?.sourcesProcessed ?? null,
-              sourcesSucceeded: crossEvidencePackage?.sourcesSucceeded ?? null,
-              errors: crossEvidencePackage?.errors ?? null
-            })}`
-          );
+          throw new Error("CEB_FAILED: Cross-evidence collection did not complete.");
         }
 
         publicEvidencePackage =
