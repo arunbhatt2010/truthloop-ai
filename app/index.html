@@ -5566,47 +5566,79 @@ function selectPaywallFreeFinding(reportText){
   ];
   const parsed = parseLoop7ReportSections(reportText, sections);
 
-  // Only these sections may supply the free finding. Prefer substantive
-  // consistency, accountability, track-record and capability findings before
-  // an independent-validation gap, so the preview does not lead with absence
-  // of external records when the report contains stronger evidenced findings.
-  const criteria = {
-    4: /independent|corroborat|third[- ]party|not independently|self[- ]published|unverified|validation|relationship|partner|not found|supporting evidence/gi,
-    5: /over time|historical|evolution|consistent|consistency|contradict|inconsisten|dated|timeline|shift|trend|not provided|no material/gi,
-    6: /risk|limitation|not found|complaint|dispute|regulatory|security|accountab|reliance|self[- ]reported|unverified|not independently/gi,
-    2: /action|track record|dated|contribution|release|delivered|published|milestone|evidence|not found/gi,
-    3: /capability|execution|demonstrat|technical|implementation|deployment|architecture|operational|documented|evidence/gi
-  };
-  const priority = [5,6,2,3,4];
-  const countMatches = (text, regex) => (String(text || '').match(regex) || []).length;
-  const isAhaCandidate = (body, sectionIndex) => {
-    const text = String(body || '').replace(/<[^>]*>/g, ' ').replace(/\s+/g, ' ').trim();
-    if(text.length < 180) return false;
+  // Do not default the free preview to Section 06. The previous fixed priority
+  // could surface favourable chronology while a material contradiction,
+  // execution gap or risk sat in another section. Rank evidence-cited findings
+  // across Sections 01–07 by decision relevance. Section 08 is a synthesis and
+  // is deliberately excluded to avoid repeating the same finding twice.
+  const candidateIndexes = [0,1,2,3,4,5,6];
+  const clean = value => String(value || '')
+    .replace(/<[^>]*>/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+  const count = (text, regex) => (text.match(regex) || []).length;
+
+  const scoreFinding = (body, sectionIndex) => {
+    const text = clean(body);
+    if(text.length < 160) return null;
     const sourceRefs = new Set((text.match(/\bSOURCE_\d{1,3}\b/gi) || []).map(x => x.toUpperCase()));
-    const signalCount = countMatches(text, criteria[sectionIndex]);
-    const hasEvidenceAnchor = sourceRefs.size >= 1 || /https?:\/\/|dated evidence|public record|source reference/i.test(text);
-    return hasEvidenceAnchor && signalCount >= 3;
+    const hasEvidenceAnchor = sourceRefs.size > 0 || /https?:\/\/|dated evidence|public record|source reference/i.test(text);
+    if(!hasEvidenceAnchor) return null;
+
+    // A statement that explicitly says no contradiction was found is not itself
+    // an adverse finding and must not receive contradiction priority.
+    const adverseText = text
+      .replace(/\b(?:no|not any|without)\s+(?:(?:material|confirmed|clear|direct)\s+)?(?:contradictions?|inconsistencies?|discrepancies|conflicts?)\b/gi, ' ')
+      .replace(/\b(?:did not|does not|do not|could not)\s+(?:identify|find|establish|detect)\s+(?:any\s+)?(?:material\s+)?(?:contradictions?|inconsistencies?|discrepancies|conflicts?)\b/gi, ' ');
+
+    let score = 0;
+    // Most material: directly evidenced contradictions and incompatible records.
+    score += Math.min(30, count(adverseText, /\bconfirmed contradiction\b|\bmaterial(?:ly)? conflict(?:s|ed|ing)?\b|\bcontradict(?:s|ed|ory|ion)\b|\bdiscrepanc(?:y|ies)\b/gi) * 12);
+    score += Math.min(18, count(adverseText, /\bpotential inconsisten(?:cy|cies)\b|\bunresolved difference\b|\bmaterial gap\b|\bdoes not match\b|\bdoes not align\b|\bdiverg(?:e|es|ed|ence)\b/gi) * 7);
+    score += Math.min(15, count(adverseText, /\bmissed commitment\b|\bmissed deadline\b|\breversed\b|\bwithdrawn\b|\bfailed to deliver\b|\bdelayed\b|\bcomplaint\b|\bdispute\b|\bregulatory action\b|\bsecurity incident\b|\bunresolved issue\b/gi) * 5);
+    score += Math.min(12, count(adverseText, /\bnot independently verified\b|\binsufficient evidence\b|\bnot found in collected\b|\bno independent record\b|\bnot substantiated\b|\bnot demonstrated\b|\bunknown\b/gi) * 3);
+
+    // Reward verifiable substance, not positive adjectives, repetition, source
+    // volume, consistency words, or chronology on their own.
+    score += Math.min(10, count(text, /\b(?:independently corroborated|independently verified|measured|audited|documented outcome|paid usage|retention rate|revenue|gross margin|repeat purchase|customer adoption)\b/gi) * 2);
+    score += Math.min(4, sourceRefs.size);
+    if(sectionIndex === 6 && score === 0) return null;
+    return {score, textLength:text.length, sourceCount:sourceRefs.size};
   };
 
-  // First take the strongest qualifying section in the requested priority order.
-  for(const index of priority){
-    const body = parsed.bodies[index] || '';
-    if(isAhaCandidate(body, index)){
-      return {index, title:sections[index].title, body, fallback:false};
-    }
+  const ranked = candidateIndexes
+    .map(index => {
+      const body = parsed.bodies[index] || '';
+      const quality = scoreFinding(body, index);
+      return quality ? {index, title:sections[index].title, body, ...quality} : null;
+    })
+    .filter(Boolean)
+    .sort((a,b) => b.score - a.score || b.sourceCount - a.sourceCount || b.textLength - a.textLength || a.index - b.index);
+
+  if(ranked.length){
+    const selected = ranked[0];
+    return {index:selected.index, title:selected.title, body:selected.body, fallback:false};
   }
 
-  // If none meets the Aha threshold, use the first non-empty section from the
-  // same permitted priority list. This is a real report finding, not invented copy.
-  for(const index of priority){
-    const body = parsed.bodies[index] || '';
-    if(body.trim()){
-      return {index, title:sections[index].title, body, fallback:true};
-    }
+  // If no material issue or independently evidenced outcome qualifies, use the
+  // most substantive cited section rather than automatically choosing Section 06.
+  const fallbackCandidates = candidateIndexes
+    .map(index => {
+      const body = parsed.bodies[index] || '';
+      const text = clean(body);
+      if(text.length < 100) return null;
+      const sourceCount = new Set((text.match(/\bSOURCE_\d{1,3}\b/gi) || []).map(x => x.toUpperCase())).size;
+      return sourceCount ? {index, title:sections[index].title, body, textLength:text.length, sourceCount} : null;
+    })
+    .filter(Boolean)
+    .sort((a,b) => b.sourceCount - a.sourceCount || b.textLength - a.textLength || a.index - b.index);
+
+  if(fallbackCandidates.length){
+    const selected = fallbackCandidates[0];
+    return {index:selected.index, title:selected.title, body:selected.body, fallback:true};
   }
   return null;
 }
-
 function renderPaywallFreeFinding(reportText){
   const selected = selectPaywallFreeFinding(reportText);
   if(!selected) return '';
