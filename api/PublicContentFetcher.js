@@ -1810,37 +1810,100 @@ function removeSearchDuplicatesAgainstFirstParty(externalSources = [], firstPart
 }
 
 
-function shouldQueueUrl(url, rootUrl) {
-    if (!url) return false;
+function shouldQueueUrl(url, websiteRootUrl) {
+    if (!url || !websiteRootUrl) return false;
 
     const platform = detectPlatform(url);
 
-    // Cross-platform discovery belongs to CrossEvidenceBrain.
-    // PCF fetches the requested public profile itself, but it must not
-    // recursively crawl social-platform assets/help/legal/CDN URLs.
+    // PCF may use a LinkedIn profile only as a discovery seed. Once a single
+    // website URL is identified, crawl only that website's host; never crawl
+    // arbitrary external domains or social-platform links from the profile.
     if (platform !== "website") return false;
-    if (!isSameHost(url, rootUrl)) return false;
+    if (!isSameHost(url, websiteRootUrl)) return false;
     if (isLegalUrl(url)) return false;
     if (/\.(?:css|js|mjs|map|png|jpg|jpeg|gif|webp|svg|ico|woff2?|ttf|eot|mp4|mp3|wav|zip|rar|7z|pdf)$/i.test(url)) return false;
 
     return true;
 }
 
-function enqueueUrls(queue, urls, visited, rootUrl) {
+function unwrapLinkedInOutboundUrl(rawUrl, profileUrl) {
+    let candidate = normalizeUrl(rawUrl, profileUrl);
+    if (!candidate) return "";
+
+    // LinkedIn wraps external website links in /redir/redirect?url=...
+    // Unwrap those links without fetching or trusting any LinkedIn tracking data.
+    for (let attempt = 0; attempt < 2; attempt++) {
+        try {
+            const parsed = new URL(candidate);
+            if (!/\.linkedin\.com$/i.test(parsed.hostname) || !/\/redir\/redirect\/?$/i.test(parsed.pathname)) break;
+            const outbound = parsed.searchParams.get("url") || parsed.searchParams.get("target") || "";
+            if (!outbound) break;
+            candidate = normalizeUrl(outbound, profileUrl);
+            if (!candidate) return "";
+        } catch {
+            return "";
+        }
+    }
+
+    return detectPlatform(candidate) === "website" ? candidate : "";
+}
+
+function discoverWebsiteUrlFromLinkedInHtml(html = "", profileUrl = "") {
+    const candidates = [];
+    const anchorPattern = /<a\b([^>]*)>([\s\S]*?)<\/a>/gi;
+    let match;
+
+    while ((match = anchorPattern.exec(String(html))) && candidates.length < MAX_LINKS) {
+        const attributes = match[1] || "";
+        const href = attributes.match(/\bhref\s*=\s*["']([^"']+)["']/i)?.[1] || "";
+        if (!href) continue;
+
+        const label = decodeHtml([
+            attributes.match(/\b(?:aria-label|title|data-control-name)\s*=\s*["']([^"']+)["']/i)?.[1] || "",
+            stripTags(match[2] || "")
+        ].join(" ")).replace(/\s+/g, " ").trim();
+        const url = unwrapLinkedInOutboundUrl(href, profileUrl);
+        if (!url) continue;
+
+        candidates.push({ url, label });
+    }
+
+    const deduped = [...new Map(candidates.map(item => [item.url, item])).values()];
+    if (!deduped.length) return { websiteUrl: "", candidates: [] };
+
+    const labelled = deduped.filter(item => /\b(official\s+)?(company\s+)?website\b|\bweb\s*site\b|\bhomepage\b|\bportfolio\b|\bvisit\s+(my\s+)?site\b|\bcompany\s+site\b/i.test(item.label));
+    const preferred = labelled.length ? labelled : deduped;
+    const distinctHosts = [...new Set(preferred.map(item => {
+        try { return new URL(item.url).hostname.replace(/^www\./i, "").toLowerCase(); }
+        catch { return ""; }
+    }).filter(Boolean))];
+
+    // Do not guess when the profile exposes multiple equally plausible sites.
+    if (distinctHosts.length !== 1) {
+        return { websiteUrl: "", candidates: deduped.map(item => ({ url: item.url, label: item.label.slice(0, 120) })) };
+    }
+
+    return {
+        websiteUrl: preferred[0].url,
+        candidates: deduped.map(item => ({ url: item.url, label: item.label.slice(0, 120) }))
+    };
+}
+
+function enqueueUrls(queue, urls, visited, websiteRootUrl) {
     const existing = new Set(queue);
 
     for (const url of urls) {
-        const normalized = normalizeUrl(url, rootUrl);
+        const normalized = normalizeUrl(url, websiteRootUrl);
         if (!normalized) continue;
         if (visited.has(normalized)) continue;
         if (existing.has(normalized)) continue;
-        if (!shouldQueueUrl(normalized, rootUrl)) continue;
+        if (!shouldQueueUrl(normalized, websiteRootUrl)) continue;
 
         queue.push(normalized);
         existing.add(normalized);
     }
 
-    sortQueue(queue, rootUrl);
+    if (websiteRootUrl) sortQueue(queue, websiteRootUrl);
 }
 
 export async function acquirePublicContent({
@@ -1850,22 +1913,33 @@ export async function acquirePublicContent({
         ? profileLinks.map(value => normalizeUrl(value)).filter(Boolean)
         : [];
     const rootUrl = requested[0] || "";
+    const rootPlatform = detectPlatform(rootUrl);
     const queue = [...requested];
     const visited = new Set();
     const sources = [];
     const discoveredSitemaps = new Set();
     let sitemapSeeded = false;
+    let websiteRootUrl = rootPlatform === "website" ? rootUrl : "";
+    let websiteDiscovery = {
+        enabled: rootPlatform === "linkedin",
+        requestedLinkedInUrl: rootPlatform === "linkedin" ? rootUrl : null,
+        websiteRootUrl: websiteRootUrl || null,
+        candidateCount: 0,
+        candidates: [],
+        status: rootPlatform === "linkedin" ? "awaiting_profile_fetch" : "not_applicable"
+    };
 
-    // First discover sitemap content for the supplied website.
-    if (rootUrl && detectPlatform(rootUrl) === "website") {
-        const sitemapUrls = await discoverSitemapUrls(rootUrl);
+    // Preserve the existing website-primary route exactly. LinkedIn-primary
+    // requests discover a website only after fetching the supplied profile.
+    if (websiteRootUrl) {
+        const sitemapUrls = await discoverSitemapUrls(websiteRootUrl);
         for (const sitemapUrl of sitemapUrls) discoveredSitemaps.add(sitemapUrl);
-        enqueueUrls(queue, sitemapUrls, visited, rootUrl);
+        enqueueUrls(queue, sitemapUrls, visited, websiteRootUrl);
         sitemapSeeded = true;
     }
 
     // Always keep the explicit user-provided URLs at the front.
-    sortQueue(queue, rootUrl);
+    if (websiteRootUrl) sortQueue(queue, websiteRootUrl);
     for (const requestedUrl of requested.reverse()) {
         const index = queue.indexOf(requestedUrl);
         if (index > -1) queue.splice(index, 1);
@@ -1904,6 +1978,39 @@ export async function acquirePublicContent({
 
             sources.push(source);
 
+            // A LinkedIn profile is a discovery seed, not a website evidence
+            // page. Extract its explicitly labelled external website link, then
+            // crawl only that discovered website host.
+            if (rootPlatform === "linkedin" && normalizeUrl(url) === normalizeUrl(rootUrl) && !source.fetchFailure) {
+                const discovery = discoverWebsiteUrlFromLinkedInHtml(html, rootUrl);
+                websiteDiscovery.candidateCount = discovery.candidates.length;
+                websiteDiscovery.candidates = discovery.candidates.slice(0, 12);
+                if (discovery.websiteUrl) {
+                    websiteRootUrl = discovery.websiteUrl;
+                    websiteDiscovery.websiteRootUrl = websiteRootUrl;
+                    websiteDiscovery.status = "website_discovered";
+                    queue.push(websiteRootUrl);
+                    if (!sitemapSeeded) {
+                        const sitemapUrls = await discoverSitemapUrls(websiteRootUrl);
+                        for (const sitemapUrl of sitemapUrls) discoveredSitemaps.add(sitemapUrl);
+                        enqueueUrls(queue, sitemapUrls, visited, websiteRootUrl);
+                        sitemapSeeded = true;
+                    }
+                } else {
+                    websiteDiscovery.status = discovery.candidates.length > 1
+                        ? "ambiguous_website_links"
+                        : "website_link_not_found";
+                }
+                console.log("PCF_LINKEDIN_WEBSITE_DISCOVERY", JSON.stringify(websiteDiscovery));
+            }
+
+            // When a LinkedIn outbound URL is a short redirect, use its final
+            // public website origin as the crawl boundary after the first fetch.
+            if (rootPlatform === "linkedin" && websiteRootUrl && source.platform === "website" && !isSameHost(source.sourceUrl, websiteRootUrl)) {
+                websiteRootUrl = normalizeUrl(source.sourceUrl) || websiteRootUrl;
+                websiteDiscovery.websiteRootUrl = websiteRootUrl;
+            }
+
             // Never use links embedded in an error/login/challenge page as
             // crawl seeds. If the submitted primary URL fails, stop collection
             // immediately; failed secondary pages are skipped independently.
@@ -1933,18 +2040,19 @@ export async function acquirePublicContent({
             .filter(Boolean)
     ],
     visited,
-    rootUrl
+    websiteRootUrl || rootUrl
 );
             // Sitemap discovery is seeded once for the root website.
             // Do not refetch the same sitemap set for every internal page.
             if (
                 !sitemapSeeded &&
                 source.platform === "website" &&
-                isSameHost(source.sourceUrl, rootUrl)
+                websiteRootUrl &&
+                isSameHost(source.sourceUrl, websiteRootUrl)
             ) {
                 const sitemapUrls = await discoverSitemapUrls(source.sourceUrl);
                 for (const sitemapUrl of sitemapUrls) discoveredSitemaps.add(sitemapUrl);
-                enqueueUrls(queue, sitemapUrls, visited, rootUrl);
+                enqueueUrls(queue, sitemapUrls, visited, websiteRootUrl);
                 sitemapSeeded = true;
             }
         } catch (error) {
@@ -1986,8 +2094,9 @@ export async function acquirePublicContent({
     // Public-web discovery starts only after the submitted first-party site
     // has been fetched. Search hits are candidates; only successfully fetched
     // original pages are retained as evidence sources.
+    const webSearchRootUrl = websiteRootUrl || (rootPlatform === "website" ? rootUrl : "");
     let webSearchDiscovery = {
-        enabled: PCF_WEB_SEARCH_ENABLED && detectPlatform(rootUrl) === "website",
+        enabled: PCF_WEB_SEARCH_ENABLED && !!webSearchRootUrl,
         queries: [],
         providerResultCounts: {},
         providerErrors: {},
@@ -1997,15 +2106,15 @@ export async function acquirePublicContent({
         duplicateAudit: []
     };
 
-    const firstPartyRoot = sources.find(source =>
-        normalizeUrl(source?.requestedUrl || source?.sourceUrl || "") === rootUrl && !source?.fetchFailure
-    ) || null;
+    const firstPartyRoot = webSearchRootUrl ? (sources.find(source =>
+        normalizeUrl(source?.requestedUrl || source?.sourceUrl || "") === webSearchRootUrl && !source?.fetchFailure
+    ) || null) : null;
 
     if (webSearchDiscovery.enabled && firstPartyRoot) {
         try {
-            const discovered = await discoverPublicWebSearchHits(firstPartyRoot, rootUrl);
-            const fetchedExternalSources = await fetchExternalSearchEvidence(discovered.hits, rootUrl);
-            const deduplicated = removeSearchDuplicatesAgainstFirstParty(fetchedExternalSources, sources, rootUrl);
+            const discovered = await discoverPublicWebSearchHits(firstPartyRoot, webSearchRootUrl);
+            const fetchedExternalSources = await fetchExternalSearchEvidence(discovered.hits, webSearchRootUrl);
+            const deduplicated = removeSearchDuplicatesAgainstFirstParty(fetchedExternalSources, sources, webSearchRootUrl);
             sources.push(...deduplicated.sources);
             webSearchDiscovery = {
                 ...webSearchDiscovery,
@@ -2035,7 +2144,7 @@ export async function acquirePublicContent({
         console.log("PCF_PUBLIC_WEB_SEARCH_SKIPPED", JSON.stringify({
             enabled: webSearchDiscovery.enabled,
             firstPartyRootAvailable: !!firstPartyRoot,
-            reason: !PCF_WEB_SEARCH_ENABLED ? "PCF_WEB_SEARCH_DISABLED" : "PRIMARY_SOURCE_UNAVAILABLE_OR_NON_WEBSITE"
+            reason: !PCF_WEB_SEARCH_ENABLED ? "PCF_WEB_SEARCH_DISABLED" : "NO_DISCOVERED_WEBSITE_ROOT"
         }));
     }
 
@@ -2081,7 +2190,7 @@ export async function acquirePublicContent({
 
     const filteredEvidence = filterWebsiteEvidenceSources(
         finalSources,
-        rootUrl
+        websiteRootUrl || rootUrl
     );
 
     console.log(
@@ -2116,6 +2225,7 @@ export async function acquirePublicContent({
         externalWebSourceCount: filteredEvidence.externalWebSourceCount,
         firstPartyWebsiteSourceCount: filteredEvidence.firstPartyWebsiteSourceCount,
         webSearchDiscovery,
+        websiteDiscovery,
         targetWebsitePageCount: MAX_SOURCES,
         websitePageCategoryCounts: filteredEvidence.websitePageCategoryCounts,
         maxFetchAttempts: MAX_FETCH_ATTEMPTS,
@@ -2475,6 +2585,7 @@ const contentInventoryPackage = buildContentInventoryPackage(sources);
         externalWebSourceCount: rawPackage?.externalWebSourceCount ?? sources.filter(item => item?.sourceRole === "external_public_web" || item?.discoveryOrigin === "public_web_search").length,
         firstPartyWebsiteSourceCount: rawPackage?.firstPartyWebsiteSourceCount ?? null,
         webSearchDiscovery: rawPackage?.webSearchDiscovery || {},
+        websiteDiscovery: rawPackage?.websiteDiscovery || {},
         sources
     };
 }
