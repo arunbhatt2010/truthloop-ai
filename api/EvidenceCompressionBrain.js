@@ -42,7 +42,7 @@ const MAX_WEBSITE_SOURCES = 50;
 const MAX_WEBSITE_SCRAPER_SOURCES = Number.POSITIVE_INFINITY; // Legacy stream retained for compatibility; CEB website crawler is disabled.
 const MAX_LINKEDIN_POSTS = 10;
 const MIN_LINKEDIN_POSTS = 1;
-const MAX_LINKEDIN_ARTICLES = 0;
+const MAX_LINKEDIN_ARTICLES = 1; // Retain the latest collected LinkedIn article when available.
 const MAX_X_POSTS = Number.POSITIVE_INFINITY;
 const MAX_REDDIT_POSTS = 0;
 
@@ -1101,8 +1101,14 @@ async function loadEvidenceCompressionBrain({
         ? linkedinSource.posts
         : [];
 
-  // LinkedIn articles are excluded; the requested evidence is the latest posts only.
-  const articlesInput = [];
+  // Preserve the latest collected LinkedIn article as a separate evidence item.
+  // The Actor already normalizes article rows; ECB selects at most one latest item.
+  const articlesInput =
+    Array.isArray(linkedinEvidence?.articles)
+      ? linkedinEvidence.articles
+      : Array.isArray(linkedinSource?.articles)
+        ? linkedinSource.articles
+        : [];
 
   const githubInput =
     universalPackage?.githubEvidence &&
@@ -1173,8 +1179,8 @@ async function loadEvidenceCompressionBrain({
       websiteScraperMaxAllowed: MAX_WEBSITE_SCRAPER_SOURCES,
       linkedinPostsAvailable: postsInput.length,
       linkedinPostsSelected: linkedinPostsInput.length,
-      linkedinArticlesAvailable: 0,
-      linkedinArticlesSelected: 0,
+      linkedinArticlesAvailable: articlesInput.length,
+      linkedinArticlesSelected: linkedinArticlesInput.length,
       linkedinProfileSelected: !!profileInput,
       githubSelected: !!githubInput,
       xProfileSelected: !!xInput, xPostsSelected: xPostsInput.length,
