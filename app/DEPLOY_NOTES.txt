@@ -1,22 +1,20 @@
-TRUTHLOOP AI — USER-FACING ERROR PRIVACY UPDATE
+TruthLoop AI — Duplicate Loop 7 Request Guard
+Date: 29 November 2026
 
-Package contents (original project paths preserved):
-- app/index.html
-- api/chat.js
-
-Deployment:
-1. Replace the existing app/index.html with the app/index.html from this package.
-2. Replace the existing api/chat.js with the api/chat.js from this package.
-3. Keep supported-investigation-sources.html at the public root. It is already published and is not included in this package.
+Deploy these two files to their existing project paths:
+- app/index.html  -> replace the existing app/index.html
+- api/chat.js     -> replace the existing api/chat.js
 
 What changed:
-- The investigation-failure screen no longer renders technicalDetail or internal diagnostics.
-- Loop 7 progress/error responses now send only approved plain-language messages and do not send stack traces, raw provider error bodies, internal stages, or provider identifiers.
-- The server keeps its detailed investigation/provider diagnostics in server-side logs.
-- The updated frontend no longer prints full Loop 7 request/response data or raw exception objects in the affected error paths.
-- The existing menu link to /supported-investigation-sources.html is retained.
+1. Canonical URL identity treats www/non-www, trailing slash, URL fragments, and common tracking parameters as the same investigation target.
+2. A browser-wide active investigation lock blocks a second Loop 7 run from another tab or after a page refresh. It uses the Web Locks API where supported and a persistent localStorage lease as the refresh-safe backstop.
+3. The prior v1 five-minute same-URL cooldown is still honored and migrated forward; the new code also writes the old cooldown key for compatibility with tabs that still have the prior JavaScript loaded.
+4. Each Loop 7 POST carries a unique request ID and a stable browser-profile session ID for private request correlation.
+5. chat.js adds a best-effort same-instance server-side guard for concurrent requests from the same browser profile to the same normalized target. It does not block a different browser/user from investigating the same public target. Vercel serverless instances are isolated, so this is supplemental; the browser lock is the primary cross-tab/refresh protection.
+6. Duplicate-block messages are user-friendly. No provider, scraping source, evidence budget, report section, payment rule, or fallback provider was removed or changed.
 
-What was not changed:
-- Evidence collection behavior, supported sources, evidence limits, report structure, or LinkedIn article settings.
-- Pricing and payment verification logic.
-- No live deployment was performed. Deploy both files to the matching paths in the project.
+Important:
+- Close any already-open TruthLoop tabs before testing the new deployment, because old loaded pages may still run old JavaScript.
+- For a clean test, open one fresh tab, submit one URL once, and keep that tab open until the result is returned.
+- If a tab is refreshed or closed while a request is active, the persistent browser lock may remain for up to 8 minutes to prevent a second billable run.
+- This is client/browser-level protection plus a same-warm-instance server backstop, not a globally durable cross-instance idempotency database. A globally guaranteed server-side dedupe would require shared persistent storage (for example, Redis/KV/DB), which is not present in the supplied files.
