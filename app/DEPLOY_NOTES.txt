@@ -1,0 +1,22 @@
+TRUTHLOOP AI — USER-FACING ERROR PRIVACY UPDATE
+
+Package contents (original project paths preserved):
+- app/index.html
+- api/chat.js
+
+Deployment:
+1. Replace the existing app/index.html with the app/index.html from this package.
+2. Replace the existing api/chat.js with the api/chat.js from this package.
+3. Keep supported-investigation-sources.html at the public root. It is already published and is not included in this package.
+
+What changed:
+- The investigation-failure screen no longer renders technicalDetail or internal diagnostics.
+- Loop 7 progress/error responses now send only approved plain-language messages and do not send stack traces, raw provider error bodies, internal stages, or provider identifiers.
+- The server keeps its detailed investigation/provider diagnostics in server-side logs.
+- The updated frontend no longer prints full Loop 7 request/response data or raw exception objects in the affected error paths.
+- The existing menu link to /supported-investigation-sources.html is retained.
+
+What was not changed:
+- Evidence collection behavior, supported sources, evidence limits, report structure, or LinkedIn article settings.
+- Pricing and payment verification logic.
+- No live deployment was performed. Deploy both files to the matching paths in the project.
