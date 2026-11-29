@@ -906,12 +906,12 @@ let investigationState = {
           stack: String(e?.stack || "").slice(0, 6000)
         }));
         if (wantsLoop7Progress && loop7StreamStarted) {
+          // Keep full diagnostics in private server logs above. Only the safe
+          // customer-facing message is sent over the progress stream.
           sendLoop7Progress({
             type: "error",
             phase: "evidence",
-            message: "Public evidence preparation failed.",
-            error: String(e?.message || e).slice(0, 1000),
-            stage: "LOOP7_EVIDENCE_PIPELINE"
+            message: "We couldn't prepare the public evidence for this investigation. Please try again shortly."
           });
           endLoop7ProgressStream();
           return;
@@ -2319,18 +2319,14 @@ try {
       sendLoop7Progress({
         type: "error",
         phase: "report",
-        message: "LOOP7 AI request failed.",
-        error: "PROVIDER_REQUEST_FAILED",
-        stage: "LOOP7_AI_FETCH"
+        message: "The investigation report couldn't be generated right now. Please try again shortly."
       });
       endLoop7ProgressStream();
       return;
     }
 
     return res.status(500).json({
-      reply: "LOOP7 AI request failed.",
-      error: "PROVIDER_REQUEST_FAILED",
-      stage: "LOOP7_AI_FETCH"
+      reply: "The investigation report couldn't be generated right now. Please try again shortly."
     });
   }
 
@@ -2380,24 +2376,14 @@ if (loopLevel === 7 && !response?.ok) {
     sendLoop7Progress({
       type: "error",
       phase: "report",
-      message: "The investigation could not be completed right now. Your progress is preserved; please try again shortly.",
-      error: "PROVIDER_REQUEST_FAILED",
-      stage: "LOOP7_AI_HTTP",
-      provider: selectedLoop7Provider
+      message: "The investigation could not be completed right now. Your progress is preserved; please try again shortly."
     });
     endLoop7ProgressStream();
     return;
   }
 
   return res.status(500).json({
-    reply: "AI service busy. Please try again.",
-    error: aiErrorBody,
-    stage: "LOOP7_AI_HTTP",
-    provider: selectedLoop7Provider,
-    diagnostic: {
-      attempts: loop7AttemptCount,
-      lastProviderError: loop7LastProviderError
-    }
+    reply: "The investigation could not be completed right now. Your progress is preserved; please try again shortly."
   });
 }
 
@@ -3241,9 +3227,7 @@ return res.status(200).json(finalPayload);
       sendLoop7Progress({
         type: "error",
         phase: "server",
-        message: "The investigation could not be completed.",
-        error: error?.message || String(error),
-        stage: "SERVER_CRASH"
+        message: "We couldn't complete the investigation because of a temporary service issue. Please try again shortly."
       });
       endLoop7ProgressStream();
       return;
@@ -3265,9 +3249,7 @@ return res.status(200).json(finalPayload);
     }
 
     return res.status(500).json({
-      reply:"SERVER CRASH",
-      error:error.message,
-      stack:error.stack
+      reply: "We couldn't complete the investigation because of a temporary service issue. Please try again shortly."
     });
 
   }
