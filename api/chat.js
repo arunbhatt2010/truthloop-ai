@@ -532,9 +532,26 @@ let investigationState = {
     let compressedEvidencePackage = null;
 
     /* ==========================================
-       LOOP 7 PROGRESS STREAM
+       LOOP 7 RESPONSE TRANSPORT
+       Direct public-profile reports return one complete JSON payload.
+       The frontend already supports JSON and SSE responses. Keeping the
+       large Direct Report payload out of the SSE stream avoids the final-frame
+       backpressure/handoff failure observed on mobile/Vercel.
+       Guided conversation reports retain their existing progress SSE stream.
     ========================================== */
-    wantsLoop7Progress = loopLevel === 7 && progress === true;
+    wantsLoop7Progress =
+      loopLevel === 7 &&
+      progress === true &&
+      reportMode !== "direct";
+
+    console.log("LOOP7_RESPONSE_TRANSPORT", JSON.stringify({
+      reportMode,
+      progressRequested: progress === true,
+      selectedTransport: wantsLoop7Progress ? "sse" : "json",
+      reason: loopLevel === 7 && reportMode === "direct"
+        ? "direct_report_uses_single_json_response_for_reliable_final_handoff"
+        : "existing_transport_policy"
+    }));
 
     sendLoop7Progress = (payload = {}) => {
       if (
