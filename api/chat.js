@@ -4,6 +4,26 @@ import { loadEvidenceCompressionBrain }
 from "./EvidenceCompressionBrain.js";
 import { loadCrossEvidenceBrain }
 from "./CrossEvidenceBrain.js";
+
+// Best-effort server-side backstop: serverless instances are isolated, so the
+// browser lock remains the primary cross-tab/refresh protection.
+const loop7ServerActiveRequests = new Map();
+const LOOP7_SERVER_ACTIVE_TTL_MS = 8 * 60 * 1000;
+function canonicalLoop7ServerKey(value){
+  try{
+    const url = new URL(String(value || ""));
+    url.hash = "";
+    url.hostname = url.hostname.toLowerCase().replace(/^www\./i, "");
+    url.pathname = (url.pathname || "/").replace(/\/+$/, "") || "/";
+    for(const key of Array.from(url.searchParams.keys())){
+      if(/^(utm_.+|fbclid|gclid|dclid|msclkid|li_fat_id|mc_cid|mc_eid|ref_src)$/i.test(key)) url.searchParams.delete(key);
+    }
+    url.searchParams.sort();
+    return `${url.hostname}${url.pathname}${url.search}`.toLowerCase();
+  }catch(_){
+    return String(value || "").trim().toLowerCase().replace(/\/+$/, "");
+  }
+}
 export default async function handler(req, res) {
 
   /* =========================
@@ -23,6 +43,10 @@ export default async function handler(req, res) {
   let loop7HeartbeatTimer = null;
   let loop7ClientDisconnected = false;
   let loop7StreamWriteFailure = null;
+  let loop7ClientRequestId = "";
+  let loop7ClientSessionId = "";
+  let loop7ServerLockKey = null;
+  let loop7ServerLockToken = null;
   // Preserve the exact source registry already emitted during report progress.
   // The final payload reuses this request-scoped snapshot if a later package
   // projection is empty or unavailable.
@@ -126,6 +150,44 @@ Use this report as the public-evidence foundation for this conversation. Ground 
     const reportMode = String(requestedReportMode || "conversation").toLowerCase() === "direct"
       ? "direct"
       : "conversation";
+    loop7ClientRequestId = String(body.loop7ClientRequestId || "").slice(0, 100);
+    loop7ClientSessionId = String(body.loop7ClientSessionId || "").slice(0, 120);
+    if(loopLevel === 7){
+      console.log("LOOP7_REQUEST_INGRESS", JSON.stringify({
+        clientRequestId: loop7ClientRequestId || null,
+        reportMode,
+        profileLinkPresent: !!profileLink,
+        browserSessionPresent: !!loop7ClientSessionId,
+        timestamp: new Date().toISOString()
+      }));
+    }
+    if(loopLevel === 7 && profileLink && loop7ClientSessionId){
+      // Scope the guard to one browser profile so two unrelated visitors can
+      // independently investigate the same public company at the same time.
+      const serverKey = `${loop7ClientSessionId}|${canonicalLoop7ServerKey(profileLink)}`;
+      const now = Date.now();
+      const active = loop7ServerActiveRequests.get(serverKey);
+      if(active && now - Number(active.startedAt || 0) < LOOP7_SERVER_ACTIVE_TTL_MS){
+        console.warn("LOOP7_SERVER_DUPLICATE_REQUEST_SUPPRESSED", JSON.stringify({
+          clientRequestId: loop7ClientRequestId || null,
+          firstRequestId: active.clientRequestId || null,
+          ageMs: now - Number(active.startedAt || now)
+        }));
+        return res.status(409).json({
+          type: "error",
+          code: "LOOP7_ALREADY_RUNNING",
+          userMessage: "An investigation for this URL is already running. Return to the original tab and wait for it to finish. No second investigation was started."
+        });
+      }
+      if(active) loop7ServerActiveRequests.delete(serverKey);
+      loop7ServerLockKey = serverKey;
+      loop7ServerLockToken = `${now}_${Math.random().toString(36).slice(2, 12)}`;
+      loop7ServerActiveRequests.set(serverKey, {
+        token: loop7ServerLockToken,
+        startedAt: now,
+        clientRequestId: loop7ClientRequestId || null
+      });
+    }
     if (!Array.isArray(messages)) messages = [];
     if (!messages.length && !(loopLevel === 7 && reportMode === "direct" && profileLink)) {
       return res.status(400).json({ reply: "No input provided" });
@@ -710,6 +772,7 @@ let investigationState = {
         }
 
         console.log("LOOP7_CEB_CALL_START", JSON.stringify({
+          clientRequestId: loop7ClientRequestId || null,
           profileLinkPresent: !!profileLink,
           reportMode,
           truthLoopPackagePresent: !!truthLoopPackage
@@ -3273,5 +3336,12 @@ return res.status(200).json(finalPayload);
       reply: "We couldn't complete the investigation because of a temporary service issue. Please try again shortly."
     });
 
+  } finally {
+    if(loop7ServerLockKey && loop7ServerLockToken){
+      const active = loop7ServerActiveRequests.get(loop7ServerLockKey);
+      if(active && active.token === loop7ServerLockToken){
+        loop7ServerActiveRequests.delete(loop7ServerLockKey);
+      }
+    }
   }
-        }
+}
