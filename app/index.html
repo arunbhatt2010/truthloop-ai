@@ -3107,6 +3107,128 @@ let currentCategory="";
 let waitingForLoop7Bridge = false;
 let isLoading=false;
 let loop7ApiRequestInFlight = null;
+// Loop 7 may take several minutes. Keep one browser-wide lease so a second tab
+// or a page refresh cannot start another billable investigation while one is active.
+const LOOP7_BROWSER_ACTIVE_LOCK_KEY = "truthloop_loop7_browser_active_lock_v2";
+const LOOP7_BROWSER_SESSION_ID_KEY = "truthloop_loop7_browser_session_id_v1";
+const LOOP7_BROWSER_ACTIVE_LOCK_TTL_MS = 8 * 60 * 1000;
+const LOOP7_URL_COOLDOWN_MS = 5 * 60 * 1000;
+const LOOP7_BROWSER_LOCK_NAME = "truthloop-loop7-report-generation";
+
+function createLoop7ClientRequestId(){
+  try{
+    if(window.crypto && typeof window.crypto.randomUUID === "function"){
+      return "tl7_" + window.crypto.randomUUID();
+    }
+  }catch(_){}
+  return "tl7_" + Date.now().toString(36) + "_" + Math.random().toString(36).slice(2,12);
+}
+
+function getLoop7BrowserSessionId(){
+  const existing = String(localStorage.getItem(LOOP7_BROWSER_SESSION_ID_KEY) || "").trim();
+  if(existing) return existing;
+  const created = "browser_" + createLoop7ClientRequestId();
+  localStorage.setItem(LOOP7_BROWSER_SESSION_ID_KEY, created);
+  return created;
+}
+
+function canonicalLoop7RequestKey(value){
+  try{
+    const url = new URL(String(value || ""));
+    url.hash = "";
+    url.hostname = url.hostname.toLowerCase().replace(/^www\./i, "");
+    url.pathname = (url.pathname || "/").replace(/\/+$/, "") || "/";
+    for(const key of Array.from(url.searchParams.keys())){
+      if(/^(utm_.+|fbclid|gclid|dclid|msclkid|li_fat_id|mc_cid|mc_eid|ref_src)$/i.test(key)){
+        url.searchParams.delete(key);
+      }
+    }
+    url.searchParams.sort();
+    return `${url.hostname}${url.pathname}${url.search}`.toLowerCase();
+  }catch(_){
+    return String(value || "").trim().toLowerCase().replace(/\/+$/, "");
+  }
+}
+
+function loop7DuplicateRequestError(message){
+  const error = new Error(message || "Another investigation is already running in this browser. Return to the original tab or wait for it to finish.");
+  error.code = "TL_LOOP7_ALREADY_RUNNING";
+  return error;
+}
+
+function acquireLoop7PersistentBrowserLock(requestKey){
+  const now = Date.now();
+  let existing = null;
+  try{
+    existing = JSON.parse(localStorage.getItem(LOOP7_BROWSER_ACTIVE_LOCK_KEY) || "null");
+  }catch(_){
+    const error = new Error("This browser could not secure the investigation session. Please enable site storage and try again.");
+    error.code = "TL_LOOP7_LOCK_STORAGE_UNAVAILABLE";
+    throw error;
+  }
+
+  if(existing && Number(existing.expiresAt) > now){
+    const error = loop7DuplicateRequestError(
+      "Another investigation is already running in this browser. Return to the original tab. If that tab was closed or refreshed, wait up to 8 minutes before starting again."
+    );
+    error.activeSince = Number(existing.startedAt) || null;
+    throw error;
+  }
+
+  const token = createLoop7ClientRequestId();
+  const record = {
+    token,
+    requestKey: String(requestKey || "").slice(0, 180),
+    startedAt: now,
+    expiresAt: now + LOOP7_BROWSER_ACTIVE_LOCK_TTL_MS
+  };
+  try{
+    localStorage.setItem(LOOP7_BROWSER_ACTIVE_LOCK_KEY, JSON.stringify(record));
+    const verified = JSON.parse(localStorage.getItem(LOOP7_BROWSER_ACTIVE_LOCK_KEY) || "null");
+    if(!verified || verified.token !== token){
+      throw loop7DuplicateRequestError("Another investigation was started in another tab. Please return to that tab and wait for it to finish.");
+    }
+  }catch(error){
+    if(error && error.code) throw error;
+    const storageError = new Error("This browser could not secure the investigation session. Please enable site storage and try again.");
+    storageError.code = "TL_LOOP7_LOCK_STORAGE_UNAVAILABLE";
+    throw storageError;
+  }
+
+  return function releaseLoop7PersistentBrowserLock(){
+    try{
+      const current = JSON.parse(localStorage.getItem(LOOP7_BROWSER_ACTIVE_LOCK_KEY) || "null");
+      if(current && current.token === token) localStorage.removeItem(LOOP7_BROWSER_ACTIVE_LOCK_KEY);
+    }catch(_){}
+  };
+}
+
+async function runLoop7UnderBrowserLock(requestKey, operation){
+  const execute = async () => {
+    const release = acquireLoop7PersistentBrowserLock(requestKey);
+    try{
+      return await operation();
+    }finally{
+      release();
+    }
+  };
+
+  // The Web Locks API serializes tabs atomically where supported. The
+  // localStorage lease above also survives a page refresh/unload.
+  if(navigator.locks && typeof navigator.locks.request === "function"){
+    return navigator.locks.request(
+      LOOP7_BROWSER_LOCK_NAME,
+      {mode:"exclusive", ifAvailable:true},
+      async lock => {
+        if(!lock){
+          throw loop7DuplicateRequestError("Another investigation is already running in another tab. Return to the original tab and wait for it to finish.");
+        }
+        return execute();
+      }
+    );
+  }
+  return execute();
+}
 let latestTruthLoopReport = "";
 let investigationSource = "";
 let profileCards = [];
@@ -3742,6 +3864,38 @@ async function recoverLoop7ReportAfterUiError(error, context){
 function showLoop7ProcessingError(error){
   stopLoop7ReportAnimation();
 
+  const processingBox = document.getElementById("loop7Processing");
+  if(error?.code === "TL_LOOP7_ALREADY_RUNNING"){
+    if(processingBox){
+      processingBox.innerHTML = `
+        <div class="lp7-title">An investigation is already in progress</div>
+        <div class="lp7-sub">TruthLoop prevented a second investigation from starting. Return to the original tab to follow the existing report. If that tab was closed or refreshed, wait up to 8 minutes before starting another investigation.</div>
+      `;
+    }
+    if(paywallBox) paywallBox.style.display = "none";
+    return;
+  }
+  if(error?.code === "TL_LOOP7_LOCK_STORAGE_UNAVAILABLE"){
+    if(processingBox){
+      processingBox.innerHTML = `
+        <div class="lp7-title">We couldn't safely start the investigation</div>
+        <div class="lp7-sub">Your browser is not allowing TruthLoop to secure this request against duplicate processing. Please enable site storage for truthloop.in, close any other TruthLoop investigation tabs, and try again.</div>
+      `;
+    }
+    if(paywallBox) paywallBox.style.display = "none";
+    return;
+  }
+  if(error?.code === "TL_LOOP7_URL_COOLDOWN"){
+    if(processingBox){
+      processingBox.innerHTML = `
+        <div class="lp7-title">This URL was recently investigated</div>
+        <div class="lp7-sub">${escapeHtml(String(error.message || "Please wait before requesting another report for this URL."))}</div>
+      `;
+    }
+    if(paywallBox) paywallBox.style.display = "none";
+    return;
+  }
+
   // The user receives only the approved, plain-language failure message.
   // Raw exception details remain on the server when the failure is server-side.
   console.error("LOOP7_PROCESSING_FAILURE");
@@ -3749,7 +3903,7 @@ function showLoop7ProcessingError(error){
     alert("TruthLoop could not generate the investigation report. Please try again.");
   }
 
-  const box = document.getElementById("loop7Processing");
+  const box = processingBox;
   if(!box) return;
 
   // A later validation/rendering error must not erase report content already received.
@@ -4131,36 +4285,60 @@ async function fetchLoop7Investigation(profileLink, reportMode = "conversation")
   const mode = reportMode === "direct" ? "direct" : "conversation";
   if(!normalizedUrl) throw new Error("A valid public URL is required before report generation.");
 
-  const requestKey = normalizedUrl.toLowerCase();
+  // Canonicalise harmless URL variants (www, trailing slash, tracking params)
+  // so the same public target cannot bypass the duplicate-request protection.
+  const requestKey = canonicalLoop7RequestKey(normalizedUrl);
   if(loop7ApiRequestInFlight){
     if(loop7ApiRequestInFlight.key === requestKey){
       console.warn("LOOP7_DUPLICATE_CALL_SUPPRESSED", {mode, reason:"same_request_in_flight"});
       return loop7ApiRequestInFlight.promise;
     }
-    throw new Error("Another Loop 7 report is already being generated. Please wait for it to finish.");
+    throw loop7DuplicateRequestError("Another Loop 7 report is already being generated. Please wait for it to finish.");
   }
 
-  let urlHash = 2166136261;
-  for(let i = 0; i < requestKey.length; i++){
-    urlHash ^= requestKey.charCodeAt(i);
-    urlHash = Math.imul(urlHash, 16777619);
-  }
-  const cooldownKey = "truthloop_loop7_report_cooldown_v1:" + (urlHash >>> 0).toString(36);
-  const now = Date.now();
-  try{
-    const lastStarted = Number(localStorage.getItem(cooldownKey) || 0);
-    const remainingMs = 5 * 60 * 1000 - (now - lastStarted);
-    if(lastStarted > 0 && remainingMs > 0){
-      const remainingSeconds = Math.ceil(remainingMs / 1000);
-      throw new Error(`A report for this URL was already requested. Please wait ${remainingSeconds} seconds before trying this same URL again.`);
+  const makeUrlHash = value => {
+    let hash = 2166136261;
+    for(let i = 0; i < value.length; i++){
+      hash ^= value.charCodeAt(i);
+      hash = Math.imul(hash, 16777619);
     }
-    localStorage.setItem(cooldownKey, String(now));
-  }catch(error){
-    if(error && /already requested|Another Loop 7 report/.test(String(error.message || ""))) throw error;
-    console.warn("LOOP7_COOLDOWN_STORAGE_UNAVAILABLE");
-  }
+    return (hash >>> 0).toString(36);
+  };
+  const cooldownKey = "truthloop_loop7_report_cooldown_v2:" + makeUrlHash(requestKey);
+  // Migrate/continue honoring the v1 per-URL cooldown written by the previous
+  // deployment. This prevents an in-flight old tab from bypassing the new guard.
+  const legacyCooldownKey = "truthloop_loop7_report_cooldown_v1:" + makeUrlHash(normalizedUrl.toLowerCase());
+  const clientRequestId = createLoop7ClientRequestId();
 
-  const promise = fetchLoop7InvestigationOnce(normalizedUrl, mode);
+  const promise = runLoop7UnderBrowserLock(requestKey, async () => {
+    const now = Date.now();
+    let browserSessionId = "";
+    try{
+      browserSessionId = getLoop7BrowserSessionId();
+      const currentLastStarted = Number(localStorage.getItem(cooldownKey) || 0);
+      const legacyLastStarted = Number(localStorage.getItem(legacyCooldownKey) || 0);
+      const lastStarted = Math.max(currentLastStarted, legacyLastStarted);
+      const remainingMs = LOOP7_URL_COOLDOWN_MS - (now - lastStarted);
+      if(lastStarted > 0 && remainingMs > 0){
+        const remainingSeconds = Math.ceil(remainingMs / 1000);
+        const error = new Error(`A report for this URL was already requested. Please wait ${remainingSeconds} seconds before trying this same URL again.`);
+        error.code = "TL_LOOP7_URL_COOLDOWN";
+        throw error;
+      }
+      // Write both versions for compatibility with tabs still running the prior JS.
+      // Write only after acquiring the browser-wide lock, so a blocked duplicate
+      // attempt does not consume a new URL's cooldown.
+      localStorage.setItem(cooldownKey, String(now));
+      localStorage.setItem(legacyCooldownKey, String(now));
+    }catch(error){
+      if(error && (error.code === "TL_LOOP7_URL_COOLDOWN" || error.code === "TL_LOOP7_ALREADY_RUNNING")) throw error;
+      const storageError = new Error("This browser could not secure the investigation session. Please enable site storage and try again.");
+      storageError.code = "TL_LOOP7_LOCK_STORAGE_UNAVAILABLE";
+      throw storageError;
+    }
+    return fetchLoop7InvestigationOnce(normalizedUrl, mode, clientRequestId, browserSessionId);
+  });
+
   loop7ApiRequestInFlight = {key:requestKey, promise};
   try{
     return await promise;
@@ -4168,12 +4346,12 @@ async function fetchLoop7Investigation(profileLink, reportMode = "conversation")
     if(loop7ApiRequestInFlight?.promise === promise) loop7ApiRequestInFlight = null;
   }
 }
-
-async function fetchLoop7InvestigationOnce(profileLink, reportMode = "conversation"){
+async function fetchLoop7InvestigationOnce(profileLink, reportMode = "conversation", clientRequestId = "", browserSessionId = ""){
   const directMode = reportMode === "direct";
   const loop7DiagnosticStartedAt = Date.now();
   console.info("TL_LOOP7_DIAG_REQUEST_STARTED", {
     reportMode: directMode ? "direct" : "conversation",
+    clientRequestId: clientRequestId || null,
     timestamp: new Date(loop7DiagnosticStartedAt).toISOString()
   });
   const response = await fetch(API_URL,{
@@ -4189,7 +4367,9 @@ async function fetchLoop7InvestigationOnce(profileLink, reportMode = "conversati
       currentCategory: directMode ? "" : currentCategory,
       reportMode: directMode ? "direct" : "conversation",
       progress:true,
-      uiLanguage
+      uiLanguage,
+      loop7ClientRequestId: clientRequestId,
+      loop7ClientSessionId: browserSessionId
     })
   });
 
@@ -4207,8 +4387,16 @@ async function fetchLoop7InvestigationOnce(profileLink, reportMode = "conversati
       status: response.status,
       elapsedMs: Date.now() - loop7DiagnosticStartedAt
     });
-    // Do not copy server diagnostics into a browser exception or console.
-    // The server retains the underlying error details in its private logs.
+    // Only an explicitly approved public message is read from a duplicate guard.
+    // Raw server diagnostics are never copied into the browser exception.
+    let safeFailure = null;
+    if(response.status === 409){
+      try{ safeFailure = await response.clone().json(); }catch(_){}
+    }
+    if(response.status === 409 && safeFailure?.code === "LOOP7_ALREADY_RUNNING"){
+      const duplicateError = loop7DuplicateRequestError(String(safeFailure.userMessage || "Another investigation is already running. Return to the original tab and wait for it to finish."));
+      throw duplicateError;
+    }
     throw new Error("The investigation service could not complete this request.");
   }
 
