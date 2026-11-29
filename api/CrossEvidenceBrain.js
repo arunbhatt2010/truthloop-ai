@@ -534,6 +534,7 @@ async function fetchWebsiteEvidence(primaryUrl) {
         success: true,
         sourceUrl: normalizedUrl,
         publicWebSearch: rawPackage?.webSearchDiscovery || {},
+        websiteDiscovery: rawPackage?.websiteDiscovery || {},
         sources
     };
 }
@@ -1547,7 +1548,28 @@ async function fetchLinkedInFromApify(url = "") {
             ? payload.filter(row => row && typeof row === "object")
             : Array.isArray(payload?.items)
                 ? payload.items.filter(row => row && typeof row === "object")
-                : payload && typeof payload === "object" ? [payload] : [];
+                : payload && typeof payload === "object" && (
+                    payload.type || payload.rowType || payload.profileUrl || payload.companyUrl || payload.url || payload.name || payload.fullName
+                ) ? [payload] : [];
+
+        console.log("APIFY_LINKEDIN_RESPONSE_SHAPE", JSON.stringify({
+            httpStatus: response.status,
+            payloadType: Array.isArray(payload) ? "array" : typeof payload,
+            payloadKeys: payload && typeof payload === "object" && !Array.isArray(payload) ? Object.keys(payload).slice(0, 30) : [],
+            rowCount: rows.length
+        }));
+
+        if (!rows.length) {
+            console.error("APIFY_LINKEDIN_EMPTY_DATASET", JSON.stringify({
+                actorId: APIFY_ACTOR_ID,
+                linkedinUrl: normalizedUrl,
+                httpStatus: response.status,
+                responseChars: rawBody.length,
+                responsePreview: rawBody.slice(0, 500),
+                reason: "Actor request returned no dataset rows; HTTP success is not treated as collected LinkedIn evidence."
+            }));
+            return { success: false, reason: `API Samurai returned 0 LinkedIn dataset rows (HTTP ${response.status}). The profile/posts were not collected.`, source: null };
+        }
 
         const firstText = (...values) => {
             for (const value of values) {
@@ -1572,7 +1594,7 @@ async function fetchLinkedInFromApify(url = "") {
             return isCompanyTarget
                 ? type === "company" || !!row?.companyType || !!row?.employeeCount || !!row?.universalName
                 : type === "profile" || type === "person" || !!row?.fullName || !!row?.firstName;
-        }) || rows[0] || {};
+        }) || {};
 
         const nestedPosts = [
             ...(Array.isArray(targetRow?.recentPosts) ? targetRow.recentPosts : []),
@@ -1672,6 +1694,25 @@ async function fetchLinkedInFromApify(url = "") {
             ...articles.map(row => [titleOf(row), textOf(row)].filter(Boolean).join("\n"))
         ].filter(Boolean).join("\n");
 
+        const hasSubstantiveProfile = !!(
+            profile.name || profile.headline || profile.about || profile.currentCompany ||
+            profile.location || profile.industry || profile.website || profile.followersCount != null ||
+            profile.connectionsCount != null || profile.employeeCount != null
+        );
+
+        if (!hasSubstantiveProfile && posts.length === 0 && articles.length === 0) {
+            console.error("APIFY_LINKEDIN_NO_USABLE_EVIDENCE", JSON.stringify({
+                actorId: APIFY_ACTOR_ID,
+                linkedinUrl: normalizedUrl,
+                rawRows: rows.length,
+                profileRowFound: Object.keys(targetRow).length > 0,
+                selectedPosts: posts.length,
+                selectedArticles: articles.length,
+                responseTypes: rows.map(row => typeOf(row)).slice(0, 12)
+            }));
+            return { success: false, reason: `API Samurai returned ${rows.length} row(s), but none contained usable profile details or post/article content.`, source: null };
+        }
+
         const source = {
             sourceUrl: targetUrl,
             canonicalUrl: targetUrl,
@@ -1686,8 +1727,8 @@ async function fetchLinkedInFromApify(url = "") {
             contentLength: visibleText.length,
             socialLinks: [targetUrl],
             socialProfiles: [targetUrl],
-            linkedinProfile: profile,
-            profile,
+            linkedinProfile: hasSubstantiveProfile ? profile : null,
+            profile: hasSubstantiveProfile ? profile : null,
             posts,
             articles,
             apifyData: rows
@@ -1697,7 +1738,7 @@ async function fetchLinkedInFromApify(url = "") {
 
         console.log("APIFY_LINKEDIN_RESULT_COUNTS", JSON.stringify({
             actorId: APIFY_ACTOR_ID,
-            targetType: profile.entityType,
+            targetType: isCompanyTarget ? "company" : "person",
             targetUrl,
             rawRows: rows.length,
             validUniqueItems: uniqueRows.length,
@@ -3800,11 +3841,59 @@ console.log(
 
     if (primaryPlatform === "linkedin") {
 
-        /*
-         * Primary source itself is LinkedIn.
-         * Use this URL for the single Apify call.
-         */
+        // The Direct LinkedIn Profile entry point already exists. Restore its
+        // PCF leg: fetch the submitted public profile as a discovery seed,
+        // collect the linked official website and its pages, then continue to
+        // the existing CEB LinkedIn Actor and Universal Package path.
         linkedinUrl = primaryUrl;
+        const linkedinPcfResult = await fetchWebsiteEvidence(primaryUrl);
+        let linkedinPcfSources = [];
+
+        if (linkedinPcfResult?.success) {
+            linkedinPcfSources = Array.isArray(linkedinPcfResult.sources) ? linkedinPcfResult.sources : [];
+            websiteSources = linkedinPcfSources.filter(source =>
+                (source?.sourcePlatform || source?.platform || detectPlatform(source?.sourceUrl || source?.canonicalUrl || "")) === "website"
+            );
+            publicWebSearch = linkedinPcfResult.publicWebSearch || {};
+            console.log("CEB_LINKEDIN_PRIMARY_PCF_WEBSITE_AUDIT", JSON.stringify({
+                linkedinUrl: primaryUrl,
+                websiteRootUrl: linkedinPcfResult.websiteDiscovery?.websiteRootUrl || null,
+                websiteDiscoveryStatus: linkedinPcfResult.websiteDiscovery?.status || "unknown",
+                websiteSources: websiteSources.length,
+                websiteContentChars: websiteSources.reduce((sum, source) => sum + String(source?.visibleText || source?.content || "").length, 0),
+                pcfSourceCount: linkedinPcfSources.length,
+                webSearchEnabled: !!linkedinPcfResult.publicWebSearch?.enabled
+            }));
+
+            const linkedinProfileSeed = linkedinPcfSources.find(source =>
+                (source?.sourcePlatform || source?.platform || detectPlatform(source?.sourceUrl || "")) === "linkedin"
+            ) || null;
+            const discoveredLinks = [
+                ...collectLinkedInUrls(linkedinPcfSources),
+                ...(Array.isArray(linkedinProfileSeed?.links) ? linkedinProfileSeed.links : []),
+                ...(Array.isArray(linkedinProfileSeed?.socialLinks) ? linkedinProfileSeed.socialLinks : [])
+            ];
+            const discoveredSocialLinks = Array.isArray(linkedinPcfResult.discoveredSocialLinks)
+                ? linkedinPcfResult.discoveredSocialLinks
+                : [];
+
+            // Keep the user-supplied LinkedIn URL as the Actor target; use PCF
+            // website links only to discover complementary GitHub and X URLs.
+            githubUrl = findGitHubUrl({
+                requestedLinks: [], websiteSources,
+                discoveredLinks, discoveredSocialLinks
+            });
+            xUrl = findPlatformProfileUrl("x", {
+                requestedLinks: [], websiteSources,
+                discoveredLinks, discoveredSocialLinks
+            });
+        } else {
+            console.warn("CEB_LINKEDIN_PRIMARY_PCF_WEBSITE_UNAVAILABLE", JSON.stringify({
+                linkedinUrl: primaryUrl,
+                reason: linkedinPcfResult?.failure?.reasonCode || linkedinPcfResult?.reason || "PCF did not return a usable LinkedIn profile or linked website.",
+                actorWillStillRun: true
+            }));
+        }
 
     } else if (primaryPlatform === "x" || primaryPlatform === "reddit" || primaryPlatform === "github") {
         // X has a configured collector. Reddit is disabled. GitHub is PCF-owned;
@@ -4112,15 +4201,6 @@ console.log(
         );
     }
 
-    if (primaryPlatform === "linkedin" && !linkedinSource) {
-        return buildPrimaryInvestigationFailure({
-            url: primaryUrl,
-            platform: "linkedin",
-            reasonCode: "FETCH_REQUEST_FAILED",
-            technicalDetail: linkedinPrimaryFailureReason || "The submitted LinkedIn profile URL did not produce usable profile evidence."
-        });
-    }
-
     // X is the only social Actor collector configured in CEB. Reddit is disabled.
     const socialTasks = [];
     if (ENABLE_X && xUrl) {
@@ -4192,6 +4272,18 @@ console.log(
         (redditEvidence ? 1 + (redditEvidence.posts?.length || 0) : 0);
 
     const sourcesFailed = sourcesSucceeded > 0 ? 0 : 1;
+
+    if (primaryPlatform === "linkedin" && sourcesSucceeded === 0) {
+        return buildPrimaryInvestigationFailure({
+            url: primaryUrl,
+            platform: "linkedin",
+            reasonCode: "PRIMARY_SOURCE_NOT_FETCHED",
+            technicalDetail: [
+                linkedinPrimaryFailureReason,
+                "PCF did not return website evidence and no GitHub/X/LinkedIn records were available for this attempt."
+            ].filter(Boolean).join(" ")
+        });
+    }
 
     console.log(
         "UNIVERSAL_PACKAGE_DEBUG",
