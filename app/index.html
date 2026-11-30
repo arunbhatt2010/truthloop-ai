@@ -811,6 +811,18 @@ box-shadow:
 #paywallBox .tl-strategic-paywall .tl-paywall-kicker{display:inline-block;margin-bottom:8px;}
 #paywallBox .tl-strategic-paywall .tl-paywall-title{text-align:left;margin:5px 0 8px;max-width:none;}
 #paywallBox .tl-strategic-paywall .tl-paywall-intro{max-width:none;margin:0 0 17px;text-align:left;font-size:14px;}
+#paywallBox .tl-paywall-value-bridge{margin:15px 0 17px;padding:13px;border:1px solid rgba(129,140,248,.22);border-radius:13px;background:linear-gradient(145deg,rgba(79,70,229,.09),rgba(15,23,42,.42));}
+#paywallBox .tl-paywall-value-title{margin:0 0 9px;color:#f8fafc;font-size:15px;font-weight:850;line-height:1.4;}
+#paywallBox .tl-paywall-compare{display:grid;grid-template-columns:1fr 1fr;gap:8px;}
+#paywallBox .tl-paywall-compare-card{min-width:0;padding:10px;border:1px solid rgba(255,255,255,.08);border-radius:10px;background:rgba(2,6,23,.36);}
+#paywallBox .tl-paywall-compare-card.is-free{border-color:rgba(52,211,153,.2);}
+#paywallBox .tl-paywall-compare-label{display:block;margin-bottom:5px;color:#a5b4fc;font-size:9px;font-weight:900;letter-spacing:.9px;}
+#paywallBox .tl-paywall-compare-card.is-free .tl-paywall-compare-label{color:#6ee7b7;}
+#paywallBox .tl-paywall-compare-card strong{display:block;margin-bottom:5px;color:#f8fafc;font-size:12px;line-height:1.4;}
+#paywallBox .tl-paywall-compare-card p{margin:0;color:#cbd5e1;font-size:11.5px;line-height:1.5;}
+#paywallBox .tl-paywall-value-closer{margin:10px 0 0;color:#ddd6fe;font-size:12px;font-weight:700;line-height:1.5;}
+#paywallBox .tl-paywall-source-summary{display:flex;align-items:center;gap:9px;margin:0 0 13px;padding:9px 11px;border:1px solid rgba(125,211,252,.2);border-radius:10px;background:rgba(14,165,233,.055);color:#cbd5e1;font-size:11px;line-height:1.45;}
+#paywallBox .tl-paywall-source-count{flex:0 0 auto;min-width:34px;color:#7dd3fc;font-size:20px;font-weight:900;text-align:center;}
 #paywallBox .tl-strategic-paywall-offer-title{margin:0 0 9px;color:#fff;font-size:15px;font-weight:800;}
 #paywallBox .tl-strategic-paywall-list{display:grid;grid-template-columns:minmax(0,1fr);gap:7px;margin:0;padding:0;list-style:none;}
 #paywallBox .tl-strategic-paywall-list li{position:relative;padding:8px 10px 8px 34px;border:1px solid rgba(255,255,255,.07);border-radius:9px;background:rgba(255,255,255,.035);color:#e5e7eb;font-size:13px;line-height:1.45;}
@@ -825,6 +837,11 @@ box-shadow:
 @media(max-width:520px){
   #paywallBox .tl-strategic-paywall .tl-paywall-title{font-size:23px;}
   #paywallBox .tl-strategic-paywall .tl-paywall-intro{font-size:13px;line-height:1.5;}
+  #paywallBox .tl-paywall-compare{grid-template-columns:1fr;}
+  #paywallBox .tl-paywall-value-bridge{margin:12px 0 14px;padding:11px;}
+  #paywallBox .tl-paywall-value-title{font-size:14px;}
+  #paywallBox .tl-paywall-compare-card{padding:9px;}
+  #paywallBox .tl-paywall-source-summary{font-size:10.5px;}
   #paywallBox .tl-strategic-paywall-offer-title{font-size:14px;}
   #paywallBox .tl-strategic-paywall-list li{font-size:12.5px;padding:9px 9px 9px 32px;}
   #paywallBox .tl-strategic-paywall-download{padding:11px 12px;}
@@ -6436,22 +6453,8 @@ async function showPaywall(){
   }
 
   const directMode = window.tlLoop7ReportMode === "direct";
-  track("paywall_shown",{
-    loop:7,
-    report_mode: directMode ? "direct" : "conversation"
-  });
   const isIndia = userCountry === "IN";
   const displayedPaymentMethod = "razorpay";
-  track("payment_paywall_viewed", {
-    payment_method: displayedPaymentMethod,
-    currency: isIndia ? "INR" : "USD",
-    value: isIndia ? 499 : 9.99,
-    report_mode: directMode ? "direct" : "conversation",
-    ...paymentAnalyticsContext()
-  });
-  if(directMode){
-    track("direct_report_paywall_viewed", {report_mode: "direct", price_inr: 499, price_usd: 9.99, payment_method: displayedPaymentMethod, ...paymentAnalyticsContext()});
-  }
   tlReportPaywallDiagnostic("12 ABOUT_TO_SHOW_PAYWALL_CONTAINER");
   paywallBox.style.display="block";
   tlReportPaywallDiagnostic("13 PAYWALL_CONTAINER_DISPLAY_SET", {display:paywallBox.style.display});
@@ -6479,16 +6482,46 @@ async function showPaywall(){
 
       ${renderPaywallFreeFinding(latestTruthLoopReport)}
 
-      <div class="tl-strategic-paywall-offer-title">Unlock your complete 8-section investigation report:</div>
+      <section class="tl-paywall-value-bridge" aria-label="Difference between the free finding and complete report">
+        <h3 class="tl-paywall-value-title">What the free finding shows — and what the complete report adds</h3>
+        <div class="tl-paywall-compare">
+          <div class="tl-paywall-compare-card is-free">
+            <span class="tl-paywall-compare-label">AVAILABLE NOW · FREE</span>
+            <strong>One evidence-led finding</strong>
+            <p>The selected finding above, with the supporting source references shown in the preview.</p>
+          </div>
+          <div class="tl-paywall-compare-card">
+            <span class="tl-paywall-compare-label">COMPLETE INVESTIGATION</span>
+            <strong>The wider picture across all 8 sections</strong>
+            <p>How the findings relate, reinforce, qualify or remain unverified when read together.</p>
+          </div>
+        </div>
+        <p class="tl-paywall-value-closer">You are not paying to read the same finding again. You are unlocking the broader evidence analysis around it.</p>
+      </section>
+
+      ${(() => {
+        const registeredSourceIds = new Set(
+          (Array.isArray(evidenceSourceRegistry) ? evidenceSourceRegistry : [])
+            .map(item => String(item?.sourceId || item?.id || "").trim())
+            .filter(Boolean)
+        );
+        const sourceCount = registeredSourceIds.size;
+        return sourceCount > 0 ? `
+          <div class="tl-paywall-source-summary" aria-label="Evidence registry count for this investigation">
+            <span class="tl-paywall-source-count">${sourceCount}</span>
+            <span><strong>Registered source IDs in this investigation.</strong> The complete report includes the available source details and clickable references.</span>
+          </div>
+        ` : "";
+      })()}
+
+      <div class="tl-strategic-paywall-offer-title">The complete report brings these dimensions together:</div>
       <ul class="tl-strategic-paywall-list">
-        <li>Identity, claims, commitments and demonstrated actions</li>
-        <li>Capability and execution evidence</li>
-        <li>Independent validation and consistency across sources</li>
-        <li>Reliability, accountability and documented risk signals</li>
-        <li>Overall pattern and future readiness</li>
-        <li>Evidence references with clickable public-source links</li>
-        <li>Confidence assessment and evidence limitations</li>
-        <li>One Next Action</li>
+        <li>Compare identity, public claims and commitments with demonstrated actions and documented capabilities.</li>
+        <li>See where independent sources corroborate a claim, qualify it, conflict with it or leave it unverified.</li>
+        <li>Trace consistency and meaningful changes across the available public record over time.</li>
+        <li>Examine documented reliability, accountability concerns and risk signals without treating missing evidence as proof.</li>
+        <li>Read the Overall Pattern, Confidence Score, evidence limitations and One Next Action.</li>
+        <li>Access the complete evidence registry, clickable public-source references and downloadable report.</li>
       </ul>
 
       <div class="tl-strategic-paywall-download">
@@ -6506,6 +6539,54 @@ async function showPaywall(){
   // PayPal, when enabled for this merchant, appears as a payment method inside Razorpay Checkout.
   razorpayBtn.style.display = "block";
   razorpayBtn.innerText = paymentButtonLabel;
+
+  // Separate a rendered paywall from one that actually enters the visitor's viewport.
+  // This is presentation/analytics only; it does not affect report generation or payment.
+  const paywallAnalytics = {
+    payment_method: displayedPaymentMethod,
+    currency: isIndia ? "INR" : "USD",
+    value: isIndia ? 499 : 9.99,
+    report_mode: directMode ? "direct" : "conversation",
+    ...paymentAnalyticsContext()
+  };
+  track("paywall_shown", {loop:7, report_mode:paywallAnalytics.report_mode});
+  track("payment_paywall_rendered", paywallAnalytics);
+  if(directMode){
+    track("direct_report_paywall_rendered", {
+      report_mode:"direct", price_inr:499, price_usd:9.99,
+      payment_method:displayedPaymentMethod, ...paymentAnalyticsContext()
+    });
+  }
+
+  if(window.__tlPaywallVisibilityObserver){
+    try{ window.__tlPaywallVisibilityObserver.disconnect(); }catch(_){}
+    window.__tlPaywallVisibilityObserver = null;
+  }
+  paywallBox.dataset.tlPaywallViewed = "0";
+  if(typeof window.IntersectionObserver === "function"){
+    const visibilityObserver = new IntersectionObserver(entries => {
+      for(const entry of entries){
+        if(entry.target !== paywallBox || !entry.isIntersecting || entry.intersectionRatio < 0.25) continue;
+        if(paywallBox.dataset.tlPaywallViewed !== "1"){
+          paywallBox.dataset.tlPaywallViewed = "1";
+          track("payment_paywall_viewed", paywallAnalytics);
+          if(directMode){
+            track("direct_report_paywall_viewed", {
+              report_mode:"direct", price_inr:499, price_usd:9.99,
+              payment_method:displayedPaymentMethod, ...paymentAnalyticsContext()
+            });
+          }
+        }
+        visibilityObserver.disconnect();
+        if(window.__tlPaywallVisibilityObserver === visibilityObserver){
+          window.__tlPaywallVisibilityObserver = null;
+        }
+        break;
+      }
+    }, {threshold:[0.25]});
+    window.__tlPaywallVisibilityObserver = visibilityObserver;
+    visibilityObserver.observe(paywallBox);
+  }
 
   razorpayBtn.onclick = async function(){
     if(razorpayBtn.dataset.tlPaymentBusy === "1") return;
