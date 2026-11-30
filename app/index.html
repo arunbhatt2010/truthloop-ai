@@ -3885,8 +3885,8 @@ function showLoop7ProcessingError(error){
   if(error?.code === "TL_LOOP7_ALREADY_RUNNING"){
     if(processingBox){
       processingBox.innerHTML = `
-        <div class="lp7-title">An investigation is already in progress</div>
-        <div class="lp7-sub">TruthLoop prevented a second investigation from starting. Return to the original tab to follow the existing report. If that tab was closed or refreshed, wait up to 8 minutes before starting another investigation.</div>
+        <div class="lp7-title">Your investigation is already being prepared</div>
+        <div class="lp7-sub">TruthLoop detected an existing request for this URL and safely stopped this duplicate attempt. No second investigation was started. Return to the TruthLoop tab that is showing the report progress; you do not need to submit the URL again.</div>
       `;
     }
     if(paywallBox) paywallBox.style.display = "none";
@@ -4327,7 +4327,9 @@ async function fetchLoop7Investigation(profileLink, reportMode = "conversation")
   const legacyCooldownKey = "truthloop_loop7_report_cooldown_v1:" + makeUrlHash(normalizedUrl.toLowerCase());
   const clientRequestId = createLoop7ClientRequestId();
 
-  const promise = runLoop7UnderBrowserLock(requestKey, async () => {
+  // Defer lock acquisition by one microtask so the in-flight sentinel is
+  // installed synchronously before any operation can reach /api/chat.
+  const promise = Promise.resolve().then(() => runLoop7UnderBrowserLock(requestKey, async () => {
     const now = Date.now();
     let browserSessionId = "";
     try{
@@ -4354,7 +4356,7 @@ async function fetchLoop7Investigation(profileLink, reportMode = "conversation")
       throw storageError;
     }
     return fetchLoop7InvestigationOnce(normalizedUrl, mode, clientRequestId, browserSessionId);
-  });
+  }));
 
   loop7ApiRequestInFlight = {key:requestKey, promise};
   try{
@@ -4666,21 +4668,46 @@ async function fetchLoop7InvestigationOnce(profileLink, reportMode = "conversati
       buffer = frames.pop() || "";
       frames.forEach(consumeFrame);
 
-      // chat.js ends the final SSE event with a blank-line separator. Return
-      // immediately after that complete event; do not wait for reader.read()
-      // to report EOF on mobile browsers or intermediary connections.
+      // Keep the browser-wide Loop 7 lock until the server closes its response.
+      // The server writes the final SSE event immediately before ending the stream
+      // and releasing its request lock. Returning/cancelling on the event alone
+      // created a small hand-off window in which another tab could reach /api/chat.
       if(finalPayload || investigationFailurePayload){
-        try {
-          const cancelResult = reader.cancel();
-          if(cancelResult && typeof cancelResult.catch === "function"){
-            cancelResult.catch(cancelError => console.warn("LOOP7_FINAL_STREAM_CANCEL_WARNING"));
+        let streamClosedAfterFinal = false;
+        const drainDeadline = Date.now() + 5000;
+        while(Date.now() < drainDeadline){
+          const remainingMs = Math.max(1, drainDeadline - Date.now());
+          const drainResult = await Promise.race([
+            reader.read()
+              .then(result => ({kind:"read", result}))
+              .catch(() => ({kind:"read_error"})),
+            new Promise(resolve => setTimeout(() => resolve({kind:"timeout"}), remainingMs))
+          ]);
+          if(drainResult.kind === "timeout" || drainResult.kind === "read_error") break;
+          if(drainResult.result?.done){
+            streamClosedAfterFinal = true;
+            break;
           }
-        } catch(cancelError) {
-          console.warn("LOOP7_FINAL_STREAM_CANCEL_WARNING");
+          // The final payload is already complete and saved. Ignore any trailing
+          // transport bytes; they must not change the report or its evidence.
+        }
+        if(!streamClosedAfterFinal){
+          try {
+            const cancelResult = reader.cancel();
+            if(cancelResult && typeof cancelResult.catch === "function"){
+              cancelResult.catch(() => console.warn("LOOP7_FINAL_STREAM_CANCEL_WARNING"));
+            }
+          } catch(cancelError) {
+            console.warn("LOOP7_FINAL_STREAM_CANCEL_WARNING");
+          }
+          console.warn("LOOP7_FINAL_STREAM_CLOSE_GRACE_EXPIRED", {
+            elapsedMs: Date.now() - loop7DiagnosticStartedAt
+          });
         }
         if(investigationFailurePayload){
           console.info("LOOP7_INVESTIGATION_FAILURE_STREAM_RETURNED", {
-            failureReason: investigationFailurePayload?.failure?.reasonCode || "unknown"
+            failureReason: investigationFailurePayload?.failure?.reasonCode || "unknown",
+            streamClosedAfterFinal
           });
           return investigationFailurePayload;
         }
@@ -4688,10 +4715,8 @@ async function fetchLoop7InvestigationOnce(profileLink, reportMode = "conversati
           replyChars: String(finalPayload.reply || "").length,
           chunks: loop7DiagnosticChunkCount,
           decodedChars: loop7DiagnosticDecodedChars,
+          streamClosedAfterFinal,
           elapsedMs: Date.now() - loop7DiagnosticStartedAt
-        });
-        console.info("LOOP7_FINAL_STREAM_RETURNED_ON_EVENT", {
-          replyChars: String(finalPayload.reply || "").length
         });
         return finalPayload;
       }
