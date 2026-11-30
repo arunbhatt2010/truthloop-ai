@@ -4,14 +4,6 @@ import { loadEvidenceCompressionBrain }
 from "./EvidenceCompressionBrain.js";
 import { loadCrossEvidenceBrain }
 from "./CrossEvidenceBrain.js";
-import {
-  getAnonymousSessionToken,
-  validateAnonymousSession,
-  loadProtectedReport,
-  hasReportEntitlement,
-  storeProtectedReport,
-  securityCachePolicyHeaders
-} from "./security.js";
 
 // Best-effort server-side backstop: serverless instances are isolated, so the
 // browser lock remains the primary cross-tab/refresh protection.
@@ -36,23 +28,12 @@ export default async function handler(req, res) {
 
   /* =========================
      CORS + request method
-     Loop 7 uses an HttpOnly same-origin session cookie.
   ========================= */
-  securityCachePolicyHeaders(res);
-  const allowedOrigins = new Set(["https://truthloop.in", "https://www.truthloop.in"]);
-  const requestOrigin = req.headers.origin;
-  if (requestOrigin && !allowedOrigins.has(requestOrigin)) {
-    return res.status(403).json({ error: "origin_not_allowed" });
-  }
-  if (requestOrigin) {
-    res.setHeader("Access-Control-Allow-Origin", requestOrigin);
-    res.setHeader("Vary", "Origin");
-    res.setHeader("Access-Control-Allow-Credentials", "true");
-  }
+  res.setHeader("Access-Control-Allow-Origin", "*");
   res.setHeader("Access-Control-Allow-Methods", "POST, OPTIONS");
   res.setHeader("Access-Control-Allow-Headers", "Content-Type");
 
-  if (req.method === "OPTIONS") return res.status(204).end();
+  if (req.method === "OPTIONS") return res.status(200).end();
   if (req.method !== "POST") return res.status(405).json({ reply: "Method not allowed" });
 
   let loop7StreamStarted = false;
@@ -64,11 +45,11 @@ export default async function handler(req, res) {
   let loop7StreamWriteFailure = null;
   let loop7ClientRequestId = "";
   let loop7ClientSessionId = "";
-  let loop7SessionToken = null;
   let loop7ServerLockKey = null;
   let loop7ServerLockToken = null;
-  // Preserve the canonical evidence registry inside this request only.
-  // It is stored server-side before the final response; it is never streamed to the browser pre-payment.
+  // Preserve the exact source registry already emitted during report progress.
+  // The final payload reuses this request-scoped snapshot if a later package
+  // projection is empty or unavailable.
   let loop7FinalSourceRegistry = [];
 
   // Values needed by the outer crash guard must live outside the try block.
@@ -129,29 +110,14 @@ export default async function handler(req, res) {
     loopLevel = Number(requestedLoopLevel) || 1;
     profileLink = typeof profileLink === "string" ? profileLink.trim() : "";
 
-    // Loop 7 requires a server-issued, HttpOnly anonymous session. The client
-    // cannot authenticate with a localStorage flag or a caller-chosen ID.
-    loop7SessionToken = getAnonymousSessionToken(req);
-    if (loopLevel === 7) {
-      if (!loop7SessionToken || !await validateAnonymousSession({ token: loop7SessionToken })) {
-        return res.status(401).json({
-          error: "secure_session_required",
-          message: "Your secure investigation session is unavailable. Refresh the page and try again."
-        });
-      }
-    }
-
-    // Never accept a full report supplied by browser JSON. A prior report may
-    // be used as Loop 1–6 context only by opaque report ID, same session, and
-    // previously verified payment entitlement.
-    let reportInput = null;
-    const priorReportId = String(body.publicInvestigationReportRef?.reportId || "").trim();
-    if (loopLevel !== 7 && priorReportId && loop7SessionToken && await validateAnonymousSession({ token: loop7SessionToken })) {
-      const priorReport = await loadProtectedReport({ token: loop7SessionToken, reportId: priorReportId });
-      if (priorReport && await hasReportEntitlement({ token: loop7SessionToken, reportId: priorReportId })) {
-        reportInput = priorReport.report;
-      }
-    }
+    // Reuse the pre-generated report passed by the caller; do not trigger another scrape.
+    const reportInput =
+      publicInvestigationReport ??
+      body.preGeneratedPublicReport ??
+      body.investigationReport ??
+      identityPackage?.publicInvestigationReport ??
+      identityPackage?.report ??
+      null;
     const reportRawText = typeof reportInput === "string"
       ? reportInput
       : (reportInput && typeof reportInput === "object"
@@ -689,7 +655,7 @@ let investigationState = {
       if (!wantsLoop7Progress || loop7StreamStarted) return;
       res.statusCode = 200;
       res.setHeader("Content-Type", "text/event-stream; charset=utf-8");
-      res.setHeader("Cache-Control", "private, no-store, no-cache, no-transform, max-age=0");
+      res.setHeader("Cache-Control", "no-cache, no-transform");
       res.setHeader("Connection", "keep-alive");
       res.setHeader("X-Accel-Buffering", "no");
       if (typeof res.flushHeaders === "function") res.flushHeaders();
@@ -1001,6 +967,7 @@ let investigationState = {
             type: "progress",
             phase: "compression",
             message: "Evidence package ready.",
+            evidenceRegistry: registry,
             evidenceRegistryCount: registry.length
           });
         }
@@ -1970,6 +1937,7 @@ if (loopLevel === 7) {
       type: "progress",
       phase: "report",
       message: "Generating final investigation.",
+      evidenceRegistry: reportEvidenceRegistry,
       evidenceRegistryCount: reportEvidenceRegistry.length
     });
   }
@@ -3087,7 +3055,10 @@ analysis = lines.slice(0,-1).join("\n").trim();
 }
 
 }
-    console.log("FINAL_RESPONSE_READY", JSON.stringify({ loop: loopLevel, reportChars: loopLevel === 7 ? String(reply || "").length : undefined }));
+    console.log(
+  "FINAL_RESPONSE",
+  JSON.stringify(response, null, 2)
+);
 console.log("FINAL RETURN REACHED");
 
 const finalEvidenceRegistry =
@@ -3101,37 +3072,6 @@ const finalEvidenceRegistry =
               : loop7EvidenceSourceIndexCompact)
       )
     : [];
-
-let securedLoop7Report = null;
-if (loopLevel === 7) {
-  // Persist the complete report and canonical Evidence Registry before writing
-  // either JSON or SSE. If storage fails, never fall back to returning `reply`.
-  securedLoop7Report = await storeProtectedReport({
-    token: loop7SessionToken,
-    report: reply,
-    evidenceRegistry: finalEvidenceRegistry,
-    metadata: {
-      reportMode,
-      profileLink: canonicalLoop7ServerKey(profileLink),
-      uiLanguage: String(requestedUiLanguage || "").slice(0, 16)
-    }
-  });
-  if (!securedLoop7Report.ok) {
-    console.error("LOOP7_SECURE_REPORT_PERSIST_FAILED", { reason: securedLoop7Report.reason || "unknown" });
-    const safeError = {
-      type: "error",
-      phase: "secure_report_storage",
-      code: "REPORT_STORAGE_UNAVAILABLE",
-      message: "The investigation was generated, but secure report storage is temporarily unavailable. Your report remains locked; please retry later."
-    };
-    if (loop7StreamStarted) {
-      sendLoop7Progress(safeError);
-      endLoop7ProgressStream();
-      return;
-    }
-    return res.status(503).json(safeError);
-  }
-}
 
 /*
  * PROFILE CARD SAFETY NORMALIZER
@@ -3239,17 +3179,30 @@ if (loopLevel !== 7) {
 }
 
 const finalPayload = {
-  // The complete Loop 7 report is deliberately absent from both transport paths.
-  // `reply`, `analysis`, and all registry aliases are blank/omitted pre-payment.
-  analysis: loopLevel === 7 ? "" : analysis,
-  question: loopLevel === 7 ? "" : question,
-  reply: loopLevel === 7 ? "" : reply,
+  analysis,
+  question,
+  reply,
 
   ...(loopLevel === 7
     ? {
-        reportId: securedLoop7Report.reportId,
-        reportPreview: securedLoop7Report.preview,
-        evidenceRegistryCount: securedLoop7Report.evidenceRegistryCount
+        evidenceRegistry: finalEvidenceRegistry,
+        loop7EvidenceRegistry: finalEvidenceRegistry,
+        evidenceSourceRegistry: finalEvidenceRegistry,
+        evidenceSourceIndex: finalEvidenceRegistry.map(({
+          sourceId, sourceType, title, url, date, publishedDate, collectedAt, evidenceStream, pageCategory
+        }) => ({
+          sourceId,
+          sourceType,
+          title,
+          url,
+          date,
+          publishedDate: publishedDate || null,
+          collectedAt: collectedAt || null,
+          evidenceStream: evidenceStream || null,
+          pageCategory: pageCategory || null
+        })),
+        evidenceRegistryCount:
+          finalEvidenceRegistry.length
       }
     : {}),
 
@@ -3327,7 +3280,7 @@ if (loop7StreamStarted) {
    "LOOP7_FINAL_STREAM_SENT",
    JSON.stringify({
       final: true,
-      replyChars: loopLevel === 7 ? String(reply || "").length : String(finalPayload.reply || "").length,
+      replyChars: (finalPayload.reply || "").length,
       serverWriteAccepted: finalWriteAccepted,
       serverWriteBackpressured: finalWriteBackpressured,
       serverWriteDrainOutcome: finalWriteDrainOutcome,
