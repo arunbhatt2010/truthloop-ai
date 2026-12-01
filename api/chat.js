@@ -8,7 +8,12 @@ from "./CrossEvidenceBrain.js";
 // Best-effort server-side backstop: serverless instances are isolated, so the
 // browser lock remains the primary cross-tab/refresh protection.
 const loop7ServerActiveRequests = new Map();
+// Short-lived idempotency cache: a transport/platform replay of the same POST
+// receives the exact first report instead of being mistaken for a new run.
+const loop7ServerCompletedRequests = new Map();
 const LOOP7_SERVER_ACTIVE_TTL_MS = 8 * 60 * 1000;
+const LOOP7_SERVER_REPLAY_RESULT_TTL_MS = 5 * 60 * 1000;
+const LOOP7_SERVER_REPLAY_WAIT_MAX_MS = 4 * 60 * 1000;
 function canonicalLoop7ServerKey(value){
   try{
     const url = new URL(String(value || ""));
@@ -47,6 +52,7 @@ export default async function handler(req, res) {
   let loop7ClientSessionId = "";
   let loop7ServerLockKey = null;
   let loop7ServerLockToken = null;
+  let loop7ServerActiveRecord = null;
   // Preserve the exact source registry already emitted during report progress.
   // The final payload reuses this request-scoped snapshot if a later package
   // projection is empty or unavailable.
@@ -165,13 +171,74 @@ Use this report as the public-evidence foundation for this conversation. Ground 
       // Scope the guard to one browser profile so two unrelated visitors can
       // independently investigate the same public company at the same time.
       const serverKey = `${loop7ClientSessionId}|${canonicalLoop7ServerKey(profileLink)}`;
+      const replayKey = `${serverKey}|${loop7ClientRequestId}`;
       const now = Date.now();
+
+      // First handle a late replay after the original invocation has completed.
+      // This is not a new investigation: return its already-generated report.
+      if(loop7ClientRequestId){
+        const cached = loop7ServerCompletedRequests.get(replayKey);
+        if(cached && now - Number(cached.completedAt || 0) <= LOOP7_SERVER_REPLAY_RESULT_TTL_MS){
+          console.warn("LOOP7_COMPLETED_REQUEST_REPLAY_SERVED", JSON.stringify({
+            clientRequestId: loop7ClientRequestId,
+            ageMs: now - Number(cached.completedAt || now)
+          }));
+          return res.status(200).json(cached.payload);
+        }
+        if(cached) loop7ServerCompletedRequests.delete(replayKey);
+      }
+
       const active = loop7ServerActiveRequests.get(serverKey);
       if(active && now - Number(active.startedAt || 0) < LOOP7_SERVER_ACTIVE_TTL_MS){
+        const ageMs = now - Number(active.startedAt || now);
+
+        // The same clientRequestId means the identical POST was replayed by a
+        // transport/platform layer. Join the original run and return its final
+        // payload; never launch a second billable evidence collection.
+        if(loop7ClientRequestId && active.clientRequestId === loop7ClientRequestId && active.completionPromise){
+          console.warn("LOOP7_SAME_REQUEST_REPLAY_JOINED", JSON.stringify({
+            clientRequestId: loop7ClientRequestId,
+            ageMs
+          }));
+          let replayTimer = null;
+          const waitMs = Math.max(1000, Math.min(
+            LOOP7_SERVER_REPLAY_WAIT_MAX_MS,
+            LOOP7_SERVER_ACTIVE_TTL_MS - ageMs
+          ));
+          const outcome = await Promise.race([
+            active.completionPromise.then(result => ({kind:"completed", result})).catch(() => ({kind:"failed"})),
+            new Promise(resolve => {
+              replayTimer = setTimeout(() => resolve({kind:"timeout"}), waitMs);
+            })
+          ]);
+          if(replayTimer) clearTimeout(replayTimer);
+          if(outcome.kind === "completed" && outcome.result?.status === "completed" && outcome.result.payload?.reply){
+            console.warn("LOOP7_SAME_REQUEST_REPLAY_RECOVERED", JSON.stringify({
+              clientRequestId: loop7ClientRequestId,
+              replyChars: String(outcome.result.payload.reply).length
+            }));
+            return res.status(200).json(outcome.result.payload);
+          }
+          if(outcome.kind === "completed" || outcome.kind === "failed"){
+            return res.status(503).json({
+              type: "error",
+              code: "LOOP7_ORIGINAL_REQUEST_FAILED",
+              userMessage: "The original investigation did not produce a complete report. Please try again after the current attempt has ended."
+            });
+          }
+          return res.status(409).json({
+            type: "error",
+            code: "LOOP7_SAME_REQUEST_STILL_RUNNING",
+            userMessage: "Your original investigation is still running. This replay did not start a second investigation. Keep the original TruthLoop tab open and return to it."
+          });
+        }
+
+        // A different request ID for the same browser and URL is a genuine
+        // second attempt and remains blocked to protect the user's budget.
         console.warn("LOOP7_SERVER_DUPLICATE_REQUEST_SUPPRESSED", JSON.stringify({
           clientRequestId: loop7ClientRequestId || null,
           firstRequestId: active.clientRequestId || null,
-          ageMs: now - Number(active.startedAt || now)
+          ageMs
         }));
         return res.status(409).json({
           type: "error",
@@ -180,13 +247,19 @@ Use this report as the public-evidence foundation for this conversation. Ground 
         });
       }
       if(active) loop7ServerActiveRequests.delete(serverKey);
+
       loop7ServerLockKey = serverKey;
       loop7ServerLockToken = `${now}_${Math.random().toString(36).slice(2, 12)}`;
-      loop7ServerActiveRequests.set(serverKey, {
+      let resolveCompletion;
+      const completionPromise = new Promise(resolve => { resolveCompletion = resolve; });
+      loop7ServerActiveRecord = {
         token: loop7ServerLockToken,
         startedAt: now,
-        clientRequestId: loop7ClientRequestId || null
-      });
+        clientRequestId: loop7ClientRequestId || null,
+        completionPromise,
+        resolveCompletion
+      };
+      loop7ServerActiveRequests.set(serverKey, loop7ServerActiveRecord);
     }
     if (!Array.isArray(messages)) messages = [];
     if (!messages.length && !(loopLevel === 7 && reportMode === "direct" && profileLink)) {
@@ -3341,6 +3414,29 @@ const finalPayload = {
     loopLevel === 6 ? 6 : undefined
 };
 
+// Publish the already-built final payload to any same-ID replay waiting on this
+// invocation. Cache only briefly, so a late replay can recover without another
+// scrape while a genuinely new user request remains possible after cooldown.
+if(loop7ServerActiveRecord && loop7ClientRequestId && loop7ServerLockKey){
+  const replayKey = `${loop7ServerLockKey}|${loop7ClientRequestId}`;
+  const completedAt = Date.now();
+  loop7ServerCompletedRequests.set(replayKey, {completedAt, payload:finalPayload});
+  for(const [key, value] of loop7ServerCompletedRequests){
+    if(completedAt - Number(value?.completedAt || 0) > LOOP7_SERVER_REPLAY_RESULT_TTL_MS){
+      loop7ServerCompletedRequests.delete(key);
+    }
+  }
+  while(loop7ServerCompletedRequests.size > 20){
+    const oldestKey = loop7ServerCompletedRequests.keys().next().value;
+    if(!oldestKey) break;
+    loop7ServerCompletedRequests.delete(oldestKey);
+  }
+  if(typeof loop7ServerActiveRecord.resolveCompletion === "function"){
+    loop7ServerActiveRecord.resolveCompletion({status:"completed", payload:finalPayload});
+    loop7ServerActiveRecord.resolveCompletion = null;
+  }
+}
+
 if (loop7StreamStarted) {
   // The final report can be substantially larger than ordinary progress events.
   // Stop heartbeats before writing it so they cannot add more bytes to a
@@ -3453,6 +3549,10 @@ return res.status(200).json(finalPayload);
     });
 
   } finally {
+    if(loop7ServerActiveRecord && typeof loop7ServerActiveRecord.resolveCompletion === "function"){
+      loop7ServerActiveRecord.resolveCompletion({status:"failed"});
+      loop7ServerActiveRecord.resolveCompletion = null;
+    }
     if(loop7ServerLockKey && loop7ServerLockToken){
       const active = loop7ServerActiveRequests.get(loop7ServerLockKey);
       if(active && active.token === loop7ServerLockToken){
