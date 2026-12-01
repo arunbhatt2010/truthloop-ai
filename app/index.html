@@ -4130,6 +4130,28 @@ async function startDirectLoop7Report(profileLinkOverride = ""){
     return;
   }
 
+  // Page-level idempotency: a second click/handler for the same URL cannot
+  // create another logical /api/chat fetch while the first run is active, and
+  // a completed report cannot be silently regenerated from the same page.
+  const directRequestKey = canonicalLoop7RequestKey(profileLink);
+  const previousDirectRun = window.__tlDirectLoop7RequestState || null;
+  const previousRunAge = previousDirectRun ? Date.now() - Number(previousDirectRun.startedAt || 0) : Infinity;
+  if(previousDirectRun && previousDirectRun.key === directRequestKey &&
+     (previousDirectRun.status === "running" ||
+      (previousDirectRun.status === "completed" && previousRunAge < LOOP7_URL_COOLDOWN_MS))){
+    console.info("TL_LOOP7_DIRECT_REPEAT_SUPPRESSED", {
+      status:previousDirectRun.status,
+      ageMs:previousRunAge,
+      sameUrl:true
+    });
+    return;
+  }
+  window.__tlDirectLoop7RequestState = {
+    key:directRequestKey,
+    status:"running",
+    startedAt:Date.now()
+  };
+
   isLoading = true;
   if(button){
     button.disabled = true;
@@ -4259,6 +4281,10 @@ async function startDirectLoop7Report(profileLinkOverride = ""){
     }
   }finally{
     isLoading = false;
+    if(window.__tlDirectLoop7RequestState && window.__tlDirectLoop7RequestState.key === directRequestKey){
+      window.__tlDirectLoop7RequestState.status = String(latestTruthLoopReport || "").trim() ? "completed" : "failed";
+      window.__tlDirectLoop7RequestState.finishedAt = Date.now();
+    }
     const currentButton = document.getElementById("tlDirectReportBtn");
     if(currentButton){
       currentButton.disabled = false;
@@ -4413,7 +4439,8 @@ async function fetchLoop7InvestigationOnce(profileLink, reportMode = "conversati
     method:"POST",
     headers:{
       "Content-Type":"application/json",
-      "Accept":"application/json, text/event-stream"
+      "Accept":"application/json, text/event-stream",
+      "Idempotency-Key": clientRequestId || ""
     },
     body:JSON.stringify({
       messages: directMode ? [] : messages,
@@ -5102,7 +5129,10 @@ function mountLoop7Bridge(profileLink = "", mode = window.tlLoop7ReportMode || "
     input.addEventListener("paste", ()=>setTimeout(syncLoop7BridgeAction, 0));
   }
   const directButton = document.getElementById("tlDirectReportBtn");
-  if(directButton) directButton.addEventListener("click", () => startDirectLoop7Report());
+  if(directButton && directButton.dataset.tlDirectReportHandlerBound !== "1"){
+    directButton.dataset.tlDirectReportHandlerBound = "1";
+    directButton.addEventListener("click", () => startDirectLoop7Report());
+  }
   window.loop7BridgeShown = true;
   reflectionInput.style.display = "none";
   getBtn.style.display = "none";
