@@ -1370,7 +1370,23 @@ FORMATTING
 - Do not add emojis to the canonical section titles.
 - Put substantive investigation content directly under the relevant section title.
 - Use concise, specific paragraphs or compact bullets only when they improve clarity; do not pad for length.
-- Return the finished report only. No preamble, process notes, source-allocation table, or postscript.
+- Return the complete eight-section investigation report first. Do not shorten, rewrite, reorder, or omit any report content to make room for the preview metadata.
+- Immediately after the complete report, append the following two marker lines with a valid JSON array between them. The marker block is transport metadata, not part of the report body:
+<<<TRUTHLOOP_FREE_PREVIEWS_START>>>
+[{
+  "title": "02. Claims, Commitments & Intentions",
+  "text": "First concise evidence-backed observation.\\nSecond concise sentence explaining its limit or significance.",
+  "sourceIds": ["SOURCE_01"]
+}]
+<<<TRUTHLOOP_FREE_PREVIEWS_END>>>
+- Create 3–4 short, sharp preview findings drawn ONLY from material findings already established in the completed report. Prefer four when four genuinely distinct findings are supported; return fewer rather than inventing, repeating or padding a finding.
+- Each preview must represent a different substantive finding and, where possible, a different canonical report section. Use the exact canonical section heading in `title`.
+- Each `text` must be exactly two compact sentences separated by a newline, written like a concise investigative comment rather than a report paragraph. Aim for 20–36 words total. State the concrete observation and its material qualification, consequence or unresolved point. Do not place SOURCE_XX tokens in the text; put citation IDs only in `sourceIds`.
+- Each preview must be traceable to at least one real source cited for that finding in the report. `sourceIds` must contain only the exact SOURCE_XX IDs that support that specific preview. Never invent, infer, renumber or borrow unrelated citations.
+- Preserve the report's language, factual calibration, source attribution and uncertainty. Do not create new claims, implications, risks, contradictions or evidence gaps for marketing purposes. Do not imply that missing evidence proves the opposite.
+- Do not copy a whole paragraph from the report. Condense its strongest decision-relevant point without changing its meaning.
+- The JSON block must be valid JSON only: no Markdown fences, no commentary, no additional keys, and no text after the closing marker. If fewer than three distinct source-supported findings exist, include only the number that can be supported.
+- The report body itself must still contain exactly the eight canonical sections and must end with its existing Confidence Score line. Do not place preview content inside any of the eight sections.
     `;
 }
 
@@ -2566,6 +2582,105 @@ console.log(
 let reply =
   data?.choices?.[0]?.message?.content || "";
 
+/* ==========================================
+   LOOP 7 FREE PREVIEW EXTRACTION
+   The model returns the complete report plus a separate machine-readable
+   preview block. Remove only that block before sending the report to the
+   report renderer, archive, payment or download flow. Preview failure must
+   never invalidate or truncate an otherwise complete report.
+========================================== */
+let loop7FreeFindingPreviews = [];
+if (loopLevel === 7) {
+  const previewStartMarker = "<<<TRUTHLOOP_FREE_PREVIEWS_START>>>";
+  const previewEndMarker = "<<<TRUTHLOOP_FREE_PREVIEWS_END>>>";
+  const originalOutput = String(reply || "");
+  const previewStart = originalOutput.lastIndexOf(previewStartMarker);
+
+  if (previewStart >= 0) {
+    const previewEnd = originalOutput.indexOf(
+      previewEndMarker,
+      previewStart + previewStartMarker.length
+    );
+
+    if (previewEnd >= 0) {
+      const previewJson = originalOutput
+        .slice(previewStart + previewStartMarker.length, previewEnd)
+        .trim()
+        .replace(/^```(?:json)?\s*/i, "")
+        .replace(/\s*```$/, "")
+        .trim();
+
+      // Remove only the metadata block. Preserve any report text on either side
+      // so an unexpected model ordering can never truncate report content.
+      reply = `${originalOutput.slice(0, previewStart)}\n${originalOutput.slice(previewEnd + previewEndMarker.length)}`.trim();
+
+      if (previewJson) {
+        try {
+          const parsedPreviews = JSON.parse(previewJson);
+          const candidates = Array.isArray(parsedPreviews)
+            ? parsedPreviews
+            : (Array.isArray(parsedPreviews?.findings) ? parsedPreviews.findings : []);
+          const knownSourceIds = new Set(
+            (Array.isArray(loop7EvidenceSourceIndexCompact) ? loop7EvidenceSourceIndexCompact : [])
+              .map(source => String(source?.sourceId || "").trim().toUpperCase())
+              .filter(Boolean)
+          );
+          const citedInReportIds = new Set(
+            [...String(reply || "").matchAll(/\bSOURCE_\d{1,3}\b/gi)]
+              .map(match => String(match[0] || "").toUpperCase())
+          );
+          const canonicalTitles = new Set([
+            "01. Identity & Self-Representation",
+            "02. Claims, Commitments & Intentions",
+            "03. Actions & Demonstrated Track Record",
+            "04. Capability & Execution Evidence",
+            "05. Independent Validation & Relationships",
+            "06. Consistency & Evolution Over Time",
+            "07. Reliability, Accountability & Risk Signals",
+            "08. Overall Pattern & Future Readiness"
+          ]);
+          const seenTitles = new Set();
+
+          loop7FreeFindingPreviews = candidates
+            .map(item => {
+              const title = String(item?.title || item?.section || "").replace(/\s+/g, " ").trim();
+              const text = String(item?.text || item?.finding || "").replace(/\r/g, "").trim();
+              const suppliedIds = Array.isArray(item?.sourceIds) ? item.sourceIds : [];
+              const inlineIds = [...text.matchAll(/\bSOURCE_\d{1,3}\b/gi)].map(match => match[0]);
+              const sourceIds = [...new Set([...suppliedIds, ...inlineIds]
+                .map(value => String(value || "").trim().toUpperCase())
+                .filter(value => knownSourceIds.has(value) && citedInReportIds.has(value)))]
+                .slice(0, 6);
+
+              if (!canonicalTitles.has(title) || !text || text.length > 420 || !sourceIds.length || seenTitles.has(title)) {
+                return null;
+              }
+              seenTitles.add(title);
+              return { title, text, sourceIds };
+            })
+            .filter(Boolean)
+            .slice(0, 4);
+
+          console.log("LOOP7_FREE_PREVIEW_EXTRACTION", JSON.stringify({
+            requestedCount: candidates.length,
+            acceptedCount: loop7FreeFindingPreviews.length,
+            rejectedOrMissing: Math.max(0, candidates.length - loop7FreeFindingPreviews.length)
+          }));
+        } catch (previewError) {
+          loop7FreeFindingPreviews = [];
+          console.warn("LOOP7_FREE_PREVIEW_PARSE_FAILED", String(previewError?.message || previewError).slice(0, 240));
+        }
+      } else {
+        console.warn("LOOP7_FREE_PREVIEW_BLOCK_MALFORMED");
+      }
+    } else {
+      // Keep the original report intact if the metadata block is incomplete.
+      console.warn("LOOP7_FREE_PREVIEW_BLOCK_MALFORMED");
+    }
+  } else {
+    console.warn("LOOP7_FREE_PREVIEW_BLOCK_MISSING");
+  }
+}
 
 /* ==========================================
    LOOP 7 REPORT PAYLOAD
@@ -3202,7 +3317,8 @@ const finalPayload = {
           pageCategory: pageCategory || null
         })),
         evidenceRegistryCount:
-          finalEvidenceRegistry.length
+          finalEvidenceRegistry.length,
+        freeFindingPreviews: loop7FreeFindingPreviews
       }
     : {}),
 
