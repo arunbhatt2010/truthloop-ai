@@ -1380,9 +1380,9 @@ FORMATTING
 }]
 <<<TRUTHLOOP_FREE_PREVIEWS_END>>>
 - Create 3–4 short, sharp preview findings drawn ONLY from material findings already established in the completed report. Prefer four when four genuinely distinct findings are supported; return fewer rather than inventing, repeating or padding a finding.
-- Each preview must represent a different substantive finding and, where possible, a different canonical report section. Use the exact canonical section heading in `title`.
-- Each `text` must be exactly two compact sentences separated by a newline, written like a concise investigative comment rather than a report paragraph. Aim for 20–36 words total. State the concrete observation and its material qualification, consequence or unresolved point. Do not place SOURCE_XX tokens in the text; put citation IDs only in `sourceIds`.
-- Each preview must be traceable to at least one real source cited for that finding in the report. `sourceIds` must contain only the exact SOURCE_XX IDs that support that specific preview. Never invent, infer, renumber or borrow unrelated citations.
+- Each preview must represent a different substantive finding and, where possible, a different canonical report section. Use the exact canonical section heading in the title field.
+- Each text field must contain exactly two compact sentences separated by a newline, written like a concise investigative comment rather than a report paragraph. Aim for 20–36 words total. State the concrete observation and its material qualification, consequence or unresolved point. Do not place SOURCE_XX tokens in the text; put citation IDs only in the sourceIds field.
+- Each preview must be traceable to at least one real source cited for that finding in the report. sourceIds must contain only the exact SOURCE_XX IDs that support that specific preview. Never invent, infer, renumber or borrow unrelated citations.
 - Preserve the report's language, factual calibration, source attribution and uncertainty. Do not create new claims, implications, risks, contradictions or evidence gaps for marketing purposes. Do not imply that missing evidence proves the opposite.
 - Do not copy a whole paragraph from the report. Condense its strongest decision-relevant point without changing its meaning.
 - The JSON block must be valid JSON only: no Markdown fences, no commentary, no additional keys, and no text after the closing marker. If fewer than three distinct source-supported findings exist, include only the number that can be supported.
