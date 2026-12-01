@@ -11,6 +11,9 @@ const loop7ServerActiveRequests = new Map();
 // Short-lived idempotency cache: a transport/platform replay of the same POST
 // receives the exact first report instead of being mistaken for a new run.
 const loop7ServerCompletedRequests = new Map();
+// URL-scoped completion cache also covers a replay that arrives with a newly
+// minted clientRequestId after the first request has already completed.
+const loop7ServerCompletedUrlRequests = new Map();
 const LOOP7_SERVER_ACTIVE_TTL_MS = 8 * 60 * 1000;
 const LOOP7_SERVER_REPLAY_RESULT_TTL_MS = 5 * 60 * 1000;
 const LOOP7_SERVER_REPLAY_WAIT_MAX_MS = 4 * 60 * 1000;
@@ -156,7 +159,8 @@ Use this report as the public-evidence foundation for this conversation. Ground 
     const reportMode = String(requestedReportMode || "conversation").toLowerCase() === "direct"
       ? "direct"
       : "conversation";
-    loop7ClientRequestId = String(body.loop7ClientRequestId || "").slice(0, 100);
+    const headerIdempotencyKey = req.headers?.["idempotency-key"] || req.headers?.["Idempotency-Key"] || "";
+    loop7ClientRequestId = String(body.loop7ClientRequestId || headerIdempotencyKey || "").slice(0, 100);
     loop7ClientSessionId = String(body.loop7ClientSessionId || "").slice(0, 120);
     if(loopLevel === 7){
       console.log("LOOP7_REQUEST_INGRESS", JSON.stringify({
@@ -187,6 +191,27 @@ Use this report as the public-evidence foundation for this conversation. Ground 
         }
         if(cached) loop7ServerCompletedRequests.delete(replayKey);
       }
+
+      // A same-browser/same-URL request inside the normal five-minute cooldown
+      // gets the already-completed payload even if a tab or network layer has
+      // minted a fresh clientRequestId. This keeps the cooldown effective across
+      // retries without launching another evidence collection.
+      const completedUrl = loop7ServerCompletedUrlRequests.get(serverKey);
+      if(completedUrl && now - Number(completedUrl.completedAt || 0) <= LOOP7_SERVER_REPLAY_RESULT_TTL_MS){
+        if(loop7ClientRequestId){
+          loop7ServerCompletedRequests.set(replayKey, {
+            completedAt:Number(completedUrl.completedAt || now),
+            payload:completedUrl.payload
+          });
+        }
+        console.warn("LOOP7_COMPLETED_URL_REPLAY_SERVED", JSON.stringify({
+          clientRequestId:loop7ClientRequestId || null,
+          originalRequestId:completedUrl.clientRequestId || null,
+          ageMs:now - Number(completedUrl.completedAt || now)
+        }));
+        return res.status(200).json(completedUrl.payload);
+      }
+      if(completedUrl) loop7ServerCompletedUrlRequests.delete(serverKey);
 
       const active = loop7ServerActiveRequests.get(serverKey);
       if(active && now - Number(active.startedAt || 0) < LOOP7_SERVER_ACTIVE_TTL_MS){
@@ -1444,22 +1469,8 @@ FORMATTING
 - Put substantive investigation content directly under the relevant section title.
 - Use concise, specific paragraphs or compact bullets only when they improve clarity; do not pad for length.
 - Return the complete eight-section investigation report first. Do not shorten, rewrite, reorder, or omit any report content to make room for the preview metadata.
-- Immediately after the complete report, append the following two marker lines with a valid JSON array between them. The marker block is transport metadata, not part of the report body:
-<<<TRUTHLOOP_FREE_PREVIEWS_START>>>
-[{
-  "title": "02. Claims, Commitments & Intentions",
-  "text": "First concise evidence-backed observation.\\nSecond concise sentence explaining its limit or significance.",
-  "sourceIds": ["SOURCE_01"]
-}]
-<<<TRUTHLOOP_FREE_PREVIEWS_END>>>
-- Create 3–4 short, sharp preview findings drawn ONLY from material findings already established in the completed report. Prefer four when four genuinely distinct findings are supported; return fewer rather than inventing, repeating or padding a finding.
-- Each preview must represent a different substantive finding and, where possible, a different canonical report section. Use the exact canonical section heading in the title field.
-- Each text field must contain exactly two compact sentences separated by a newline, written like a concise investigative comment rather than a report paragraph. Aim for 20–36 words total. State the concrete observation and its material qualification, consequence or unresolved point. Do not place SOURCE_XX tokens in the text; put citation IDs only in the sourceIds field.
-- Each preview must be traceable to at least one real source cited for that finding in the report. sourceIds must contain only the exact SOURCE_XX IDs that support that specific preview. Never invent, infer, renumber or borrow unrelated citations.
-- Preserve the report's language, factual calibration, source attribution and uncertainty. Do not create new claims, implications, risks, contradictions or evidence gaps for marketing purposes. Do not imply that missing evidence proves the opposite.
-- Do not copy a whole paragraph from the report. Condense its strongest decision-relevant point without changing its meaning.
-- The JSON block must be valid JSON only: no Markdown fences, no commentary, no additional keys, and no text after the closing marker. If fewer than three distinct source-supported findings exist, include only the number that can be supported.
-- The report body itself must still contain exactly the eight canonical sections and must end with its existing Confidence Score line. Do not place preview content inside any of the eight sections.
+- Return only the complete eight-section investigation report. Do not append JSON, preview metadata, transport markers, or promotional text to the report.
+- The report must still end with its existing Confidence Score line.
     `;
 }
 
@@ -2656,103 +2667,292 @@ let reply =
   data?.choices?.[0]?.message?.content || "";
 
 /* ==========================================
-   LOOP 7 FREE PREVIEW EXTRACTION
-   The model returns the complete report plus a separate machine-readable
-   preview block. Remove only that block before sending the report to the
-   report renderer, archive, payment or download flow. Preview failure must
-   never invalidate or truncate an otherwise complete report.
+   LOOP 7 FREE PREVIEW GENERATION
+   The completed report is generated first and is never rewritten for preview.
+   A separate, small LLM call condenses only report-established findings.
+   This call uses the same Loop 7 provider gateway and does not fetch websites,
+   scrape sources, or start another /api/chat investigation.
 ========================================== */
 let loop7FreeFindingPreviews = [];
 if (loopLevel === 7) {
-  const previewStartMarker = "<<<TRUTHLOOP_FREE_PREVIEWS_START>>>";
-  const previewEndMarker = "<<<TRUTHLOOP_FREE_PREVIEWS_END>>>";
-  const originalOutput = String(reply || "");
-  const previewStart = originalOutput.lastIndexOf(previewStartMarker);
+  const canonicalPreviewTitles = [
+    "01. Identity & Self-Representation",
+    "02. Claims, Commitments & Intentions",
+    "03. Actions & Demonstrated Track Record",
+    "04. Capability & Execution Evidence",
+    "05. Independent Validation & Relationships",
+    "06. Consistency & Evolution Over Time",
+    "07. Reliability, Accountability & Risk Signals",
+    "08. Overall Pattern & Future Readiness"
+  ];
+  const canonicalTitleSet = new Set(canonicalPreviewTitles);
+  const knownPreviewSourceIds = new Set(
+    (Array.isArray(loop7EvidenceSourceIndexCompact) ? loop7EvidenceSourceIndexCompact : [])
+      .map(source => String(source?.sourceId || "").trim().toUpperCase())
+      .filter(Boolean)
+  );
 
-  if (previewStart >= 0) {
-    const previewEnd = originalOutput.indexOf(
-      previewEndMarker,
-      previewStart + previewStartMarker.length
-    );
-
-    if (previewEnd >= 0) {
-      const previewJson = originalOutput
-        .slice(previewStart + previewStartMarker.length, previewEnd)
-        .trim()
-        .replace(/^```(?:json)?\s*/i, "")
-        .replace(/\s*```$/, "")
-        .trim();
-
-      // Remove only the metadata block. Preserve any report text on either side
-      // so an unexpected model ordering can never truncate report content.
-      reply = `${originalOutput.slice(0, previewStart)}\n${originalOutput.slice(previewEnd + previewEndMarker.length)}`.trim();
-
-      if (previewJson) {
-        try {
-          const parsedPreviews = JSON.parse(previewJson);
-          const candidates = Array.isArray(parsedPreviews)
-            ? parsedPreviews
-            : (Array.isArray(parsedPreviews?.findings) ? parsedPreviews.findings : []);
-          const knownSourceIds = new Set(
-            (Array.isArray(loop7EvidenceSourceIndexCompact) ? loop7EvidenceSourceIndexCompact : [])
-              .map(source => String(source?.sourceId || "").trim().toUpperCase())
-              .filter(Boolean)
-          );
-          const citedInReportIds = new Set(
-            [...String(reply || "").matchAll(/\bSOURCE_\d{1,3}\b/gi)]
-              .map(match => String(match[0] || "").toUpperCase())
-          );
-          const canonicalTitles = new Set([
-            "01. Identity & Self-Representation",
-            "02. Claims, Commitments & Intentions",
-            "03. Actions & Demonstrated Track Record",
-            "04. Capability & Execution Evidence",
-            "05. Independent Validation & Relationships",
-            "06. Consistency & Evolution Over Time",
-            "07. Reliability, Accountability & Risk Signals",
-            "08. Overall Pattern & Future Readiness"
-          ]);
-          const seenTitles = new Set();
-
-          loop7FreeFindingPreviews = candidates
-            .map(item => {
-              const title = String(item?.title || item?.section || "").replace(/\s+/g, " ").trim();
-              const text = String(item?.text || item?.finding || "").replace(/\r/g, "").trim();
-              const suppliedIds = Array.isArray(item?.sourceIds) ? item.sourceIds : [];
-              const inlineIds = [...text.matchAll(/\bSOURCE_\d{1,3}\b/gi)].map(match => match[0]);
-              const sourceIds = [...new Set([...suppliedIds, ...inlineIds]
-                .map(value => String(value || "").trim().toUpperCase())
-                .filter(value => knownSourceIds.has(value) && citedInReportIds.has(value)))]
-                .slice(0, 6);
-
-              if (!canonicalTitles.has(title) || !text || text.length > 420 || !sourceIds.length || seenTitles.has(title)) {
-                return null;
-              }
-              seenTitles.add(title);
-              return { title, text, sourceIds };
-            })
-            .filter(Boolean)
-            .slice(0, 4);
-
-          console.log("LOOP7_FREE_PREVIEW_EXTRACTION", JSON.stringify({
-            requestedCount: candidates.length,
-            acceptedCount: loop7FreeFindingPreviews.length,
-            rejectedOrMissing: Math.max(0, candidates.length - loop7FreeFindingPreviews.length)
-          }));
-        } catch (previewError) {
-          loop7FreeFindingPreviews = [];
-          console.warn("LOOP7_FREE_PREVIEW_PARSE_FAILED", String(previewError?.message || previewError).slice(0, 240));
-        }
-      } else {
-        console.warn("LOOP7_FREE_PREVIEW_BLOCK_MALFORMED");
-      }
-    } else {
-      // Keep the original report intact if the metadata block is incomplete.
-      console.warn("LOOP7_FREE_PREVIEW_BLOCK_MALFORMED");
+  // Extract the eight existing report sections so every preview citation must
+  // actually appear inside the section the preview claims to summarize.
+  const sectionBlocks = new Map(canonicalPreviewTitles.map(title => [title, ""]));
+  let currentSectionTitle = "";
+  const normalizeHeadingLine = line => String(line || "")
+    .trim()
+    .replace(/^#{1,6}\s*/, "")
+    .replace(/^\*{1,2}/, "")
+    .replace(/\*{1,2}\s*$/, "")
+    .replace(/\s*:\s*$/, "")
+    .trim();
+  for (const line of String(reply || "").split(/\r?\n/)) {
+    const normalizedHeading = normalizeHeadingLine(line);
+    if (canonicalTitleSet.has(normalizedHeading)) {
+      currentSectionTitle = normalizedHeading;
+      continue;
     }
-  } else {
-    console.warn("LOOP7_FREE_PREVIEW_BLOCK_MISSING");
+    if (currentSectionTitle) {
+      sectionBlocks.set(
+        currentSectionTitle,
+        `${sectionBlocks.get(currentSectionTitle) || ""}\n${line}`
+      );
+    }
   }
+  // Fallback heading locator fills any section missed by the line-by-line pass
+  // without replacing sections that were already parsed successfully.
+  for (let index = 0; index < canonicalPreviewTitles.length; index++) {
+    const title = canonicalPreviewTitles[index];
+    if (String(sectionBlocks.get(title) || "").trim()) continue;
+    const from = String(reply || "").indexOf(title);
+    if (from < 0) continue;
+    let to = String(reply || "").length;
+    for (let next = index + 1; next < canonicalPreviewTitles.length; next++) {
+      const nextAt = String(reply || "").indexOf(canonicalPreviewTitles[next], from + title.length);
+      if (nextAt >= 0) { to = Math.min(to, nextAt); break; }
+    }
+    sectionBlocks.set(title, String(reply || "").slice(from + title.length, to));
+  }
+
+  const sectionSourceIds = new Map();
+  for (const title of canonicalPreviewTitles) {
+    const block = String(sectionBlocks.get(title) || "");
+    const ids = new Set(
+      [...block.matchAll(/\bSOURCE_\d{1,3}\b/gi)]
+        .map(match => String(match[0] || "").toUpperCase())
+        .filter(id => knownPreviewSourceIds.has(id))
+    );
+    sectionSourceIds.set(title, ids);
+  }
+
+  const normalizePreviewText = value => String(value || "")
+    .replace(/\r/g, "")
+    .replace(/\s*\[?SOURCE_\d{1,3}\]?\s*/gi, " ")
+    .replace(/\[\[highlight\]\]|\[\[end\]\]/gi, "")
+    .replace(/^\s*[-*•]+\s*/gm, "")
+    .replace(/[ \t]+/g, " ")
+    .replace(/\s+([,.;:])/g, "$1")
+    .replace(/[ \t]*\n[ \t]*/g, "\n")
+    .trim();
+
+  const normalizeTwoLinePreview = value => {
+    let text = normalizePreviewText(value);
+    let lines = text.split(/\n+/).map(line => line.trim()).filter(Boolean);
+    if (lines.length < 2) {
+      const sentences = text.match(/[^.!?।]+[.!?।]?/g) || [];
+      const cleanSentences = sentences.map(sentence => sentence.trim()).filter(Boolean);
+      if (cleanSentences.length >= 2) lines = cleanSentences.slice(0, 2);
+    }
+    if (lines.length < 2) return "";
+    const shorten = line => {
+      if (line.length <= 195) return line;
+      const trimmed = line.slice(0, 192);
+      const lastSpace = trimmed.lastIndexOf(" ");
+      return `${trimmed.slice(0, lastSpace > 120 ? lastSpace : 192).trim()}…`;
+    };
+    return lines.slice(0, 2).map(shorten).join("\n").slice(0, 420).trim();
+  };
+
+  const validatePreviewCandidates = candidates => {
+    const accepted = [];
+    const seenTitles = new Set();
+    for (const item of (Array.isArray(candidates) ? candidates : [])) {
+      const title = String(item?.title || item?.section || "").replace(/\s+/g, " ").trim();
+      if (!canonicalTitleSet.has(title) || seenTitles.has(title)) continue;
+      const text = normalizeTwoLinePreview(item?.text || item?.finding || "");
+      if (!text) continue;
+      const idsForSection = sectionSourceIds.get(title) || new Set();
+      const sourceIds = [...new Set((Array.isArray(item?.sourceIds) ? item.sourceIds : [])
+        .map(value => String(value || "").trim().toUpperCase())
+        .filter(id => /^SOURCE_\d{1,3}$/.test(id) && knownPreviewSourceIds.has(id) && idsForSection.has(id)))
+      ].slice(0, 6);
+      if (!sourceIds.length) continue;
+      seenTitles.add(title);
+      accepted.push({title, text, sourceIds});
+      if (accepted.length >= 4) break;
+    }
+    return accepted;
+  };
+
+  // Deterministic safety net: if the preview model fails, condense two cited
+  // sentences already present in the relevant report section. This does not
+  // create or infer a new finding; it only excerpts the source-backed report.
+  const buildReportExcerptFallback = () => {
+    const fallback = [];
+    for (const title of canonicalPreviewTitles) {
+      const block = String(sectionBlocks.get(title) || "").trim();
+      if (!block) continue;
+      const paragraphs = block.split(/\n\s*\n/).map(value => value.trim()).filter(Boolean);
+      const selected = [];
+      const usedIds = new Set();
+      for (const paragraph of paragraphs) {
+        const paragraphIds = [...paragraph.matchAll(/\bSOURCE_\d{1,3}\b/gi)]
+          .map(match => String(match[0] || "").toUpperCase())
+          .filter(id => knownPreviewSourceIds.has(id) && (sectionSourceIds.get(title) || new Set()).has(id));
+        if (!paragraphIds.length) continue;
+        paragraphIds.forEach(id => usedIds.add(id));
+        const cleaned = normalizePreviewText(paragraph).replace(/\s+/g, " ").trim();
+        const sentences = (cleaned.match(/[^.!?।]+[.!?।]?/g) || [])
+          .map(sentence => sentence.trim()).filter(sentence => sentence.length > 20);
+        for (const sentence of sentences) {
+          selected.push(sentence);
+          if (selected.length >= 2) break;
+        }
+        if (selected.length >= 2) break;
+      }
+      if (selected.length < 2 || !usedIds.size) continue;
+      const text = normalizeTwoLinePreview(selected.slice(0, 2).join("\n"));
+      if (!text) continue;
+      fallback.push({title, text, sourceIds:[...usedIds].slice(0, 6)});
+      if (fallback.length >= 4) break;
+    }
+    return fallback;
+  };
+
+  // Backward compatibility only: strip a legacy inline marker block if an
+  // older/cached model response still emits one. New prompts no longer ask for it.
+  const legacyStart = "<<<TRUTHLOOP_FREE_PREVIEWS_START>>>";
+  const legacyEnd = "<<<TRUTHLOOP_FREE_PREVIEWS_END>>>";
+  const originalReportOutput = String(reply || "");
+  const legacyStartAt = originalReportOutput.lastIndexOf(legacyStart);
+  if (legacyStartAt >= 0) {
+    const legacyEndAt = originalReportOutput.indexOf(legacyEnd, legacyStartAt + legacyStart.length);
+    if (legacyEndAt >= 0) {
+      const legacyJson = originalReportOutput.slice(legacyStartAt + legacyStart.length, legacyEndAt).trim()
+        .replace(/^```(?:json)?\s*/i, "").replace(/\s*```$/, "").trim();
+      reply = `${originalReportOutput.slice(0, legacyStartAt)}\n${originalReportOutput.slice(legacyEndAt + legacyEnd.length)}`.trim();
+      try {
+        const parsed = JSON.parse(legacyJson);
+        const legacyCandidates = Array.isArray(parsed) ? parsed : parsed?.findings;
+        loop7FreeFindingPreviews = validatePreviewCandidates(legacyCandidates);
+        console.log("LOOP7_FREE_PREVIEW_LEGACY_BLOCK", JSON.stringify({acceptedCount:loop7FreeFindingPreviews.length}));
+      } catch (legacyError) {
+        console.warn("LOOP7_FREE_PREVIEW_LEGACY_PARSE_FAILED", String(legacyError?.message || legacyError).slice(0,180));
+      }
+    }
+  }
+
+  if (loop7FreeFindingPreviews.length < 3) {
+    const providerSettings = LOOP7_PROVIDER_SETTINGS[selectedLoop7Provider] || LOOP7_PROVIDER_SETTINGS.qwen_flash;
+    const previewSystemPrompt = `You are preparing TruthLoop AI's FREE PREVIEW from an already completed public-evidence investigation report.\nReturn ONLY a valid JSON array with 3–4 objects. Each object must contain exactly: title, text, sourceIds.\nUse only the eight exact section titles supplied in the instructions. Select distinct, decision-relevant observations that already appear in the completed report. Prefer four different sections.\nEach text must be exactly two concise sentences separated by a newline, in a sharp investigative-comment style. Keep each preview to 20–36 words total.\nEach sourceIds array must contain only SOURCE IDs explicitly cited in that same report section and directly supporting that preview. Never invent or borrow citations.\nPreserve the report's exact level of certainty, attribution and limitations. Do not invent a contradiction, risk, achievement, outcome or missing-evidence claim. Do not infer wrongdoing from absence of evidence.\nDo not copy a whole report paragraph; condense its meaning. If fewer than three distinct findings are supportable, return only those supportable. No Markdown fences or commentary.`;
+    const previewUserPayload = {
+      allowedSectionTitles: canonicalPreviewTitles,
+      completedInvestigationReport: String(reply || "")
+    };
+    try {
+      if (wantsLoop7Progress) {
+        sendLoop7Progress({type:"progress", phase:"report", message:"Preparing short evidence-led findings from the completed report."});
+      }
+      console.log("LOOP7_FREE_PREVIEW_GENERATION_START", JSON.stringify({
+        provider:selectedLoop7Provider || null,
+        reportChars:String(reply || "").length,
+        modelCallOnly:true,
+        websiteFetch:false
+      }));
+      if (!providerSettings?.apiKey || !providerSettings?.endpoint || !providerSettings?.model) {
+        throw new Error("The selected Loop 7 provider is unavailable for the preview step.");
+      }
+      const previewStartedAt = Date.now();
+      const previewController = typeof AbortController !== "undefined" ? new AbortController() : null;
+      const previewTimeout = previewController
+        ? setTimeout(() => previewController.abort(), 35000)
+        : null;
+      let previewResponse;
+      try {
+        previewResponse = await fetch(providerSettings.endpoint, {
+          method:"POST",
+          headers:{
+            "Content-Type":"application/json",
+            Authorization:"Bearer " + providerSettings.apiKey
+          },
+          body:JSON.stringify({
+            model:providerSettings.model,
+            turns:[
+              {role:"system",content:previewSystemPrompt},
+              {role:"user",content:JSON.stringify(previewUserPayload)}
+            ],
+            config:{temperature:0.1,max_tokens:1400}
+          }),
+          ...(previewController ? {signal:previewController.signal} : {})
+        });
+      } finally {
+        if (previewTimeout) clearTimeout(previewTimeout);
+      }
+      console.log("LOOP7_FREE_PREVIEW_PROVIDER_STATUS", JSON.stringify({
+        provider:selectedLoop7Provider || null,
+        model:providerSettings.model,
+        status:previewResponse.status,
+        ok:previewResponse.ok,
+        durationMs:Date.now()-previewStartedAt
+      }));
+      if (!previewResponse.ok) {
+        const errorText = await previewResponse.text().catch(() => "");
+        throw new Error(`Preview model HTTP ${previewResponse.status}: ${String(errorText).slice(0,240)}`);
+      }
+      const previewBody = await previewResponse.json();
+      const rawPreviewOutput = previewBody?.data?.output;
+      let previewOutput = "";
+      if (typeof rawPreviewOutput === "string") previewOutput = rawPreviewOutput.trim();
+      else if (typeof rawPreviewOutput?.text === "string") previewOutput = rawPreviewOutput.text.trim();
+      else if (typeof rawPreviewOutput?.content === "string") previewOutput = rawPreviewOutput.content.trim();
+      else if (Array.isArray(rawPreviewOutput)) {
+        previewOutput = rawPreviewOutput.map(part => typeof part === "string" ? part : (part?.text || part?.content || "")).join("\n").trim();
+      }
+      if (!previewOutput) throw new Error("Preview model returned an empty output.");
+      const unfenced = previewOutput.replace(/^```(?:json)?\s*/i, "").replace(/\s*```$/, "").trim();
+      let parsedPreviewOutput;
+      try {
+        parsedPreviewOutput = JSON.parse(unfenced);
+      } catch (_) {
+        const firstArray = unfenced.indexOf("[");
+        const lastArray = unfenced.lastIndexOf("]");
+        if (firstArray < 0 || lastArray <= firstArray) throw new Error("Preview output did not contain a JSON array.");
+        parsedPreviewOutput = JSON.parse(unfenced.slice(firstArray, lastArray + 1));
+      }
+      const candidates = Array.isArray(parsedPreviewOutput)
+        ? parsedPreviewOutput
+        : (Array.isArray(parsedPreviewOutput?.findings) ? parsedPreviewOutput.findings : []);
+      loop7FreeFindingPreviews = validatePreviewCandidates(candidates);
+      console.log("LOOP7_FREE_PREVIEW_MODEL_RESULT", JSON.stringify({
+        requestedCount:candidates.length,
+        acceptedCount:loop7FreeFindingPreviews.length,
+        durationMs:Date.now()-previewStartedAt
+      }));
+    } catch (previewError) {
+      console.warn("LOOP7_FREE_PREVIEW_MODEL_FAILED", String(previewError?.message || previewError).slice(0,320));
+    }
+  }
+
+  // Fill any missing preview slots only with source-cited excerpts from the
+  // corresponding report sections. No additional model or scrape call occurs.
+  if (loop7FreeFindingPreviews.length < 4) {
+    const existingTitles = new Set(loop7FreeFindingPreviews.map(item => item.title));
+    const fallbackCandidates = buildReportExcerptFallback().filter(item => !existingTitles.has(item.title));
+    loop7FreeFindingPreviews = [...loop7FreeFindingPreviews, ...fallbackCandidates].slice(0, 4);
+  }
+
+  console.log("LOOP7_FREE_PREVIEW_FINAL", JSON.stringify({
+    count:loop7FreeFindingPreviews.length,
+    titles:loop7FreeFindingPreviews.map(item => item.title),
+    sourceValidated:true
+  }));
 }
 
 /* ==========================================
@@ -3414,6 +3614,15 @@ const finalPayload = {
     loopLevel === 6 ? 6 : undefined
 };
 
+if(loopLevel === 7){
+  console.log("LOOP7_FINAL_PREVIEW_PAYLOAD", JSON.stringify({
+    previewCount:Array.isArray(loop7FreeFindingPreviews) ? loop7FreeFindingPreviews.length : 0,
+    previewTitles:(Array.isArray(loop7FreeFindingPreviews) ? loop7FreeFindingPreviews : []).map(item=>item.title),
+    reportChars:String(reply || "").length,
+    sourceRegistryCount:Array.isArray(finalEvidenceRegistry) ? finalEvidenceRegistry.length : 0
+  }));
+}
+
 // Publish the already-built final payload to any same-ID replay waiting on this
 // invocation. Cache only briefly, so a late replay can recover without another
 // scrape while a genuinely new user request remains possible after cooldown.
@@ -3421,6 +3630,13 @@ if(loop7ServerActiveRecord && loop7ClientRequestId && loop7ServerLockKey){
   const replayKey = `${loop7ServerLockKey}|${loop7ClientRequestId}`;
   const completedAt = Date.now();
   loop7ServerCompletedRequests.set(replayKey, {completedAt, payload:finalPayload});
+  if(loop7ServerLockKey){
+    loop7ServerCompletedUrlRequests.set(loop7ServerLockKey, {
+      completedAt,
+      clientRequestId:loop7ClientRequestId || null,
+      payload:finalPayload
+    });
+  }
   for(const [key, value] of loop7ServerCompletedRequests){
     if(completedAt - Number(value?.completedAt || 0) > LOOP7_SERVER_REPLAY_RESULT_TTL_MS){
       loop7ServerCompletedRequests.delete(key);
@@ -3430,6 +3646,16 @@ if(loop7ServerActiveRecord && loop7ClientRequestId && loop7ServerLockKey){
     const oldestKey = loop7ServerCompletedRequests.keys().next().value;
     if(!oldestKey) break;
     loop7ServerCompletedRequests.delete(oldestKey);
+  }
+  for(const [key, value] of loop7ServerCompletedUrlRequests){
+    if(completedAt - Number(value?.completedAt || 0) > LOOP7_SERVER_REPLAY_RESULT_TTL_MS){
+      loop7ServerCompletedUrlRequests.delete(key);
+    }
+  }
+  while(loop7ServerCompletedUrlRequests.size > 20){
+    const oldestKey = loop7ServerCompletedUrlRequests.keys().next().value;
+    if(!oldestKey) break;
+    loop7ServerCompletedUrlRequests.delete(oldestKey);
   }
   if(typeof loop7ServerActiveRecord.resolveCompletion === "function"){
     loop7ServerActiveRecord.resolveCompletion({status:"completed", payload:finalPayload});
