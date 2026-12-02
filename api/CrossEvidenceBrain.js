@@ -102,10 +102,20 @@ function findPcfCompatiblePrimaryWebsiteSource(sources = [], submittedUrl = "") 
 
     const matches = (source, target) => {
         if (!target) return false;
-        const sourceUrl = normalizeUrl(
-            source?.requestedUrl || source?.sourceUrl || source?.canonicalUrl || ""
-        );
-        return sourceUrl === target;
+
+        // PCF records can preserve the originally requested URL while the
+        // fetched/canonical URL points to the resolved homepage (or vice versa).
+        // Compare each field independently; a populated requestedUrl must not
+        // hide a matching sourceUrl or canonicalUrl.
+        const sourceUrls = [
+            source?.requestedUrl,
+            source?.sourceUrl,
+            source?.canonicalUrl
+        ]
+            .map(value => normalizeUrl(value || ""))
+            .filter(Boolean);
+
+        return sourceUrls.includes(target);
     };
 
     const targets = [...new Set([root, submitted].filter(Boolean))];
