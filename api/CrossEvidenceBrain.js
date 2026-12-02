@@ -86,6 +86,40 @@ function normalizeUrl(value = "") {
     }
 }
 
+// Match website-primary evidence using the same root-first policy as the
+// current PCF: prefer a successful homepage-origin source, then fall back to
+// the exact submitted URL. A failed deep URL must not override a usable root.
+function findPcfCompatiblePrimaryWebsiteSource(sources = [], submittedUrl = "") {
+    const list = Array.isArray(sources) ? sources : [];
+    const submitted = normalizeUrl(submittedUrl);
+    let root = submitted;
+
+    try {
+        if (submitted && detectPlatform(submitted) === "website") {
+            root = normalizeUrl(new URL(submitted).origin);
+        }
+    } catch {}
+
+    const matches = (source, target) => {
+        if (!target) return false;
+        const sourceUrl = normalizeUrl(
+            source?.requestedUrl || source?.sourceUrl || source?.canonicalUrl || ""
+        );
+        return sourceUrl === target;
+    };
+
+    const targets = [...new Set([root, submitted].filter(Boolean))];
+    for (const target of targets) {
+        const successful = list.find(source => matches(source, target) && !source?.fetchFailure);
+        if (successful) return successful;
+    }
+    for (const target of targets) {
+        const matching = list.find(source => matches(source, target));
+        if (matching) return matching;
+    }
+    return null;
+}
+
 function detectPlatform(value = "") {
     try {
         const hostname = new URL(value)
@@ -495,9 +529,7 @@ async function fetchWebsiteEvidence(primaryUrl) {
     const sources = Array.isArray(packageResult?.sources)
         ? packageResult.sources
         : [];
-    const primarySource = sources.find(source =>
-        normalizeUrl(source?.requestedUrl || source?.sourceUrl || source?.canonicalUrl || "") === normalizedUrl
-    ) || null;
+    const primarySource = findPcfCompatiblePrimaryWebsiteSource(sources, normalizedUrl);
 
     if (primarySource?.fetchFailure) {
         const rawFailure = primarySource.fetchFailure;
@@ -3928,11 +3960,10 @@ console.log(
 
             // Reuse upstream website collection without re-scraping, but never
             // let a failed primary page enter the report as evidence.
-            const suppliedPrimarySource = suppliedWebsiteSources.find(source => {
-                const requested = normalizeUrl(source?.requestedUrl || "");
-                const sourceUrl = normalizeUrl(source?.sourceUrl || source?.canonicalUrl || "");
-                return requested === primaryUrl || sourceUrl === primaryUrl;
-            }) || null;
+            const suppliedPrimarySource = findPcfCompatiblePrimaryWebsiteSource(
+                suppliedWebsiteSources,
+                primaryUrl
+            );
 
             if (suppliedPrimarySource) {
                 const suppliedText = `${suppliedPrimarySource?.title || ""} ${suppliedPrimarySource?.description || ""} ${suppliedPrimarySource?.visibleText || suppliedPrimarySource?.content || ""}`.replace(/\s+/g, " ").trim();
