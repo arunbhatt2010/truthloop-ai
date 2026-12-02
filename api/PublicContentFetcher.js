@@ -1912,14 +1912,24 @@ export async function acquirePublicContent({
     const requested = Array.isArray(profileLinks)
         ? profileLinks.map(value => normalizeUrl(value)).filter(Boolean)
         : [];
+    // Keep the exact submitted URL for identity/compatibility, but use the
+    // website origin as the first crawl target for website-primary requests.
     const rootUrl = requested[0] || "";
     const rootPlatform = detectPlatform(rootUrl);
-    const queue = [...requested];
+    let websiteRootUrl = rootPlatform === "website" ? rootUrl : "";
+    if (websiteRootUrl) {
+        try {
+            websiteRootUrl = new URL(websiteRootUrl).origin;
+        } catch {}
+    }
+    const primaryFetchUrl = normalizeUrl(websiteRootUrl) || rootUrl;
+    const queue = websiteRootUrl
+        ? [websiteRootUrl, ...requested.filter(url => url !== websiteRootUrl)]
+        : [...requested];
     const visited = new Set();
     const sources = [];
     const discoveredSitemaps = new Set();
     let sitemapSeeded = false;
-    let websiteRootUrl = rootPlatform === "website" ? rootUrl : "";
     let websiteDiscovery = {
         enabled: rootPlatform === "linkedin",
         requestedLinkedInUrl: rootPlatform === "linkedin" ? rootUrl : null,
@@ -1938,12 +1948,21 @@ export async function acquirePublicContent({
         sitemapSeeded = true;
     }
 
-    // Always keep the explicit user-provided URLs at the front.
-    if (websiteRootUrl) sortQueue(queue, websiteRootUrl);
-    for (const requestedUrl of requested.reverse()) {
-        const index = queue.indexOf(requestedUrl);
-        if (index > -1) queue.splice(index, 1);
-        queue.unshift(requestedUrl);
+    // Fetch the homepage first, while retaining every explicit submitted URL
+    // immediately afterwards in its original order.
+    if (websiteRootUrl) {
+        const orderedTargets = [websiteRootUrl, ...requested.filter(url => url !== websiteRootUrl)];
+        for (const requestedUrl of orderedTargets.reverse()) {
+            const index = queue.indexOf(requestedUrl);
+            if (index > -1) queue.splice(index, 1);
+            queue.unshift(requestedUrl);
+        }
+    } else {
+        for (const requestedUrl of requested.slice().reverse()) {
+            const index = queue.indexOf(requestedUrl);
+            if (index > -1) queue.splice(index, 1);
+            queue.unshift(requestedUrl);
+        }
     }
 
     while (queue.length > 0 && sources.length < MAX_FETCH_ATTEMPTS) {
@@ -2149,9 +2168,14 @@ export async function acquirePublicContent({
     }
 
     const finalSources = dedupeSources(sources);
-    const primarySource = sources.find(source =>
-        normalizeUrl(source?.requestedUrl || source?.sourceUrl || "") === rootUrl
-    ) || null;
+    const matchesPrimaryUrl = source => {
+        const sourceUrl = normalizeUrl(source?.requestedUrl || source?.sourceUrl || "");
+        return sourceUrl === primaryFetchUrl || sourceUrl === rootUrl;
+    };
+    const primarySource =
+        sources.find(source => matchesPrimaryUrl(source) && !source?.fetchFailure) ||
+        sources.find(matchesPrimaryUrl) ||
+        null;
 
     if (!primarySource) {
         const failure = buildCollectionFailure({
