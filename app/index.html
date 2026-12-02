@@ -811,6 +811,30 @@ box-shadow:
   #paywallBox #razorpayBtn{font-size:14px;margin-top:9px;padding:12px 10px;}
 }
 /* Strategic paywall: one clear offer, readable on desktop and mobile. */
+/* Compact post-preview paywall. The four free findings remain above this card. */
+#paywallBox .tl-strategic-free-findings{margin:0 0 16px;text-align:left;}
+#paywallBox .tl-compact-paywall{max-width:680px;margin:0 auto;padding:16px 14px;border:1px solid rgba(148,163,184,.22);border-radius:16px;background:linear-gradient(180deg,#171923,#101522);text-align:left;line-height:1.5;}
+#paywallBox .tl-compact-paywall .tl-paywall-kicker{display:inline-block;padding:5px 8px;border:1px solid rgba(255,180,70,.24);border-radius:999px;background:rgba(255,140,0,.07);color:#ffc27a;font-size:9px;font-weight:850;letter-spacing:1px;}
+#paywallBox .tl-compact-paywall-title{margin:10px 0 5px;color:#fff;font-size:clamp(19px,4.8vw,23px);line-height:1.25;font-weight:850;}
+#paywallBox .tl-compact-paywall-intro{margin:0 0 13px;color:#b9c3d3;font-size:12px;line-height:1.5;}
+#paywallBox .tl-locked-verdict{padding:10px 12px;border:1px solid rgba(148,163,184,.2);border-radius:12px;background:rgba(0,0,0,.17);}
+#paywallBox .tl-locked-verdict-title{margin-bottom:6px;color:#e5e7eb;font-size:12px;font-weight:800;}
+#paywallBox .tl-locked-verdict-row{display:flex;justify-content:space-between;align-items:center;gap:10px;padding:7px 0;border-top:1px solid rgba(255,255,255,.07);color:#d1d5db;font-size:12px;}
+#paywallBox .tl-locked-verdict-row strong{flex:0 0 auto;color:#aab4c4;font-size:11px;font-weight:700;}
+#paywallBox .tl-compact-paywall-includes{display:grid;gap:5px;margin-top:12px;color:#e5e7eb;font-size:12px;line-height:1.5;}
+#paywallBox .tl-compact-paywall-includes strong{color:#fff;font-size:13px;}
+#paywallBox .tl-compact-paywall-includes span{color:#aeb8ca;font-size:11px;}
+#paywallBox .tl-compact-paywall-price{margin-top:13px;color:#ffc94a;font-size:clamp(27px,6vw,33px);font-weight:900;line-height:1.2;text-align:center;}
+#paywallBox .tl-compact-paywall-meta{margin-top:4px;color:#e5e7eb;font-size:11px;font-weight:700;text-align:center;}
+#paywallBox .tl-compact-paywall-checkout{margin-top:6px;color:#94a3b8;font-size:10px;line-height:1.4;text-align:center;}
+#paywallBox #razorpayBtn{display:block;width:100%;margin:10px 0 0;padding:14px 12px;border:0;border-radius:10px;background:#f4f4f5;color:#111827;font-size:14px;font-weight:850;box-shadow:none;}
+#paywallBox #razorpayBtn:disabled{opacity:.72;}
+@media(max-width:520px){
+  #paywallBox .tl-compact-paywall{padding:14px 12px;}
+  #paywallBox .tl-locked-verdict-row{font-size:11px;}
+  #paywallBox #razorpayBtn{font-size:13px;padding:13px 10px;}
+}
+
 #paywallBox .tl-strategic-paywall{max-width:680px;margin:0 auto;text-align:left;}
 #paywallBox .tl-strategic-paywall .tl-paywall-kicker{display:inline-block;margin-bottom:8px;}
 #paywallBox .tl-strategic-paywall .tl-paywall-title{text-align:left;margin:5px 0 8px;max-width:none;}
@@ -6500,64 +6524,29 @@ async function showPaywall(){
 
   tlReportPaywallDiagnostic("15 ABOUT_TO_RENDER_PAYWALL_MESSAGE_CARD", {reportChars:String(latestTruthLoopReport || "").length, freeFindingCount});
   paySub.innerHTML = `
-    <div class="tl-strategic-paywall">
+    ${renderPaywallFreeFindings(latestTruthLoopFreeFindings)}
+
+    <section class="tl-compact-paywall" aria-label="Unlock the complete TruthLoop investigation">
       <div class="tl-paywall-kicker">TRUTHLOOP AI · COMPLETE INVESTIGATION</div>
-      <h2 class="tl-paywall-title">YOUR INVESTIGATION IS READY</h2>
-      <p class="tl-paywall-intro">TruthLoop has completed the public-profile investigation you requested.</p>
+      <h2 class="tl-compact-paywall-title">The full picture is still locked.</h2>
+      <p class="tl-compact-paywall-intro">Your four evidence-led findings are free. Unlock the complete report to see how the evidence connects.</p>
 
-      ${renderPaywallFreeFindings(latestTruthLoopFreeFindings)}
-
-      <section class="tl-paywall-value-bridge" aria-label="Difference between the free findings preview and complete report">
-        <h3 class="tl-paywall-value-title">What these findings show and what the complete report adds</h3>
-        <div class="tl-paywall-compare">
-          <div class="tl-paywall-compare-card is-free">
-            <span class="tl-paywall-compare-label">AVAILABLE NOW · FREE</span>
-            <strong>${freeFindingCompareTitle}</strong>
-            <p>${freeFindingCompareCopy}</p>
-          </div>
-          <div class="tl-paywall-compare-card">
-            <span class="tl-paywall-compare-label">COMPLETE INVESTIGATION</span>
-            <strong>The wider picture across all 8 sections</strong>
-            <p>How the findings relate, reinforce, qualify or remain unverified when read together.</p>
-          </div>
-        </div>
-        <p class="tl-paywall-value-closer">You are not paying to reread these short previews. You are unlocking the full eight-section investigation and how its findings connect across the evidence.</p>
-      </section>
-
-      ${(() => {
-        const registeredSourceIds = new Set(
-          (Array.isArray(evidenceSourceRegistry) ? evidenceSourceRegistry : [])
-            .map(item => String(item?.sourceId || item?.id || "").trim())
-            .filter(Boolean)
-        );
-        const sourceCount = registeredSourceIds.size;
-        return sourceCount > 0 ? `
-          <div class="tl-paywall-source-summary" aria-label="Evidence registry count for this investigation">
-            <span class="tl-paywall-source-count">${sourceCount}</span>
-            <span><strong>Registered source IDs in this investigation.</strong> The complete report includes the available source details and clickable references.</span>
-          </div>
-        ` : "";
-      })()}
-
-      <div class="tl-strategic-paywall-offer-title">The complete report brings these dimensions together:</div>
-      <ul class="tl-strategic-paywall-list">
-        <li>Compare identity, public claims and commitments with demonstrated actions and documented capabilities.</li>
-        <li>See where independent sources corroborate a claim, qualify it, conflict with it or leave it unverified.</li>
-        <li>Trace consistency and meaningful changes across the available public record over time.</li>
-        <li>Examine documented reliability, accountability concerns and risk signals without treating missing evidence as proof.</li>
-        <li>Read the Overall Pattern, Confidence Score, evidence limitations and One Next Action.</li>
-        <li>Access the complete evidence registry, clickable public-source references and downloadable report.</li>
-      </ul>
-
-      <div class="tl-strategic-paywall-download">
-        <div class="tl-strategic-paywall-download-title">✓ Read and Download Your Report</div>
-        <p>After unlocking, you can view your complete report online and download a copy with a single click.</p>
+      <div class="tl-locked-verdict">
+        <div class="tl-locked-verdict-title">Complete investigation verdict</div>
+        <div class="tl-locked-verdict-row"><span>Confidence score</span><strong><span aria-hidden="true">🔒</span> Locked</strong></div>
+        <div class="tl-locked-verdict-row"><span>Risk level</span><strong><span aria-hidden="true">🔒</span> Locked</strong></div>
+        <div class="tl-locked-verdict-row"><span>Recommended next action</span><strong><span aria-hidden="true">🔒</span> Locked</strong></div>
       </div>
 
-      <div class="tl-strategic-paywall-price">${priceLabel}</div>
-      <div class="tl-strategic-paywall-meta">${currencyMeta}</div>
-      <div class="tl-strategic-paywall-checkout">Secure checkout via Razorpay. Available payment methods are shown at checkout.</div>
-    </div>
+      <div class="tl-compact-paywall-includes">
+        <strong>Unlock the complete 8-section report</strong>
+        <span>Connected evidence · Confidence score · Risk assessment · One Next Action · Source references · Download</span>
+      </div>
+
+      <div class="tl-compact-paywall-price">${priceLabel}</div>
+      <div class="tl-compact-paywall-meta">${currencyMeta}</div>
+      <div class="tl-compact-paywall-checkout">Secure checkout via Razorpay. Payment is verified before your report is unlocked.</div>
+    </section>
   `;
 
   // Both country-specific paywalls use Razorpay Standard Checkout.
