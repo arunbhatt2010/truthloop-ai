@@ -630,8 +630,11 @@ box-shadow:
 #paywallBox .tl-strategic-free-finding-body,
 #paywallBox .tl-strategic-free-finding-body *{user-select:text!important;-webkit-user-select:text!important;-webkit-touch-callout:default;}
 #paywallBox .tl-strategic-free-finding-note{margin-top:10px;padding-top:9px;border-top:1px solid rgba(255,255,255,.09);color:#a7f3d0;font-size:10px;line-height:1.5;}
-#paywallBox .tl-paywall-finding-sources{display:flex;flex-wrap:wrap;align-items:center;gap:6px;margin:10px 0 4px;padding-top:9px;border-top:1px solid rgba(148,163,184,.18);text-align:left;white-space:normal;overflow:visible;}
-#paywallBox .tl-paywall-finding-sources .tlr-citation{display:inline-block;flex:0 0 auto;margin:1px 2px;padding:3px 7px;border:1px solid rgba(125,211,252,.3);border-radius:5px;background:rgba(14,165,233,.1);color:#7dd3fc;font-size:10px;font-weight:800;cursor:pointer;}
+/* Evidence IDs stay on one horizontal row; swipe sideways on narrow screens when needed. */
+#paywallBox .tl-paywall-finding-sources{display:flex;flex-direction:row;flex-wrap:nowrap;align-items:center;gap:5px;margin:10px 0 4px;padding:9px 0 3px;border-top:1px solid rgba(148,163,184,.18);text-align:left;white-space:nowrap;overflow-x:auto;overflow-y:hidden;max-width:100%;-webkit-overflow-scrolling:touch;scrollbar-width:thin;}
+#paywallBox .tl-paywall-finding-sources .tlr-citation{display:inline-flex!important;align-items:center;justify-content:center;flex:0 0 auto;width:auto!important;min-width:max-content;margin:0!important;padding:4px 7px!important;border:1px solid rgba(125,211,252,.3);border-radius:5px;background:rgba(14,165,233,.1);color:#7dd3fc;font-size:9px!important;font-weight:800;line-height:1.2;white-space:nowrap;cursor:pointer;}
+.truthLoopReport .tlr-section-source-row{display:flex;flex-direction:row;flex-wrap:nowrap;align-items:center;gap:5px;margin:12px 0 2px;padding-top:9px;border-top:1px solid rgba(148,163,184,.16);max-width:100%;white-space:nowrap;overflow-x:auto;overflow-y:hidden;-webkit-overflow-scrolling:touch;scrollbar-width:thin;}
+.truthLoopReport .tlr-section-source-row .tlr-citation{display:inline-flex!important;align-items:center;justify-content:center;flex:0 0 auto;width:auto!important;min-width:max-content;margin:0!important;padding:4px 7px!important;font-size:10px!important;line-height:1.2;white-space:nowrap;}
 #paywallBox .tl-strategic-paywall-price{margin-top:12px;color:#ffc94a;font-size:clamp(28px,6vw,35px);font-weight:900;line-height:1.2;text-align:center;}
 #paywallBox .tl-strategic-paywall-meta{margin-top:4px;color:#e5e7eb;font-size:13px;font-weight:750;text-align:center;}
 #paywallBox .tl-strategic-paywall-checkout{margin-top:7px;color:#aeb8ca;font-size:12px;line-height:1.45;text-align:center;}
@@ -5764,6 +5767,19 @@ function renderLoop7Report(report){
   );
 
   const bodies = parsed.bodies.map(body => toSafeHtml(body));
+  const renderSectionSourceRow = (sectionText, sectionTitle) => {
+    const citedIds = [...new Set(
+      [...String(sectionText || "").matchAll(/\bSOURCE_(\d{1,3})\b/gi)]
+        .map(match => `SOURCE_${String(Number(match[1])).padStart(2, "0")}`)
+    )].filter(sourceId => !!getLoop7EvidenceSource(sourceId));
+    if(!citedIds.length) return "";
+    const chips = citedIds.map(sourceId => {
+      const source = getLoop7EvidenceSource(sourceId);
+      const title = escapeHtml(source?.title || source?.url || sourceId);
+      return `<button type="button" class="tlr-citation" data-source-id="${escapeHtml(sourceId)}" title="${title}">${escapeHtml(sourceId)}</button>`;
+    }).join("");
+    return `<div class="tlr-section-source-row" role="group" aria-label="Sources cited in ${escapeHtml(sectionTitle)}">${chips}</div>`;
+  };
   const sourceCount = Array.isArray(evidenceSourceRegistry) ? evidenceSourceRegistry.length : 0;
   const sourceTypes = new Set((Array.isArray(evidenceSourceRegistry) ? evidenceSourceRegistry : []).map(item => String(item?.sourceType || "").toLowerCase()).filter(Boolean));
   const primaryText = (parsed.bodies.find(body => body.trim()) || rawReport)
@@ -5787,7 +5803,7 @@ function renderLoop7Report(report){
     const prefaceHtml = parsed.preface
       ? `<div class="tlr-report-preface" style="margin:16px 0;padding:12px 14px;border:1px solid rgba(255,255,255,.08);border-radius:12px;color:#e2e8f0;line-height:1.65;">${toSafeHtml(parsed.preface)}</div>`
       : "";
-    const sectionHtml = sections.map((section,index) => `<section id="${section.id}" class="tlr-report-section"><h2>${section.icon} ${section.title}</h2>${bodies[index] || `<p class="tlr-empty">${section.fallback}</p>`}</section>`).join("");
+    const sectionHtml = sections.map((section,index) => `<section id="${section.id}" class="tlr-report-section"><h2>${section.icon} ${section.title}</h2>${bodies[index] || `<p class="tlr-empty">${section.fallback}</p>`}${renderSectionSourceRow(parsed.bodies[index], section.title)}</section>`).join("");
     reportBodyHtml = prefaceHtml + sectionHtml;
   }
 
