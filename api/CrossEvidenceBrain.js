@@ -132,20 +132,28 @@ function findPcfCompatiblePrimaryWebsiteSource(sources = [], submittedUrl = "") 
 
 function detectPlatform(value = "") {
     try {
-        const hostname = new URL(value)
-            .hostname
-            .replace(/^www\./, "")
+        const parsed = new URL(value);
+        if (!/^https?:$/.test(parsed.protocol)) return "unknown";
+        const hostname = parsed.hostname
+            .replace(/^www\./i, "")
+            .replace(/\.$/, "")
             .toLowerCase();
+        const matchesHost = domain => hostname === domain || hostname.endsWith(`.${domain}`);
 
-        if (hostname.includes("linkedin.com")) return "linkedin";
-        if (hostname.includes("facebook.com")) return "facebook";
-        if (hostname.includes("instagram.com")) return "instagram";
-        if (hostname === "x.com" || hostname.includes("twitter.com")) return "x";
-        if (hostname.includes("github.com")) return "github";
-        if (hostname.includes("youtube.com") || hostname.includes("youtu.be")) return "youtube";
-        if (hostname.includes("medium.com")) return "medium";
-        if (hostname.includes("substack.com")) return "substack";
-        if (hostname.includes("reddit.com")) return "reddit";
+        // Keep the existing social-platform primary routes, but use hostname
+        // boundaries so company domains/subdomains and URL paths cannot trigger
+        // a false platform match. Medium/Substack are publisher websites, not
+        // social-network primary routes, and therefore use website collection.
+        if (matchesHost("linkedin.com")) return "linkedin";
+        if (matchesHost("facebook.com")) return "facebook";
+        if (matchesHost("instagram.com")) return "instagram";
+        if (matchesHost("x.com") || matchesHost("twitter.com")) return "x";
+        if (matchesHost("youtube.com") || matchesHost("youtu.be")) return "youtube";
+        if (matchesHost("reddit.com")) return "reddit";
+
+        // Preserve the dedicated GitHub primary-evidence fetch path.
+        // Subdomains such as docs.github.com are ordinary website content.
+        if (hostname === "github.com") return "github";
 
         return "website";
     } catch {
