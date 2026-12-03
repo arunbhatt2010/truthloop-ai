@@ -38,30 +38,45 @@ const MAX_FETCH_ATTEMPTS = 75;
 const MAX_SITEMAP_URLS = 200;
 const MAX_SITEMAPS = 10;
 const MAX_CONTENT_LINKS = 100;
-const PLATFORM_PATTERNS = [
-    ["linkedin", /linkedin\.com/i],
-    ["github", /github\.com/i],
-    ["facebook", /facebook\.com/i],
-    ["instagram", /instagram\.com/i],
-    ["x", /(^|\.)x\.com/i],
-    ["x", /twitter\.com/i],
-    ["youtube", /(youtube\.com|youtu\.be)/i],
-    ["medium", /medium\.com/i],
-    ["substack", /substack\.com/i],
-    ["reddit", /reddit\.com/i],
-    ["indiehackers", /indiehackers\.com/i],
-    ["producthunt", /producthunt\.com/i],
-    ["crunchbase", /crunchbase\.com/i],
-    ["behance", /behance\.net/i],
-    ["dribbble", /dribbble\.com/i],
-    ["threads", /threads\.net/i],
-    ["tiktok", /tiktok\.com/i],
-    ["pinterest", /pinterest\.com/i],
-    ["quora", /quora\.com/i],
-    ["devto", /(^|\.)dev\.to/i],
-    ["hashnode", /hashnode\.com/i],
-    ["gitlab", /gitlab\.com/i]
+// Preserve the full set of public platform domains used for outbound-link
+// discovery. Hostname matching replaces the former full-URL regex checks so a
+// normal website path/query containing a platform name is not misidentified.
+const PUBLIC_PLATFORM_HOSTS = [
+    ["linkedin", "linkedin.com"],
+    ["github", "github.com"],
+    ["facebook", "facebook.com"],
+    ["instagram", "instagram.com"],
+    ["x", "x.com"],
+    ["x", "twitter.com"],
+    ["youtube", "youtube.com"],
+    ["youtube", "youtu.be"],
+    ["medium", "medium.com"],
+    ["substack", "substack.com"],
+    ["reddit", "reddit.com"],
+    ["indiehackers", "indiehackers.com"],
+    ["producthunt", "producthunt.com"],
+    ["crunchbase", "crunchbase.com"],
+    ["behance", "behance.net"],
+    ["dribbble", "dribbble.com"],
+    ["threads", "threads.net"],
+    ["tiktok", "tiktok.com"],
+    ["pinterest", "pinterest.com"],
+    ["quora", "quora.com"],
+    ["devto", "dev.to"],
+    ["hashnode", "hashnode.com"],
+    ["gitlab", "gitlab.com"]
 ];
+
+function isKnownPublicPlatformUrl(value = "") {
+    try {
+        const hostname = new URL(String(value)).hostname.toLowerCase().replace(/\.$/, "");
+        return PUBLIC_PLATFORM_HOSTS.some(([, domain]) =>
+            hostname === domain || hostname.endsWith(`.${domain}`)
+        );
+    } catch {
+        return false;
+    }
+}
 
 const LEGAL_PATH_PATTERNS = [
     /(?:^|\/)privacy(?:-policy)?(?:\.|\/|$)/i,
@@ -76,11 +91,36 @@ const CONTENT_PATH_PATTERNS = [
     /\/\d{4}\/\d{1,2}\/\d{1,2}\//i,
     /\/(?:20\d{2})(?:\/|$)/i
 ];
+// Only actual social/community networks are treated as primary platform URLs.
+// The broader PUBLIC_PLATFORM_HOSTS list above is intentionally retained for
+// extracting outbound public profile/community links from website pages.
+// Parsing the hostname (rather than regex-matching the full URL) prevents a
+// company website, subdomain, path, query, or page text from being mistaken
+// for a platform merely because it contains a platform name.
+const SOCIAL_PLATFORM_HOSTS = [
+    ["linkedin", "linkedin.com"],
+    ["facebook", "facebook.com"],
+    ["instagram", "instagram.com"],
+    ["x", "x.com"],
+    ["x", "twitter.com"],
+    ["youtube", "youtube.com"],
+    ["youtube", "youtu.be"],
+    ["reddit", "reddit.com"],
+    ["threads", "threads.net"],
+    ["tiktok", "tiktok.com"],
+    ["pinterest", "pinterest.com"],
+    ["quora", "quora.com"],
+    ["behance", "behance.net"],
+    ["dribbble", "dribbble.com"]
+];
+
 function detectPlatform(url = "") {
     try {
-        const value = String(url);
-        for (const [platform, pattern] of PLATFORM_PATTERNS) {
-            if (pattern.test(value)) return platform;
+        const parsed = new URL(String(url));
+        if (!/^https?:$/.test(parsed.protocol)) return "unknown";
+        const hostname = parsed.hostname.toLowerCase().replace(/\.$/, "");
+        for (const [platform, domain] of SOCIAL_PLATFORM_HOSTS) {
+            if (hostname === domain || hostname.endsWith(`.${domain}`)) return platform;
         }
         return "website";
     } catch {
@@ -272,9 +312,7 @@ function extractSocialLinks(html = "", baseUrl = "") {
     const rawMatches = html.match(/https?:\/\/[^\s"'<>]+/gi) || [];
 
     return unique(
-        [...hrefLinks, ...rawMatches].filter(link =>
-            PLATFORM_PATTERNS.some(([, pattern]) => pattern.test(link))
-        ),
+        [...hrefLinks, ...rawMatches].filter(isKnownPublicPlatformUrl),
         MAX_SOCIAL_LINKS
     );
 }
@@ -359,11 +397,7 @@ function extractJsonLdSocialLinks(html = "", sourceUrl = "") {
     }
 
     return unique(
-        links.filter(link =>
-            PLATFORM_PATTERNS.some(([, pattern]) =>
-                pattern.test(String(link))
-            )
-        ),
+        links.filter(isKnownPublicPlatformUrl),
         MAX_SOCIAL_LINKS
     );
 }
@@ -1916,12 +1950,21 @@ export async function acquirePublicContent({
     // website origin as the first crawl target for website-primary requests.
     const rootUrl = requested[0] || "";
     const rootPlatform = detectPlatform(rootUrl);
+    let requestedHostname = "";
+    try { requestedHostname = new URL(rootUrl).hostname.toLowerCase(); } catch {}
     let websiteRootUrl = rootPlatform === "website" ? rootUrl : "";
     if (websiteRootUrl) {
         try {
             websiteRootUrl = new URL(websiteRootUrl).origin;
         } catch {}
     }
+    console.log("PCF_PRIMARY_URL_CLASSIFICATION", JSON.stringify({
+        submittedUrl: rootUrl || null,
+        hostname: requestedHostname || null,
+        classification: rootPlatform,
+        websiteRootUrl: websiteRootUrl || null,
+        exactSubmittedPagePreserved: !!rootUrl && rootPlatform === "website"
+    }));
     const primaryFetchUrl = normalizeUrl(websiteRootUrl) || rootUrl;
     const queue = websiteRootUrl
         ? [websiteRootUrl, ...requested.filter(url => url !== websiteRootUrl)]
@@ -2113,7 +2156,13 @@ export async function acquirePublicContent({
     // Public-web discovery starts only after the submitted first-party site
     // has been fetched. Search hits are candidates; only successfully fetched
     // original pages are retained as evidence sources.
-    const webSearchRootUrl = websiteRootUrl || (rootPlatform === "website" ? rootUrl : "");
+    // Normalize the root once before comparing it with fetched source URLs.
+    // URL.origin omits the trailing slash, while normalizeUrl() adds it; an
+    // unnormalized comparison made a successfully fetched homepage look absent
+    // and incorrectly skipped public-web discovery.
+    const webSearchRootUrl = normalizeUrl(
+        websiteRootUrl || (rootPlatform === "website" ? rootUrl : "")
+    ) || "";
     let webSearchDiscovery = {
         enabled: PCF_WEB_SEARCH_ENABLED && !!webSearchRootUrl,
         queries: [],
@@ -2125,9 +2174,12 @@ export async function acquirePublicContent({
         duplicateAudit: []
     };
 
-    const firstPartyRoot = webSearchRootUrl ? (sources.find(source =>
-        normalizeUrl(source?.requestedUrl || source?.sourceUrl || "") === webSearchRootUrl && !source?.fetchFailure
-    ) || null) : null;
+    const firstPartyRoot = webSearchRootUrl ? (sources.find(source => {
+        const candidateUrls = [source?.requestedUrl, source?.sourceUrl, source?.canonicalUrl]
+            .map(value => normalizeUrl(value || ""))
+            .filter(Boolean);
+        return candidateUrls.includes(webSearchRootUrl) && !source?.fetchFailure;
+    }) || null) : null;
 
     if (webSearchDiscovery.enabled && firstPartyRoot) {
         try {
@@ -2163,6 +2215,7 @@ export async function acquirePublicContent({
         console.log("PCF_PUBLIC_WEB_SEARCH_SKIPPED", JSON.stringify({
             enabled: webSearchDiscovery.enabled,
             firstPartyRootAvailable: !!firstPartyRoot,
+            webSearchRootUrl: webSearchRootUrl || null,
             reason: !PCF_WEB_SEARCH_ENABLED ? "PCF_WEB_SEARCH_DISABLED" : "NO_DISCOVERED_WEBSITE_ROOT"
         }));
     }
