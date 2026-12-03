@@ -46,11 +46,6 @@ export default async function handler(req, res) {
 
   let loop7StreamStarted = false;
   let wantsLoop7Progress = false;
-  // Direct reports use a single JSON response. Keep the mobile connection alive
-  // during long evidence collection by sending legal JSON whitespace chunks.
-  let wantsLoop7JsonKeepAlive = false;
-  let loop7JsonResponseStarted = false;
-  let loop7JsonKeepAliveTimer = null;
   let sendLoop7Progress = () => false;
   let endLoop7ProgressStream = () => {};
   let loop7HeartbeatTimer = null;
@@ -97,90 +92,6 @@ export default async function handler(req, res) {
 
   return responses[Number(loop)] || responses[1];
 }
-
-  function startLoop7JsonKeepAlive(){
-    if(!wantsLoop7JsonKeepAlive || loop7JsonResponseStarted || res.headersSent) return;
-
-    try{
-      res.statusCode = 200;
-      res.setHeader("Content-Type", "application/json; charset=utf-8");
-      res.setHeader("Cache-Control", "no-cache, no-transform");
-      res.setHeader("X-Accel-Buffering", "no");
-      if(typeof res.flushHeaders === "function") res.flushHeaders();
-
-      // Whitespace is valid before a JSON value. These small chunks preserve a
-      // normal JSON response while preventing long idle periods on mobile networks.
-      loop7JsonResponseStarted = true;
-      res.write(" \\n");
-
-      const stopKeepAlive = () => {
-        if(loop7JsonKeepAliveTimer){
-          clearInterval(loop7JsonKeepAliveTimer);
-          loop7JsonKeepAliveTimer = null;
-        }
-      };
-      res.once?.("close", stopKeepAlive);
-      res.once?.("error", stopKeepAlive);
-
-      loop7JsonKeepAliveTimer = setInterval(() => {
-        if(res.destroyed || res.writableEnded){
-          stopKeepAlive();
-          return;
-        }
-        if(res.writableNeedDrain) return;
-        try{
-          res.write(" \\n");
-        }catch(error){
-          stopKeepAlive();
-          console.warn("LOOP7_JSON_KEEPALIVE_WRITE_FAILED", String(error?.message || error).slice(0,180));
-        }
-      }, 10000);
-      if(typeof loop7JsonKeepAliveTimer?.unref === "function") loop7JsonKeepAliveTimer.unref();
-
-      console.log("LOOP7_JSON_KEEPALIVE_STARTED", JSON.stringify({
-        intervalMs:10000,
-        contentType:"application/json"
-      }));
-    }catch(error){
-      if(loop7JsonKeepAliveTimer){
-        clearInterval(loop7JsonKeepAliveTimer);
-        loop7JsonKeepAliveTimer = null;
-      }
-      console.warn("LOOP7_JSON_KEEPALIVE_START_FAILED", String(error?.message || error).slice(0,180));
-    }
-  }
-
-  function finishLoop7JsonResponse(payload, statusCode = 200){
-    if(!loop7JsonResponseStarted){
-      return res.status(statusCode).json(payload);
-    }
-
-    if(loop7JsonKeepAliveTimer){
-      clearInterval(loop7JsonKeepAliveTimer);
-      loop7JsonKeepAliveTimer = null;
-    }
-
-    if(res.destroyed || res.writableEnded) return;
-    try{
-      const body = JSON.stringify(payload);
-      console.log("LOOP7_JSON_FINAL_RESPONSE_SENT", JSON.stringify({
-        statusCode:200,
-        replyChars:typeof payload?.reply === "string" ? payload.reply.length : 0,
-        payloadChars:body.length,
-        keepAliveUsed:true
-      }));
-      return res.end(body);
-    }catch(error){
-      console.error("LOOP7_JSON_FINAL_RESPONSE_WRITE_FAILED", String(error?.message || error).slice(0,220));
-      try{
-        if(!res.writableEnded && !res.destroyed) res.end(JSON.stringify({
-          type:"error",
-          code:"LOOP7_RESPONSE_WRITE_FAILED",
-          message:"The investigation report could not be delivered. Please retry later."
-        }));
-      }catch(_){}
-    }
-  }
 
   try {
 
@@ -793,23 +704,14 @@ let investigationState = {
       progress === true &&
       reportMode !== "direct";
 
-    wantsLoop7JsonKeepAlive =
-      loopLevel === 7 &&
-      progress === true &&
-      reportMode === "direct";
-
     console.log("LOOP7_RESPONSE_TRANSPORT", JSON.stringify({
       reportMode,
       progressRequested: progress === true,
       selectedTransport: wantsLoop7Progress ? "sse" : "json",
       reason: loopLevel === 7 && reportMode === "direct"
-        ? "direct_report_uses_single_json_response_with_mobile_keepalive"
+        ? "direct_report_uses_single_json_response_for_reliable_final_handoff"
         : "existing_transport_policy"
     }));
-
-    // Direct report generation may take over a minute. Start a JSON-compatible
-    // keep-alive after request validation/duplicate guards, before long evidence work.
-    if(wantsLoop7JsonKeepAlive) startLoop7JsonKeepAlive();
 
     sendLoop7Progress = (payload = {}) => {
       if (
@@ -1007,7 +909,7 @@ let investigationState = {
             endLoop7ProgressStream();
             return;
           }
-          return finishLoop7JsonResponse(publicFailurePayload, 200);
+          return res.status(200).json(publicFailurePayload);
         }
         if (!crossEvidencePackage || crossEvidencePackage.success !== true) {
           throw new Error("CEB_FAILED: Cross-evidence collection did not complete.");
@@ -1169,13 +1071,13 @@ let investigationState = {
         }
 
         if (publicEvidencePackage?.type === "platformCard") {
-          return finishLoop7JsonResponse({
+          return res.status(200).json({
             platformCard: true,
             platform: publicEvidencePackage.platform,
             reason: publicEvidencePackage.reason,
             oauth: publicEvidencePackage.oauth,
             options: publicEvidencePackage.options
-          }, 200);
+          });
         }
       } catch (e) {
         console.error("LOOP7_EVIDENCE_PIPELINE_FAILED", JSON.stringify({
@@ -1478,40 +1380,7 @@ Build the score transparently from these six weighted dimensions. Assign a score
 - Investigation coverage — 15 points: how well the collected evidence covers the relevant public-evidence areas for this subject and investigation; do not penalize simply because private information is not public, but explain what that limits.
 - Interpretive reliability — 10 points: careful treatment of contradictions, source scope, gaps, attribution and limits; no unsupported leaps.
 
-The six earned values MUST sum exactly to the final score out of 100. Do not copy ECB's evidenceConfidence diagnostic as the final report score; use it only as contextual data and verify against the actual sources. Do not award points merely for a high page/source count. A confirmed, well-evidenced contradiction can increase confidence that a conflict exists while reducing confidence in the underlying disputed claim; explain this distinction rather than automatically penalizing or rewarding it.
-
-MANDATORY SOURCE-CLASSIFICATION AND SCORE-CALIBRATION RULES — OVERRIDE ANY CONFLICTING SCORING HEURISTIC
-Before assigning points, classify each retained source by actual publisher/ownership and role:
-A. SUBJECT-FIRST-PARTY: the subject's own website, official blog, newsroom, documentation, case-study pages, official social accounts, official GitHub repositories, or statements authored by the subject.
-B. SUBJECT-ASSOCIATED: a customer story, testimonial, partner page, investor quote, certification badge, or other material hosted/published by the subject but attributed to another party. Treat it as subject-published unless the retained record itself establishes that the other party independently published or authored it.
-C. EXTERNAL-THIRD-PARTY: independently published media, customer/partner statements on their own domains, public filings/regulatory records, independently authored reviews, or other records whose publisher is not the subject.
-D. SEARCH-DISCOVERY ONLY: search-engine query pages, search snippets, provider metadata, query logs, crawl logs and scraper diagnostics. These are discovery/collection traces, NOT evidence sources and earn no evidence points unless an actual result page/content was separately retained as a source record.
-
-Do not downgrade SUBJECT-FIRST-PARTY evidence merely because the subject published it. It is valid primary evidence of what the subject publicly stated, documented, announced, offered, or represented. It can earn full appropriate credit for provenance, relevance, specificity, temporal depth and coverage. But it cannot independently prove its own claims, customer outcomes, partner relationships, adoption, performance, or financial results. Clearly label it as company-reported/self-published where that distinction matters.
-
-Independence is about the publisher and the evidence's relationship to the claim, not the number of URLs, platforms, search engines, or source IDs. Ten pages on one company domain remain one first-party evidence family for corroboration. A company's own LinkedIn/X posts remain first-party. A third-party article that merely repeats a company press release without independent reporting is not meaningful independent corroboration. Bing, Google and DuckDuckGo are discovery channels; their query pages do not themselves count as independent corroboration. Count an external record only when its retained content actually supports, qualifies or contradicts a specific finding.
-
-Apply these hard calibration constraints to the 25-point Independent Corroboration dimension:
-- 0–4/25: no relevant external record, or only search-discovery traces / subject-owned material.
-- 5–9/25: limited external context exists, but it does not independently verify material claims or outcomes.
-- 10–15/25: at least one genuinely external source supports a material point, but corroboration is narrow, partial, indirect or not independently measured.
-- 16–20/25: multiple genuinely independent publishers corroborate several material claims, relationships or outcomes, with meaningful source diversity.
-- 21–25/25: strong, multi-party independent corroboration across the report's most material claims, with direct evidence and few material unresolved verification gaps.
-Do not award 25/25 simply because first-party pages, official social posts and case studies agree with one another.
-
-Further score caps:
-- If no genuinely external source record was retained, Independent Corroboration MUST be 0–4/25 and the total score MUST NOT exceed 79/100.
-- If external records exist but none independently verifies a material claim, relationship, outcome or metric, Independent Corroboration MUST be 5–9/25 and the total score MUST NOT exceed 84/100.
-- If the report itself states that important customer, partner, adoption, performance or outcome claims remain independently unverified, Independent Corroboration MUST NOT exceed 15/25 and the final score MUST NOT exceed 90/100.
-- A 95–100 score is permitted only when all six dimensions are near-complete AND the most material claims have strong independent corroboration. A large source count, extensive first-party coverage, or absence of discovered adverse records is never sufficient.
-- Do not mechanically force a low score merely because private records (such as confidential contracts or internal customer analytics) are not public. Score the quality of the available public evidence and state the resulting scope limitation.
-
-Scoring consistency audit before finalizing:
-1. If Section 05 says independent corroboration was not found, the corroboration score cannot be 25/25.
-2. If any section says a material claim or outcome remains unverified, do not simultaneously award maximum points for corroboration or interpretive reliability without a specific explanation of what is nevertheless verified.
-3. If the score is 95 or higher, explicitly identify the genuinely independent records that support the most material claims. If you cannot name them by SOURCE_ID and publisher, the score is invalid and must be recalibrated downward.
-4. The score must measure confidence in the report's evidence-backed findings, not confidence in the subject's own narrative or the report's length.
-5. Never fabricate source classification, source ownership, independent publisher identity, or source content. If provenance is unclear, classify conservatively and say so.
+The six earned values MUST sum exactly to the final score out of 100. This is a strict arithmetic requirement, not a stylistic instruction: calculate the six numeric earned values explicitly and add them. The displayed Total Confidence Score and final Confidence Score MUST equal that exact sum. Never estimate, round, or independently invent the total. Example: 15 + 20 + 4 + 15 + 15 + 10 = 79, not 89. Do not copy ECB's evidenceConfidence diagnostic as the final report score; use it only as contextual data and verify against the actual sources. Do not award points merely for a high page/source count. A confirmed, well-evidenced contradiction can increase confidence that a conflict exists while reducing confidence in the underlying disputed claim; explain this distinction rather than automatically penalizing or rewarding it.
 
 Explain the score's placement, not just its arithmetic: state why the evidence supports this score rather than a score 10 points lower, and what specific missing corroboration, coverage, recency or clarity prevents a score 10 points higher. For example, at 80 explain why the evidence is stronger than 70 but not yet strong enough for 90; at 60 explain why it is stronger than 50 but not enough for 70. Tailor both comparisons to this case; do not use generic boilerplate. If the score is near 0 or 100, explain the nearest meaningful boundary without inventing a gap.
 
@@ -1554,19 +1423,18 @@ CASE-SPECIFIC ANALYSIS — NO GENERIC FILLER
 SOURCE TRACEABILITY — EVERY FINDING MUST BE CHECKABLE
 - sourceRegistry is the canonical traceability map for this NEW Loop 7 public investigation. sourceCitationIndex is its compact ID-to-title/URL/date index. Both refer to the same evidence records.
 - Use ONLY SOURCE_XX IDs that actually exist in sourceRegistry and sourceCitationIndex. Never invent, renumber, merge, alter or guess a source ID, URL, title, published date or source type.
-- Every material public-evidence factual claim and every positive finding, contradiction, potential inconsistency, risk signal or validation finding in Sections 1–7 MUST carry an inline citation such as [SOURCE_01] using the exact ID from sourceCitationIndex.
-- Put the citation immediately after the specific sentence it supports. Do not place all citations only at the end of a section or in the Confidence Breakdown. Every factual paragraph in Sections 1–7 must contain one or more valid inline SOURCE IDs.
-- When a paragraph contains multiple distinct factual claims, cite each claim next to its own supporting evidence; a single citation at paragraph end is acceptable only when that exact source supports every claim in the paragraph.
-- Before returning the report, silently audit Sections 1–7: confirm that every factual finding has a valid citation, every cited ID exists in sourceCitationIndex, and every cited source's actual content supports the nearby claim. If support is unavailable, narrow the statement or label it NOT ESTABLISHED / INSUFFICIENT EVIDENCE; never invent a citation to fill a gap.
+- Every material public-evidence factual claim and every positive finding, contradiction, potential inconsistency, risk signal or validation finding in Sections 1–7 MUST be supported by one or more exact SOURCE_XX IDs from sourceCitationIndex.
+- IMPORTANT DISPLAY CONTRACT: Do NOT place SOURCE_XX IDs inline inside finding paragraphs or sentences. At the end of each of Sections 1–7, add one compact source-citation line containing the unique valid SOURCE_XX IDs used anywhere in that section. Keep all IDs on that one line, separated by spaces. Do not scatter source IDs through the prose.
+- Each section-end citation line must include every source that directly supports a material factual statement in that section. A source may appear in more than one section when it genuinely supports findings in each.
+- Before returning the report, silently audit Sections 1–7: confirm every factual finding is supported by valid IDs, every ID exists in sourceCitationIndex, and each cited source's actual content supports the relevant finding. If support is unavailable, narrow the statement or label it NOT ESTABLISHED / INSUFFICIENT EVIDENCE; never invent a citation to fill a gap.
 - A source's published date is only the date stored in its explicit publishedDate field. Do not present fetchTimestamp, collectedAt, updatedAt, crawl time or an ambiguous generic timestamp as a publication date. If publishedDate is null, state that the publication date is unavailable.
 - Never fabricate a source date or infer a publication date from a URL, filename, copyright year or the date on which the website was fetched.
-- Put the citation immediately after the statement it supports. The cited source's actual content must directly support the nearby claim; a title, URL, metadata field, platform label or source existence alone is not proof of page content.
-- When comparing aligned evidence or a contradiction, cite every material record used in the comparison. For a contradiction, cite both the website-side claim and the supporting-source-side claim, not just one side.
-- A source ID may appear in multiple sections if the same record genuinely supports each cited finding. Never reuse an ID to support a claim that the source does not establish.
-- Keep source provenance explicit in the prose: official-website/company-published, LinkedIn, X, GitHub, other third-party, or independently published. Do not call a company-published claim independent validation. Use sourceCitationIndex to preserve the exact SOURCE ID next to the related observation.
-- Keep the source ID exactly as stored and ensure it resolves to the corresponding sourceRegistry record, including its available title and URL. Do not cite Direct Report inherited sources as if they were newly collected Loop 7 sources. Do not cite Loop 1–6 conversation statements with public SOURCE_XX IDs.
-- For NOT FOUND statements, describe the scope actually checked (for example, collected official-website pages or collected supporting records). Where relevant inspected source IDs exist, cite them as the records reviewed, but do not imply that a citation proves global absence.
-- Never write a bare or guessed SOURCE_XX. Never cite a source that is not in the current sourceRegistry. Never fabricate a link or claim that a source was checked when it was not.
+- The cited source's actual content must directly support the relevant finding; a title, URL, metadata field, platform label or source existence alone is not proof of page content.
+- When comparing aligned evidence or a contradiction, cite every material record used in the comparison. For a contradiction, include both the website-side claim and the supporting-source-side claim in that section's citation line.
+- Keep source provenance explicit in the prose: official-website/company-published, LinkedIn, X, GitHub, search-discovered third-party, or independently published. Do not call a company-published claim independent validation. Source ownership determines independence, not the number of URLs.
+- Do not cite Direct Report inherited sources as if they were newly collected Loop 7 sources. Do not cite Loop 1–6 conversation statements with public SOURCE_XX IDs.
+- For NOT FOUND statements, describe the scope actually checked (for example, collected official-website pages or collected supporting records). Where relevant inspected source IDs exist, include them in the section-end citation line, but do not imply that a citation proves global absence.
+- Never write a bare or guessed SOURCE_XX in report prose. Never cite a source that is not in the current sourceRegistry. Never fabricate a link or claim that a source was checked when it was not.
 
 CONFIDENCE & LIMITATIONS
 - The final report-level Confidence Score is a calibrated assessment of the strength and reliability of the collected evidence, not a rating of the subject and not a probability of success or truth.
@@ -1574,7 +1442,7 @@ CONFIDENCE & LIMITATIONS
 - Explicitly distinguish why the chosen score is 10 points stronger than the lower comparison and what prevents it from being 10 points higher. The comparison must refer to specific sources, corroboration, dates, coverage or limitations in this case.
 - Treat evidenceConfidence as an ECB diagnostic only. It may help identify source breadth or coverage but must not be copied as the final score or used as a substitute for reading the actual sources.
 - Distinguish confidence in a directly observed fact, confidence in an interpretation and completeness of public evidence. A reliable source can establish that a company made a claim without independently proving the claim's outcome.
-- Assess source relevance, specificity, recency, independence and corroboration limits. Multiple pages on one official domain are not independent corroboration. Assess independence from source ownership/provenance, not the count of URLs.
+- Assess source relevance, specificity, recency, independence and corroboration limits. Multiple pages on one official domain are not independent corroboration. Assess independence from source ownership/provenance, not the count of URLs. First-party company material is valid evidence of what the company publicly states, publishes, launches, documents or represents; do not dismiss it merely because it is first-party. It can earn provenance, relevance, recency and coverage credit when the actual content is useful and traceable. However, a company's own case study or claim does not independently verify its claimed customer outcome. Search-engine discovery (Bing, Google or DuckDuckGo) is a discovery method, not itself an independent source: assess the underlying destination and publisher.
 - A confirmed contradiction may establish high confidence that two incompatible statements exist; it does not automatically establish which statement is true. Explain what is and is not resolved.
 - Positive findings and adverse findings must meet the same evidence and traceability standard. A credible positive record must not be hidden; an adverse claim must not be overstated.
 - Do not claim certainty about an unseen cause. Missing public information does not prove that an activity, capability, relationship or problem does not exist. Use NOT FOUND or INSUFFICIENT EVIDENCE with a precise evidence boundary.
@@ -2640,11 +2508,9 @@ try {
       return;
     }
 
-    return finishLoop7JsonResponse({
-      type:"error",
-      code:"LOOP7_PROVIDER_FETCH_FAILED",
-      message:"The investigation report couldn't be generated right now. Please try again shortly."
-    }, 500);
+    return res.status(500).json({
+      reply: "The investigation report couldn't be generated right now. Please try again shortly."
+    });
   }
 
   normalizedData = {
@@ -2699,11 +2565,9 @@ if (loopLevel === 7 && !response?.ok) {
     return;
   }
 
-  return finishLoop7JsonResponse({
-    type:"error",
-    code:"LOOP7_PROVIDER_RESPONSE_FAILED",
-    message:"The investigation could not be completed right now. Your progress is preserved; please try again shortly."
-  }, 500);
+  return res.status(500).json({
+    reply: "The investigation could not be completed right now. Your progress is preserved; please try again shortly."
+  });
 }
 
 /* =========================
@@ -3701,10 +3565,31 @@ if (loopLevel !== 7) {
   profilePatch.patternSignal = { ...resolvedProfile };
 }
 
+function reconcileLoop7ConfidenceArithmetic(reportText) {
+  let text = String(reportText || "");
+  const dimensions = [
+    /Source provenance and traceability\\s*[—-]\\s*(\\d{1,2})\\s*\\/\\s*15/i,
+    /Relevance and specificity\\s*[—-]\\s*(\\d{1,2})\\s*\\/\\s*20/i,
+    /Independent corroboration\\s*[—-]\\s*(\\d{1,2})\\s*\\/\\s*25/i,
+    /Recency and temporal depth\\s*[—-]\\s*(\\d{1,2})\\s*\\/\\s*15/i,
+    /Investigation coverage\\s*[—-]\\s*(\\d{1,2})\\s*\\/\\s*15/i,
+    /Interpretive reliability\\s*[—-]\\s*(\\d{1,2})\\s*\\/\\s*10/i
+  ];
+  const values = dimensions.map(pattern => {
+    const match = text.match(pattern);
+    return match ? Number(match[1]) : null;
+  });
+  if (values.some(value => value === null)) return text;
+  const total = values.reduce((sum, value) => sum + value, 0);
+  text = text.replace(/(Total Confidence Score\\s*:\\s*)\\d{1,3}\\s*\\/\\s*100/ig, `$1${total}/100`);
+  text = text.replace(/(Confidence Score\\s*:\\s*)\\d{1,3}\\s*\\/\\s*100/ig, `$1${total}/100`);
+  return text;
+}
+
 const finalPayload = {
   analysis,
   question,
-  reply,
+  reply: loopLevel === 7 ? reconcileLoop7ConfidenceArithmetic(reply) : reply,
 
   ...(loopLevel === 7
     ? {
@@ -3869,7 +3754,7 @@ if (loopAiFallbackUsed) {
   finalPayload.aiFallbackUsed = true;
 }
 
-return finishLoop7JsonResponse(finalPayload, 200);
+return res.status(200).json(finalPayload);
 
   }
 
@@ -3905,17 +3790,11 @@ return finishLoop7JsonResponse(finalPayload, 200);
       });
     }
 
-    return finishLoop7JsonResponse({
-      type:"error",
-      code:"LOOP7_SERVER_CRASH",
-      message:"We couldn't complete the investigation because of a temporary service issue. Please try again shortly."
-    }, 500);
+    return res.status(500).json({
+      reply: "We couldn't complete the investigation because of a temporary service issue. Please try again shortly."
+    });
 
   } finally {
-    if(loop7JsonKeepAliveTimer){
-      clearInterval(loop7JsonKeepAliveTimer);
-      loop7JsonKeepAliveTimer = null;
-    }
     if(loop7ServerActiveRecord && typeof loop7ServerActiveRecord.resolveCompletion === "function"){
       loop7ServerActiveRecord.resolveCompletion({status:"failed"});
       loop7ServerActiveRecord.resolveCompletion = null;
