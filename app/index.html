@@ -5816,7 +5816,9 @@ function renderLoop7Report(report){
   )];
   const scoreMatch = explicitScoreLines.length ? explicitScoreLines[explicitScoreLines.length - 1] : null;
   const confidenceScore = scoreMatch ? Math.max(0, Math.min(100, Number(scoreMatch[1]))) : null;
-  const confidenceMarkup = `<div class="tlr-confidence" style="margin-top:14px;padding:12px 14px;border:1px solid rgba(168,85,247,.28);border-radius:12px;background:rgba(168,85,247,.08);"><div style="font-size:10px;letter-spacing:1px;font-weight:900;color:#c4b5fd;">OVERALL CONFIDENCE SCORE</div><div style="font-size:26px;font-weight:900;color:#f8fafc;margin-top:4px;">${confidenceScore === null ? "Not stated" : `${confidenceScore}/100`}</div><div style="font-size:11px;color:#cbd5e1;margin-top:4px;">${confidenceScore === null ? "The report did not return a numeric score; review the stated evidence limitations." : "A calibrated assessment of the available evidence, not a measure of personal worth or certainty."}</div></div>`;
+  const confidenceStatusMatch = String(rawReport || "").match(/^[ \t]*Confidence Score Status\s*[:：—–-]\s*(.+)$/im);
+  const confidenceStatus = confidenceStatusMatch ? confidenceStatusMatch[1].trim() : "A calibrated assessment of the available public evidence, not a measure of personal worth or certainty.";
+  const confidenceMarkup = `<div class="tlr-confidence" style="margin-top:14px;padding:12px 14px;border:1px solid rgba(168,85,247,.28);border-radius:12px;background:rgba(168,85,247,.08);"><div style="font-size:10px;letter-spacing:1px;font-weight:900;color:#c4b5fd;">OVERALL CONFIDENCE SCORE</div><div style="font-size:26px;font-weight:900;color:#f8fafc;margin-top:4px;">${confidenceScore === null ? "Not stated" : `${confidenceScore}/100`}</div><div style="font-size:11px;color:#cbd5e1;margin-top:4px;">${escapeHtml(confidenceScore === null ? (confidenceStatus || "The report did not return a numeric score; review the stated evidence limitations.") : confidenceStatus)}</div></div>`;
 
   let reportBodyHtml = "";
   if(!parsed.hasRecognizedHeadings){
