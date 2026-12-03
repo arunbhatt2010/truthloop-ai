@@ -1424,7 +1424,7 @@ SOURCE TRACEABILITY — EVERY FINDING MUST BE CHECKABLE
 - sourceRegistry is the canonical traceability map for this NEW Loop 7 public investigation. sourceCitationIndex is its compact ID-to-title/URL/date index. Both refer to the same evidence records.
 - Use ONLY SOURCE_XX IDs that actually exist in sourceRegistry and sourceCitationIndex. Never invent, renumber, merge, alter or guess a source ID, URL, title, published date or source type.
 - Every material public-evidence factual claim and every positive finding, contradiction, potential inconsistency, risk signal or validation finding in Sections 1–7 MUST be supported by one or more exact SOURCE_XX IDs from sourceCitationIndex.
-- IMPORTANT DISPLAY CONTRACT: Do NOT place SOURCE_XX IDs inline inside finding paragraphs or sentences. At the end of each of Sections 1–7, add one compact source-citation line containing the unique valid SOURCE_XX IDs used anywhere in that section. Keep all IDs on that one line, separated by spaces. Do not scatter source IDs through the prose.
+- IMPORTANT DISPLAY CONTRACT: Do NOT place SOURCE_XX IDs inline inside finding paragraphs or sentences. At the end of each of Sections 1–7, add one dedicated line containing only the unique valid SOURCE_XX IDs directly supporting findings in that section, separated by spaces (example: SOURCE_01 SOURCE_04). Do not write a label on this line and do not scatter source IDs through the prose. If a section contains no supportable public-evidence factual finding, do not invent a citation; leave the citation line out.
 - Each section-end citation line must include every source that directly supports a material factual statement in that section. A source may appear in more than one section when it genuinely supports findings in each.
 - Before returning the report, silently audit Sections 1–7: confirm every factual finding is supported by valid IDs, every ID exists in sourceCitationIndex, and each cited source's actual content supports the relevant finding. If support is unavailable, narrow the statement or label it NOT ESTABLISHED / INSUFFICIENT EVIDENCE; never invent a citation to fill a gap.
 - A source's published date is only the date stored in its explicit publishedDate field. Do not present fetchTimestamp, collectedAt, updatedAt, crawl time or an ambiguous generic timestamp as a publication date. If publishedDate is null, state that the publication date is unavailable.
@@ -2666,6 +2666,278 @@ let reply =
   data?.choices?.[0]?.message?.content || "";
 
 /* ==========================================
+   LOOP 7 SECTION CITATION REPAIR
+   The report model sometimes omits section-end SOURCE IDs even though the
+   canonical registry and source content were supplied. When coverage is
+   missing, run a citation-only audit against the actual retained source text.
+   This pass cannot create sources or change report wording; only validated
+   IDs already present in the current registry can be inserted.
+========================================== */
+if (loopLevel === 7 && String(reply || "").trim()) {
+  const citationSectionTitles = [
+    "01. Identity & Self-Representation",
+    "02. Claims, Commitments & Intentions",
+    "03. Actions & Demonstrated Track Record",
+    "04. Capability & Execution Evidence",
+    "05. Independent Validation & Relationships",
+    "06. Consistency & Evolution Over Time",
+    "07. Reliability, Accountability & Risk Signals",
+    "08. Overall Pattern & Future Readiness"
+  ];
+  const citationKnownIds = new Set(
+    (Array.isArray(loop7EvidenceSourceIndexCompact) ? loop7EvidenceSourceIndexCompact : [])
+      .map(source => String(source?.sourceId || "").trim().toUpperCase())
+      .filter(id => /^SOURCE_\d{1,3}$/.test(id))
+  );
+  const normalizeCitationHeading = line => String(line || "")
+    .trim()
+    .replace(/^#{1,6}\s*/, "")
+    .replace(/^\*{1,2}/, "")
+    .replace(/\*{1,2}\s*$/, "")
+    .replace(/\s*:\s*$/, "")
+    .trim();
+  const parseCitationSections = value => {
+    const lines = String(value || "").split(/\r?\n/);
+    const blocks = new Map(citationSectionTitles.map(title => [title, ""]));
+    let current = "";
+    for (const line of lines) {
+      const heading = normalizeCitationHeading(line);
+      if (citationSectionTitles.includes(heading)) {
+        current = heading;
+        continue;
+      }
+      if (current) blocks.set(current, `${blocks.get(current)}\n${line}`);
+    }
+    return blocks;
+  };
+  const initialBlocks = parseCitationSections(reply);
+  const missingCitationSections = citationSectionTitles.filter(title => {
+    const ids = [...String(initialBlocks.get(title) || "").matchAll(/\bSOURCE_\d{1,3}\b/gi)]
+      .map(match => match[0].toUpperCase())
+      .filter(id => citationKnownIds.has(id));
+    return ids.length === 0;
+  });
+
+  if (missingCitationSections.length && citationKnownIds.size) {
+    const evidenceUniverseForCitation =
+      loop7AiUserPayload?.compressedEvidencePackage?.loop7Package?.evidenceUniverse || {};
+    const registryByCitationId = new Map(
+      (Array.isArray(loop7EvidenceSourceIndexCompact) ? loop7EvidenceSourceIndexCompact : [])
+        .map(source => [String(source?.sourceId || "").trim().toUpperCase(), source])
+    );
+    const citationEvidenceById = new Map();
+    const addCitationEvidence = (source, contentParts = []) => {
+      if (!source || typeof source !== "object") return;
+      const sourceId = String(source.sourceId || "").trim().toUpperCase();
+      if (!citationKnownIds.has(sourceId)) return;
+      const registryEntry = registryByCitationId.get(sourceId) || {};
+      const content = contentParts
+        .map(value => typeof value === "string" ? value.trim() : "")
+        .filter(Boolean)
+        .join("\n")
+        .slice(0, 3000);
+      if (!content) return;
+      citationEvidenceById.set(sourceId, {
+        sourceId,
+        sourceType: String(source.sourceType || registryEntry.sourceType || "public_evidence"),
+        title: String(source.title || source.name || registryEntry.title || ""),
+        url: String(source.url || source.profileUrl || registryEntry.url || ""),
+        date: source.date || source.publishedDate || registryEntry.publishedDate || registryEntry.date || null,
+        content
+      });
+    };
+    const addCitationList = (items) => {
+      if (!Array.isArray(items)) return;
+      for (const item of items) {
+        addCitationEvidence(item, [item?.content, item?.description, item?.about, item?.headline]);
+      }
+    };
+
+    addCitationList(evidenceUniverseForCitation.websiteSources);
+    addCitationList(evidenceUniverseForCitation.websiteScraperSources);
+    addCitationEvidence(evidenceUniverseForCitation.linkedinProfile, [
+      evidenceUniverseForCitation.linkedinProfile?.name,
+      evidenceUniverseForCitation.linkedinProfile?.headline,
+      evidenceUniverseForCitation.linkedinProfile?.about,
+      evidenceUniverseForCitation.linkedinProfile?.currentCompany
+    ]);
+    addCitationList(evidenceUniverseForCitation.linkedinPosts);
+    addCitationList(evidenceUniverseForCitation.linkedinArticles);
+    addCitationEvidence(evidenceUniverseForCitation.githubEvidence, [
+      evidenceUniverseForCitation.githubEvidence?.name,
+      evidenceUniverseForCitation.githubEvidence?.title,
+      evidenceUniverseForCitation.githubEvidence?.description,
+      evidenceUniverseForCitation.githubEvidence?.content
+    ]);
+    addCitationEvidence(evidenceUniverseForCitation.xProfile, [
+      evidenceUniverseForCitation.xProfile?.name,
+      evidenceUniverseForCitation.xProfile?.headline,
+      evidenceUniverseForCitation.xProfile?.about
+    ]);
+    addCitationList(evidenceUniverseForCitation.xPosts);
+    addCitationEvidence(evidenceUniverseForCitation.redditProfile, [
+      evidenceUniverseForCitation.redditProfile?.name,
+      evidenceUniverseForCitation.redditProfile?.headline,
+      evidenceUniverseForCitation.redditProfile?.about
+    ]);
+    addCitationList(evidenceUniverseForCitation.redditPosts);
+
+    const citationEvidence = [...citationEvidenceById.values()];
+    const citationProviderSettings =
+      LOOP7_PROVIDER_SETTINGS[selectedLoop7Provider] || LOOP7_PROVIDER_SETTINGS.qwen_flash;
+
+    console.log("LOOP7_SECTION_CITATION_REPAIR_START", JSON.stringify({
+      provider: selectedLoop7Provider || null,
+      missingSections: missingCitationSections.length,
+      registryIds: citationKnownIds.size,
+      sourceRecordsWithContent: citationEvidence.length,
+      reportChars: String(reply || "").length
+    }));
+
+    if (citationEvidence.length && citationProviderSettings?.apiKey && citationProviderSettings?.endpoint && citationProviderSettings?.model) {
+      const citationSystemPrompt = `You are TruthLoop AI's source-citation auditor. You do NOT write, rewrite, summarize, or change the investigation report. Your only task is to map each report section to the exact source IDs whose supplied source CONTENT directly supports factual statements in that section.\n\nReturn ONLY valid JSON in this exact shape: {"sections":[{"title":"01. Identity & Self-Representation","sourceIds":["SOURCE_01"]}]}. Return exactly one object for each of the eight supplied section titles, in order. Use an empty sourceIds array when no supplied source content directly supports a factual claim in that section.\n\nSTRICT RULES:\n- Use only sourceId values present in the supplied source records. Never invent, renumber, guess, or alter an ID.\n- Read the source content, not merely its title, URL, type, or metadata. A source is eligible only when its actual content directly supports at least one material factual statement in that exact report section.\n- Select the smallest complete set of IDs that supports the section's material factual findings. Do not cite every source, do not use quotas, and do not force one source into every section.\n- Company-published evidence may support statements about what the company itself claims, publishes, documents, launches, or represents. It does NOT independently verify the company's customer outcomes or performance claims.\n- For independent validation or contradiction, include each materially relevant side only when the supplied content directly supports it.\n- Do not treat an absence statement as proof of global absence. Do not cite source metadata alone as proof of content.\n- Section 08 may reuse IDs that directly support the synthesis already written there.\n- Do not change or assess the report's claims. Return only the JSON object; no markdown fences or commentary.`;
+      const citationUserPayload = {
+        sectionTitles: citationSectionTitles,
+        report: String(reply || ""),
+        sourceEvidence: citationEvidence
+      };
+      const citationController = typeof AbortController !== "undefined" ? new AbortController() : null;
+      const citationTimeout = citationController
+        ? setTimeout(() => citationController.abort(), 30000)
+        : null;
+      try {
+        if (wantsLoop7Progress) {
+          sendLoop7Progress({type:"progress", phase:"report", message:"Verifying source references for each report section."});
+        }
+        let citationResponse;
+        try {
+          citationResponse = await fetch(citationProviderSettings.endpoint, {
+            method:"POST",
+            headers:{
+              "Content-Type":"application/json",
+              Authorization:"Bearer " + citationProviderSettings.apiKey
+            },
+            body:JSON.stringify({
+              model:citationProviderSettings.model,
+              turns:[
+                {role:"system",content:citationSystemPrompt},
+                {role:"user",content:JSON.stringify(citationUserPayload)}
+              ],
+              config:{temperature:0.0,max_tokens:2200}
+            }),
+            ...(citationController ? {signal:citationController.signal} : {})
+          });
+        } finally {
+          if (citationTimeout) clearTimeout(citationTimeout);
+        }
+        if (!citationResponse.ok) {
+          const errorText = await citationResponse.text().catch(() => "");
+          throw new Error(`Citation auditor HTTP ${citationResponse.status}: ${String(errorText).slice(0,240)}`);
+        }
+        const citationBody = await citationResponse.json();
+        const rawCitationOutput = citationBody?.data?.output;
+        let citationOutput = "";
+        if (typeof rawCitationOutput === "string") citationOutput = rawCitationOutput.trim();
+        else if (typeof rawCitationOutput?.text === "string") citationOutput = rawCitationOutput.text.trim();
+        else if (typeof rawCitationOutput?.content === "string") citationOutput = rawCitationOutput.content.trim();
+        else if (Array.isArray(rawCitationOutput)) {
+          citationOutput = rawCitationOutput.map(part => typeof part === "string" ? part : (part?.text || part?.content || "")).join("\n").trim();
+        }
+        if (!citationOutput) throw new Error("Citation auditor returned empty output.");
+        const unfencedCitationOutput = citationOutput.replace(/^```(?:json)?\s*/i, "").replace(/\s*```$/, "").trim();
+        let citationResult;
+        try {
+          citationResult = JSON.parse(unfencedCitationOutput);
+        } catch (_) {
+          const firstObject = unfencedCitationOutput.indexOf("{");
+          const lastObject = unfencedCitationOutput.lastIndexOf("}");
+          if (firstObject < 0 || lastObject <= firstObject) throw new Error("Citation auditor output was not JSON.");
+          citationResult = JSON.parse(unfencedCitationOutput.slice(firstObject, lastObject + 1));
+        }
+        const citationMap = new Map();
+        for (const item of (Array.isArray(citationResult?.sections) ? citationResult.sections : [])) {
+          const title = String(item?.title || "").replace(/\s+/g, " ").trim();
+          if (!citationSectionTitles.includes(title)) continue;
+          const validIds = [...new Set((Array.isArray(item?.sourceIds) ? item.sourceIds : [])
+            .map(value => String(value || "").trim().toUpperCase())
+            .filter(id => citationKnownIds.has(id) && citationEvidenceById.has(id)))];
+          citationMap.set(title, validIds);
+        }
+
+        const repairedLines = String(reply || "").split(/\r?\n/);
+        const isCitationOnlyLine = line => /^\s*(?:sources?\s*:\s*)?(?:\[?SOURCE_\d{1,3}\]?\s*[,; ]*)+\s*$/i.test(String(line || ""));
+        for (let sectionIndex = citationSectionTitles.length - 1; sectionIndex >= 0; sectionIndex--) {
+          const title = citationSectionTitles[sectionIndex];
+          const headingIndexes = repairedLines
+            .map((line, index) => normalizeCitationHeading(line) === title ? index : -1)
+            .filter(index => index >= 0);
+          if (!headingIndexes.length) continue;
+          const startIndex = headingIndexes[0];
+          const nextHeadingIndex = repairedLines.findIndex((line, index) =>
+            index > startIndex && citationSectionTitles.includes(normalizeCitationHeading(line))
+          );
+          const endIndex = nextHeadingIndex >= 0 ? nextHeadingIndex : repairedLines.length;
+          const assignedIds = citationMap.get(title) || [];
+          const hasAuditedMapping = citationMap.has(title);
+          if (!hasAuditedMapping) continue;
+
+          // The audited mapping is authoritative for this section. Remove any
+          // model-emitted IDs first so a valid-but-irrelevant ID cannot survive
+          // merely because it appeared in the original report.
+          for (let lineIndex = endIndex - 1; lineIndex > startIndex; lineIndex--) {
+            const originalLine = String(repairedLines[lineIndex] || "");
+            const cleanedLine = originalLine
+              .replace(/\[?SOURCE_\d{1,3}\]?/gi, "")
+              .replace(/\s+([,.;:!?])/g, "$1")
+              .trim();
+            if (!cleanedLine || /^sources?\s*:?$/i.test(cleanedLine)) {
+              repairedLines.splice(lineIndex, 1);
+            } else if (cleanedLine !== originalLine.trim()) {
+              repairedLines[lineIndex] = cleanedLine;
+            }
+          }
+          if (!assignedIds.length) continue;
+
+          const refreshedEndIndex = repairedLines.findIndex((line, index) =>
+            index > startIndex && citationSectionTitles.includes(normalizeCitationHeading(line))
+          );
+          let insertIndex = refreshedEndIndex >= 0 ? refreshedEndIndex : repairedLines.length;
+          if (sectionIndex === 7) {
+            const confidenceIndex = repairedLines.findIndex((line, index) =>
+              index > startIndex && index < insertIndex && /confidence\s+breakdown/i.test(String(line || ""))
+            );
+            if (confidenceIndex >= 0) insertIndex = confidenceIndex;
+          }
+          repairedLines.splice(insertIndex, 0, assignedIds.join(" "), "");
+        }
+        reply = repairedLines.join("\n").replace(/\n{3,}/g, "\n\n").trim();
+        const finalCitationBlocks = parseCitationSections(reply);
+        const sectionCitationCounts = citationSectionTitles.map(title => ({
+          title,
+          count: new Set(
+            [...String(finalCitationBlocks.get(title) || "").matchAll(/\bSOURCE_\d{1,3}\b/gi)]
+              .map(match => match[0].toUpperCase()).filter(id => citationKnownIds.has(id))
+          ).size
+        }));
+        console.log("LOOP7_SECTION_CITATION_REPAIR_RESULT", JSON.stringify({
+          provider:selectedLoop7Provider || null,
+          mappedSections:citationMap.size,
+          sectionsWithCitations:sectionCitationCounts.filter(item => item.count > 0).length,
+          sectionCitationCounts
+        }));
+      } catch (citationError) {
+        console.warn("LOOP7_SECTION_CITATION_REPAIR_FAILED", String(citationError?.message || citationError).slice(0,360));
+      }
+    } else {
+      console.warn("LOOP7_SECTION_CITATION_REPAIR_SKIPPED", JSON.stringify({
+        sourceRecordsWithContent:citationEvidence.length,
+        providerAvailable:!!(citationProviderSettings?.apiKey && citationProviderSettings?.endpoint && citationProviderSettings?.model)
+      }));
+    }
+  }
+}
+
+/* ==========================================
    LOOP 7 FREE PREVIEW GENERATION
    The completed report is generated first and is never rewritten for preview.
    A separate, small LLM call condenses only report-established findings.
@@ -3568,26 +3840,28 @@ if (loopLevel !== 7) {
 function reconcileLoop7ConfidenceArithmetic(reportText) {
   let text = String(reportText || "");
   const dimensions = [
-    /Source provenance and traceability\s*[—-]\s*(\d{1,2})\s*\/\s*15/i,
-    /Relevance and specificity\s*[—-]\s*(\d{1,2})\s*\/\s*20/i,
-    /Independent corroboration\s*[—-]\s*(\d{1,2})\s*\/\s*25/i,
-    /Recency and temporal depth\s*[—-]\s*(\d{1,2})\s*\/\s*15/i,
-    /Investigation coverage\s*[—-]\s*(\d{1,2})\s*\/\s*15/i,
-    /Interpretive reliability\s*[—-]\s*(\d{1,2})\s*\/\s*10/i
+    /Source provenance and traceability\s*(?:[:：—–-])\s*(\d{1,2})\s*\/\s*15/i,
+    /Relevance and specificity\s*(?:[:：—–-])\s*(\d{1,2})\s*\/\s*20/i,
+    /Independent corroboration\s*(?:[:：—–-])\s*(\d{1,2})\s*\/\s*25/i,
+    /Recency and temporal depth\s*(?:[:：—–-])\s*(\d{1,2})\s*\/\s*15/i,
+    /Investigation coverage\s*(?:[:：—–-])\s*(\d{1,2})\s*\/\s*15/i,
+    /Interpretive reliability\s*(?:[:：—–-])\s*(\d{1,2})\s*\/\s*10/i
   ];
-  const maxima = [15, 20, 25, 15, 15, 10];
-  const values = dimensions.map((pattern, index) => {
+  const values = dimensions.map(pattern => {
     const match = text.match(pattern);
-    if (!match) return null;
-    const value = Number(match[1]);
-    return Number.isInteger(value) && value >= 0 && value <= maxima[index]
-      ? value
-      : null;
+    return match ? Number(match[1]) : null;
   });
-  if (values.some(value => value === null)) return text;
+  if (values.some(value => value === null)) {
+    console.warn("LOOP7_CONFIDENCE_ARITHMETIC_INCOMPLETE", JSON.stringify({
+      dimensionsFound:values.filter(value => value !== null).length,
+      requiredDimensions:6
+    }));
+    return text;
+  }
   const total = values.reduce((sum, value) => sum + value, 0);
-  text = text.replace(/(Total Confidence Score\s*:\s*)\d{1,3}\s*\/\s*100/ig, `$1${total}/100`);
-  text = text.replace(/(Confidence Score\s*:\s*)\d{1,3}\s*\/\s*100/ig, `$1${total}/100`);
+  text = text.replace(/(Total Confidence Score\s*[:：—–-]\s*)\d{1,3}\s*\/\s*100/ig, `$1${total}/100`);
+  text = text.replace(/(Confidence Score\s*[:：—–-]\s*)\d{1,3}\s*\/\s*100/ig, `$1${total}/100`);
+  console.log("LOOP7_CONFIDENCE_ARITHMETIC_RECONCILED", JSON.stringify({values,total}));
   return text;
 }
 
