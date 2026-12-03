@@ -3568,21 +3568,26 @@ if (loopLevel !== 7) {
 function reconcileLoop7ConfidenceArithmetic(reportText) {
   let text = String(reportText || "");
   const dimensions = [
-    /Source provenance and traceability\\s*[—-]\\s*(\\d{1,2})\\s*\\/\\s*15/i,
-    /Relevance and specificity\\s*[—-]\\s*(\\d{1,2})\\s*\\/\\s*20/i,
-    /Independent corroboration\\s*[—-]\\s*(\\d{1,2})\\s*\\/\\s*25/i,
-    /Recency and temporal depth\\s*[—-]\\s*(\\d{1,2})\\s*\\/\\s*15/i,
-    /Investigation coverage\\s*[—-]\\s*(\\d{1,2})\\s*\\/\\s*15/i,
-    /Interpretive reliability\\s*[—-]\\s*(\\d{1,2})\\s*\\/\\s*10/i
+    /Source provenance and traceability\s*[—-]\s*(\d{1,2})\s*\/\s*15/i,
+    /Relevance and specificity\s*[—-]\s*(\d{1,2})\s*\/\s*20/i,
+    /Independent corroboration\s*[—-]\s*(\d{1,2})\s*\/\s*25/i,
+    /Recency and temporal depth\s*[—-]\s*(\d{1,2})\s*\/\s*15/i,
+    /Investigation coverage\s*[—-]\s*(\d{1,2})\s*\/\s*15/i,
+    /Interpretive reliability\s*[—-]\s*(\d{1,2})\s*\/\s*10/i
   ];
-  const values = dimensions.map(pattern => {
+  const maxima = [15, 20, 25, 15, 15, 10];
+  const values = dimensions.map((pattern, index) => {
     const match = text.match(pattern);
-    return match ? Number(match[1]) : null;
+    if (!match) return null;
+    const value = Number(match[1]);
+    return Number.isInteger(value) && value >= 0 && value <= maxima[index]
+      ? value
+      : null;
   });
   if (values.some(value => value === null)) return text;
   const total = values.reduce((sum, value) => sum + value, 0);
-  text = text.replace(/(Total Confidence Score\\s*:\\s*)\\d{1,3}\\s*\\/\\s*100/ig, `$1${total}/100`);
-  text = text.replace(/(Confidence Score\\s*:\\s*)\\d{1,3}\\s*\\/\\s*100/ig, `$1${total}/100`);
+  text = text.replace(/(Total Confidence Score\s*:\s*)\d{1,3}\s*\/\s*100/ig, `$1${total}/100`);
+  text = text.replace(/(Confidence Score\s*:\s*)\d{1,3}\s*\/\s*100/ig, `$1${total}/100`);
   return text;
 }
 
