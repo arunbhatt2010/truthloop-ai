@@ -4258,9 +4258,7 @@ async function fetchLoop7InvestigationOnce(profileLink, reportMode = "conversati
     clientRequestId: clientRequestId || null,
     timestamp: new Date(loop7DiagnosticStartedAt).toISOString()
   });
-  // Keep the exact request identity/body so a lost response can be replayed
-  // against chat.js's completed-result cache without starting a second scrape.
-  const requestOptions = {
+  const response = await fetch(API_URL,{
     method:"POST",
     headers:{
       "Content-Type":"application/json",
@@ -4278,48 +4276,7 @@ async function fetchLoop7InvestigationOnce(profileLink, reportMode = "conversati
       loop7ClientRequestId: clientRequestId,
       loop7ClientSessionId: browserSessionId
     })
-  };
-
-  const recoverCompletedLoop7Response = async (reason) => {
-    console.warn("TL_LOOP7_FINAL_RESPONSE_REPLAY_START", {
-      reason,
-      clientRequestId: clientRequestId || null
-    });
-    const replayResponse = await fetch(API_URL, requestOptions);
-    if(!replayResponse.ok){
-      throw new Error("The completed investigation could not be recovered from the server.");
-    }
-    const replayType = (replayResponse.headers.get("content-type") || "").toLowerCase();
-    if(replayType.includes("application/json") || replayType.includes("+json")){
-      const replayPayload = await replayResponse.json();
-      const replayReport = typeof replayPayload?.reply === "string" ? replayPayload.reply : "";
-      if(replayReport.trim()){
-        latestTruthLoopReport = replayReport;
-        try{ captureLoop7FreeFindings(replayPayload); }catch(_){ latestTruthLoopFreeFindings = []; }
-        try{ captureEvidenceSourceRegistry(replayPayload); }catch(_){}
-        try{ saveJourney(); }catch(_){}
-        console.info("TL_LOOP7_FINAL_RESPONSE_REPLAY_RECOVERED", {
-          replyChars: String(replayPayload.reply || "").length,
-          elapsedMs: Date.now() - loop7DiagnosticStartedAt
-        });
-        return replayPayload;
-      }
-      if(replayPayload?.type === "error" || replayPayload?.investigationFailure === true){
-        throw new Error(String(replayPayload.userMessage || replayPayload.message || "The investigation did not return a completed report."));
-      }
-    }
-    throw new Error("The server replay did not contain a complete report payload.");
-  };
-
-  let response;
-  try{
-    response = await fetch(API_URL, requestOptions);
-  }catch(networkError){
-    console.warn("TL_LOOP7_INITIAL_RESPONSE_TRANSPORT_ERROR", {
-      elapsedMs: Date.now() - loop7DiagnosticStartedAt
-    });
-    return await recoverCompletedLoop7Response("initial_fetch_transport_error");
-  }
+  });
 
   const loop7ResponseContentType = (response.headers.get("content-type") || "").toLowerCase();
   console.info("TL_LOOP7_DIAG_RESPONSE_RECEIVED", {
@@ -4344,13 +4301,6 @@ async function fetchLoop7InvestigationOnce(profileLink, reportMode = "conversati
     if(response.status === 409 && safeFailure?.code === "LOOP7_ALREADY_RUNNING"){
       const duplicateError = loop7DuplicateRequestError(String(safeFailure.userMessage || "Another investigation is already running. Return to the original tab and wait for it to finish."));
       throw duplicateError;
-    }
-    if(response.status >= 500){
-      try{
-        return await recoverCompletedLoop7Response("initial_http_5xx_" + response.status);
-      }catch(replayError){
-        console.error("TL_LOOP7_HTTP_FAILURE_REPLAY_FAILED", {status:response.status});
-      }
     }
     throw new Error("The investigation service could not complete this request.");
   }
@@ -4398,15 +4348,7 @@ async function fetchLoop7InvestigationOnce(profileLink, reportMode = "conversati
     // Some mobile/browser/network paths may expose the completed response as
     // text without a readable streaming body or with a changed content-type.
     // Read that body once and accept either the normal JSON response or SSE text.
-    let rawResponse = "";
-    try{
-      rawResponse = await response.text();
-    }catch(bodyReadError){
-      console.warn("TL_LOOP7_NON_STREAMING_BODY_READ_FAILED", {
-        elapsedMs: Date.now() - loop7DiagnosticStartedAt
-      });
-      return await recoverCompletedLoop7Response("non_streaming_body_read_error");
-    }
+    const rawResponse = await response.text();
     console.info("TL_LOOP7_DIAG_NON_STREAMING_BODY_READ", {
       contentType,
       bodyChars: String(rawResponse || "").length,
@@ -4497,16 +4439,6 @@ async function fetchLoop7InvestigationOnce(profileLink, reportMode = "conversati
       contentType,
       elapsedMs: Date.now() - loop7DiagnosticStartedAt
     });
-    // The backend stores the completed report by this exact request ID. Replay
-    // once before showing failure; this returns the existing report and does
-    // not repeat public evidence collection or model generation.
-    try{
-      return await recoverCompletedLoop7Response("initial_response_missing_final_payload");
-    }catch(replayError){
-      console.error("TL_LOOP7_FINAL_RESPONSE_REPLAY_FAILED", {
-        elapsedMs: Date.now() - loop7DiagnosticStartedAt
-      });
-    }
     throw new Error(
       "Loop 7 API returned no final report payload from the non-streaming fallback." +
       (contentType ? ` Content-Type: ${contentType}.` : " Content-Type was not provided.") +
@@ -4721,18 +4653,6 @@ async function fetchLoop7InvestigationOnce(profileLink, reportMode = "conversati
       elapsedMs: Date.now() - loop7DiagnosticStartedAt
     });
     throw serverStreamError;
-  }
-  // A stream may be cut after the server has already cached the completed
-  // report. Recover it using the same idempotency key instead of showing retry.
-  try{
-    return await recoverCompletedLoop7Response(streamReadError
-      ? "sse_stream_read_error_without_final"
-      : "sse_stream_ended_without_final");
-  }catch(replayError){
-    console.error("TL_LOOP7_SSE_FINAL_REPLAY_FAILED", {
-      hadStreamReadError: !!streamReadError,
-      elapsedMs: Date.now() - loop7DiagnosticStartedAt
-    });
   }
   if(streamReadError) throw streamReadError;
   throw new Error("Loop 7 stream ended without a final response payload. No final event or server error event was received by the client.");
@@ -5838,13 +5758,18 @@ function renderLoop7Report(report){
   ];
 
   const parsed = parseLoop7ReportSections(rawReport, sections);
-  const toSafeHtml = value => decorateLoop7Citations(
-    escapeHtml(String(value || ""))
-      .replace(/\[\[highlight\]\]([\s\S]*?)\[\[end\]\]/gi, '<span class="truthHighlight">$1</span>')
-      .replace(/\*\*(.*?)\*\*/g, "<strong>$1</strong>")
+  const toSafeHtml = value => {
+    // Source IDs are rendered once, in the section-end citation strip below.
+    // Removing inline tokens also prevents citations from splitting sentences.
+    const cleanBody = String(value || "")
+      .replace(/\\[?SOURCE_\\d{1,3}\\]?/gi, "")
+      .replace(/\\s+([.,;:!?])/g, "$1");
+    return escapeHtml(cleanBody)
+      .replace(/\\[\\[highlight\\]\\]([\\s\\S]*?)\\[\\[end\\]\\]/gi, '<span class="truthHighlight">$1</span>')
+      .replace(/\\*\\*(.*?)\\*\\*/g, "<strong>$1</strong>")
       .replace(/`([^`]+)`/g, "<code>$1</code>")
-      .replace(/\n/g, "<br>")
-  );
+      .replace(/\\n/g, "<br>");
+  };
 
   const bodies = parsed.bodies.map(body => toSafeHtml(body));
   const renderSectionSourceRow = (sectionText, sectionTitle) => {
