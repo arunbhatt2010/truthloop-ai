@@ -46,6 +46,11 @@ export default async function handler(req, res) {
 
   let loop7StreamStarted = false;
   let wantsLoop7Progress = false;
+  // Direct reports use a single JSON response. Keep the mobile connection alive
+  // during long evidence collection by sending legal JSON whitespace chunks.
+  let wantsLoop7JsonKeepAlive = false;
+  let loop7JsonResponseStarted = false;
+  let loop7JsonKeepAliveTimer = null;
   let sendLoop7Progress = () => false;
   let endLoop7ProgressStream = () => {};
   let loop7HeartbeatTimer = null;
@@ -92,6 +97,90 @@ export default async function handler(req, res) {
 
   return responses[Number(loop)] || responses[1];
 }
+
+  function startLoop7JsonKeepAlive(){
+    if(!wantsLoop7JsonKeepAlive || loop7JsonResponseStarted || res.headersSent) return;
+
+    try{
+      res.statusCode = 200;
+      res.setHeader("Content-Type", "application/json; charset=utf-8");
+      res.setHeader("Cache-Control", "no-cache, no-transform");
+      res.setHeader("X-Accel-Buffering", "no");
+      if(typeof res.flushHeaders === "function") res.flushHeaders();
+
+      // Whitespace is valid before a JSON value. These small chunks preserve a
+      // normal JSON response while preventing long idle periods on mobile networks.
+      loop7JsonResponseStarted = true;
+      res.write(" \\n");
+
+      const stopKeepAlive = () => {
+        if(loop7JsonKeepAliveTimer){
+          clearInterval(loop7JsonKeepAliveTimer);
+          loop7JsonKeepAliveTimer = null;
+        }
+      };
+      res.once?.("close", stopKeepAlive);
+      res.once?.("error", stopKeepAlive);
+
+      loop7JsonKeepAliveTimer = setInterval(() => {
+        if(res.destroyed || res.writableEnded){
+          stopKeepAlive();
+          return;
+        }
+        if(res.writableNeedDrain) return;
+        try{
+          res.write(" \\n");
+        }catch(error){
+          stopKeepAlive();
+          console.warn("LOOP7_JSON_KEEPALIVE_WRITE_FAILED", String(error?.message || error).slice(0,180));
+        }
+      }, 10000);
+      if(typeof loop7JsonKeepAliveTimer?.unref === "function") loop7JsonKeepAliveTimer.unref();
+
+      console.log("LOOP7_JSON_KEEPALIVE_STARTED", JSON.stringify({
+        intervalMs:10000,
+        contentType:"application/json"
+      }));
+    }catch(error){
+      if(loop7JsonKeepAliveTimer){
+        clearInterval(loop7JsonKeepAliveTimer);
+        loop7JsonKeepAliveTimer = null;
+      }
+      console.warn("LOOP7_JSON_KEEPALIVE_START_FAILED", String(error?.message || error).slice(0,180));
+    }
+  }
+
+  function finishLoop7JsonResponse(payload, statusCode = 200){
+    if(!loop7JsonResponseStarted){
+      return res.status(statusCode).json(payload);
+    }
+
+    if(loop7JsonKeepAliveTimer){
+      clearInterval(loop7JsonKeepAliveTimer);
+      loop7JsonKeepAliveTimer = null;
+    }
+
+    if(res.destroyed || res.writableEnded) return;
+    try{
+      const body = JSON.stringify(payload);
+      console.log("LOOP7_JSON_FINAL_RESPONSE_SENT", JSON.stringify({
+        statusCode:200,
+        replyChars:typeof payload?.reply === "string" ? payload.reply.length : 0,
+        payloadChars:body.length,
+        keepAliveUsed:true
+      }));
+      return res.end(body);
+    }catch(error){
+      console.error("LOOP7_JSON_FINAL_RESPONSE_WRITE_FAILED", String(error?.message || error).slice(0,220));
+      try{
+        if(!res.writableEnded && !res.destroyed) res.end(JSON.stringify({
+          type:"error",
+          code:"LOOP7_RESPONSE_WRITE_FAILED",
+          message:"The investigation report could not be delivered. Please retry later."
+        }));
+      }catch(_){}
+    }
+  }
 
   try {
 
@@ -704,14 +793,23 @@ let investigationState = {
       progress === true &&
       reportMode !== "direct";
 
+    wantsLoop7JsonKeepAlive =
+      loopLevel === 7 &&
+      progress === true &&
+      reportMode === "direct";
+
     console.log("LOOP7_RESPONSE_TRANSPORT", JSON.stringify({
       reportMode,
       progressRequested: progress === true,
       selectedTransport: wantsLoop7Progress ? "sse" : "json",
       reason: loopLevel === 7 && reportMode === "direct"
-        ? "direct_report_uses_single_json_response_for_reliable_final_handoff"
+        ? "direct_report_uses_single_json_response_with_mobile_keepalive"
         : "existing_transport_policy"
     }));
+
+    // Direct report generation may take over a minute. Start a JSON-compatible
+    // keep-alive after request validation/duplicate guards, before long evidence work.
+    if(wantsLoop7JsonKeepAlive) startLoop7JsonKeepAlive();
 
     sendLoop7Progress = (payload = {}) => {
       if (
@@ -909,7 +1007,7 @@ let investigationState = {
             endLoop7ProgressStream();
             return;
           }
-          return res.status(200).json(publicFailurePayload);
+          return finishLoop7JsonResponse(publicFailurePayload, 200);
         }
         if (!crossEvidencePackage || crossEvidencePackage.success !== true) {
           throw new Error("CEB_FAILED: Cross-evidence collection did not complete.");
@@ -1071,13 +1169,13 @@ let investigationState = {
         }
 
         if (publicEvidencePackage?.type === "platformCard") {
-          return res.status(200).json({
+          return finishLoop7JsonResponse({
             platformCard: true,
             platform: publicEvidencePackage.platform,
             reason: publicEvidencePackage.reason,
             oauth: publicEvidencePackage.oauth,
             options: publicEvidencePackage.options
-          });
+          }, 200);
         }
       } catch (e) {
         console.error("LOOP7_EVIDENCE_PIPELINE_FAILED", JSON.stringify({
@@ -2509,9 +2607,11 @@ try {
       return;
     }
 
-    return res.status(500).json({
-      reply: "The investigation report couldn't be generated right now. Please try again shortly."
-    });
+    return finishLoop7JsonResponse({
+      type:"error",
+      code:"LOOP7_PROVIDER_FETCH_FAILED",
+      message:"The investigation report couldn't be generated right now. Please try again shortly."
+    }, 500);
   }
 
   normalizedData = {
@@ -2566,9 +2666,11 @@ if (loopLevel === 7 && !response?.ok) {
     return;
   }
 
-  return res.status(500).json({
-    reply: "The investigation could not be completed right now. Your progress is preserved; please try again shortly."
-  });
+  return finishLoop7JsonResponse({
+    type:"error",
+    code:"LOOP7_PROVIDER_RESPONSE_FAILED",
+    message:"The investigation could not be completed right now. Your progress is preserved; please try again shortly."
+  }, 500);
 }
 
 /* =========================
@@ -3734,7 +3836,7 @@ if (loopAiFallbackUsed) {
   finalPayload.aiFallbackUsed = true;
 }
 
-return res.status(200).json(finalPayload);
+return finishLoop7JsonResponse(finalPayload, 200);
 
   }
 
@@ -3770,11 +3872,17 @@ return res.status(200).json(finalPayload);
       });
     }
 
-    return res.status(500).json({
-      reply: "We couldn't complete the investigation because of a temporary service issue. Please try again shortly."
-    });
+    return finishLoop7JsonResponse({
+      type:"error",
+      code:"LOOP7_SERVER_CRASH",
+      message:"We couldn't complete the investigation because of a temporary service issue. Please try again shortly."
+    }, 500);
 
   } finally {
+    if(loop7JsonKeepAliveTimer){
+      clearInterval(loop7JsonKeepAliveTimer);
+      loop7JsonKeepAliveTimer = null;
+    }
     if(loop7ServerActiveRecord && typeof loop7ServerActiveRecord.resolveCompletion === "function"){
       loop7ServerActiveRecord.resolveCompletion({status:"failed"});
       loop7ServerActiveRecord.resolveCompletion = null;
