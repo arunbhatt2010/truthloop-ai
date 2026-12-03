@@ -5407,9 +5407,14 @@ function formatLoop7SectionBody(text, sectionKey){
         .replace(/^\s*\d+[.)][ \t]*/gm, "");
 
     const bulletSections = new Set([
+        "01. Identity & Self-Representation",
         "02. Claims, Commitments & Intentions",
+        "03. Actions & Demonstrated Track Record",
         "04. Capability & Execution Evidence",
-        "05. Independent Validation & Relationships"
+        "05. Independent Validation & Relationships",
+        "06. Consistency & Evolution Over Time",
+        "07. Reliability, Accountability & Risk Signals",
+        "08. Overall Pattern & Future Readiness"
     ]);
 
     if(bulletSections.has(sectionKey)){
@@ -5759,19 +5764,22 @@ function renderLoop7Report(report){
 
   const parsed = parseLoop7ReportSections(rawReport, sections);
   const toSafeHtml = value => {
-    // Source IDs are rendered once, in the section-end citation strip below.
-    // Removing inline tokens also prevents citations from splitting sentences.
+    // Section citations are collected separately and rendered once at section end.
+    // Strip inline SOURCE tokens before escaping so references do not split findings.
     const cleanBody = String(value || "")
-      .replace(/\\[?SOURCE_\\d{1,3}\\]?/gi, "")
-      .replace(/\\s+([.,;:!?])/g, "$1");
+      .replace(/\[?SOURCE_\d{1,3}\]?/gi, "")
+      .replace(/\s+([.,;:!?])/g, "$1")
+      .replace(/([.!?])\s*[.!?]+/g, "$1");
     return escapeHtml(cleanBody)
-      .replace(/\\[\\[highlight\\]\\]([\\s\\S]*?)\\[\\[end\\]\\]/gi, '<span class="truthHighlight">$1</span>')
-      .replace(/\\*\\*(.*?)\\*\\*/g, "<strong>$1</strong>")
+      .replace(/\[\[highlight\]\]([\s\S]*?)\[\[end\]\]/gi, '<span class="truthHighlight">$1</span>')
+      .replace(/\*\*(.*?)\*\*/g, "<strong>$1</strong>")
       .replace(/`([^`]+)`/g, "<code>$1</code>")
-      .replace(/\\n/g, "<br>");
+      .replace(/\n/g, "<br>");
   };
 
-  const bodies = parsed.bodies.map(body => toSafeHtml(body));
+  const bodies = parsed.bodies.map((body, index) =>
+    toSafeHtml(formatLoop7SectionBody(body, sections[index].title))
+  );
   const renderSectionSourceRow = (sectionText, sectionTitle) => {
     const citedIds = [...new Set(
       [...String(sectionText || "").matchAll(/\bSOURCE_(\d{1,3})\b/gi)]
