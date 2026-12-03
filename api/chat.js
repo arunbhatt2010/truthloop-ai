@@ -3840,28 +3840,98 @@ if (loopLevel !== 7) {
 function reconcileLoop7ConfidenceArithmetic(reportText) {
   let text = String(reportText || "");
   const dimensions = [
-    /Source provenance and traceability\s*(?:[:：—–-])\s*(\d{1,2})\s*\/\s*15/i,
-    /Relevance and specificity\s*(?:[:：—–-])\s*(\d{1,2})\s*\/\s*20/i,
-    /Independent corroboration\s*(?:[:：—–-])\s*(\d{1,2})\s*\/\s*25/i,
-    /Recency and temporal depth\s*(?:[:：—–-])\s*(\d{1,2})\s*\/\s*15/i,
-    /Investigation coverage\s*(?:[:：—–-])\s*(\d{1,2})\s*\/\s*15/i,
-    /Interpretive reliability\s*(?:[:：—–-])\s*(\d{1,2})\s*\/\s*10/i
+    { label: "Source provenance and traceability", max: 15 },
+    { label: "Relevance and specificity", max: 20 },
+    { label: "Independent corroboration", max: 25 },
+    { label: "Recency and temporal depth", max: 15 },
+    { label: "Investigation coverage", max: 15 },
+    { label: "Interpretive reliability", max: 10 }
   ];
-  const values = dimensions.map(pattern => {
-    const match = text.match(pattern);
-    return match ? Number(match[1]) : null;
-  });
-  if (values.some(value => value === null)) {
+  const escapeRegExp = value => value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  const parsed = [];
+  const missing = [];
+
+  for (const dimension of dimensions) {
+    const label = escapeRegExp(dimension.label);
+    // Match a complete score row, including Markdown bullet/bold formatting.
+    // The denominator is read but normalized to the rubric's canonical maximum.
+    const rowPattern = new RegExp(
+      "(^|\\n)([ \\t]*(?:[-*•▪▶️⏩>]\\s*)?(?:\\*\\*)?" + label +
+      "(?:\\*\\*)?\\s*[:：—–-]\\s*)([-−]?\\d+(?:\\.\\d+)?)\\s*\\/\\s*\\d+(?:\\.\\d+)?",
+      "gim"
+    );
+    const matches = [...text.matchAll(new RegExp(rowPattern.source, rowPattern.flags))];
+    if (!matches.length) {
+      missing.push(dimension.label);
+      continue;
+    }
+
+    const rawValue = Number(String(matches[0][3]).replace("−", "-"));
+    if (!Number.isFinite(rawValue)) {
+      missing.push(dimension.label);
+      continue;
+    }
+    // Confidence points are integer rubric points. Clamp each dimension
+    // independently before computing the total; never clamp only the total.
+    const normalizedValue = Math.max(0, Math.min(dimension.max, Math.round(rawValue)));
+    parsed.push({ ...dimension, rawValue, value: normalizedValue, rowPattern });
+  }
+
+  const scoreLinePattern = /(^|\n)([ \t]*(?:[-*•▪▶️⏩>]\s*)?(?:\*\*)?(?:(?:Total|Overall)\s+)?Confidence Score(?:\*\*)?\s*[:：—–-]\s*)[-−]?\d+(?:\.\d+)?\s*\/\s*100\b[^\r\n]*/gim;
+
+  if (missing.length || parsed.length !== dimensions.length) {
+    // Fail closed: an old/model-invented total must not survive an incomplete
+    // breakdown and be presented as a valid confidence score.
+    let hadScoreLine = false;
+    text = text.replace(new RegExp(scoreLinePattern.source, scoreLinePattern.flags), (_full, lineStart, prefix) => {
+      hadScoreLine = true;
+      return `${lineStart}${prefix}Not available (incomplete breakdown)`;
+    });
+    if (!hadScoreLine) text = `${text.trim()}\nConfidence Score: Not available (incomplete breakdown)`;
     console.warn("LOOP7_CONFIDENCE_ARITHMETIC_INCOMPLETE", JSON.stringify({
-      dimensionsFound:values.filter(value => value !== null).length,
-      requiredDimensions:6
+      dimensionsFound: parsed.length,
+      requiredDimensions: dimensions.length,
+      missingDimensions: missing
     }));
     return text;
   }
-  const total = values.reduce((sum, value) => sum + value, 0);
-  text = text.replace(/(Total Confidence Score\s*[:：—–-]\s*)\d{1,3}\s*\/\s*100/ig, `$1${total}/100`);
-  text = text.replace(/(Confidence Score\s*[:：—–-]\s*)\d{1,3}\s*\/\s*100/ig, `$1${total}/100`);
-  console.log("LOOP7_CONFIDENCE_ARITHMETIC_RECONCILED", JSON.stringify({values,total}));
+
+  const normalizedValues = [];
+  const cappedDimensions = [];
+  for (const item of parsed) {
+    const normalizedRowPattern = new RegExp(item.rowPattern.source, item.rowPattern.flags);
+    text = text.replace(normalizedRowPattern, (_full, lineStart, labelPrefix) => {
+      return `${lineStart}${labelPrefix}${item.value}/${item.max}`;
+    });
+    normalizedValues.push(item.value);
+    if (item.rawValue < 0 || item.rawValue > item.max || !Number.isInteger(item.rawValue)) {
+      cappedDimensions.push({
+        dimension: item.label,
+        supplied: item.rawValue,
+        normalized: item.value,
+        maximum: item.max
+      });
+    }
+  }
+
+  const total = normalizedValues.reduce((sum, value) => sum + value, 0);
+  let scoreLineCount = 0;
+  text = text.replace(new RegExp(scoreLinePattern.source, scoreLinePattern.flags), (full, lineStart, prefix) => {
+    scoreLineCount++;
+    return `${lineStart}${prefix}${total}/100`;
+  });
+  // Keep one unambiguous, machine-readable final score line for the UI.
+  if (!/(?:^|\n)[ \t]*(?:\*\*)?Confidence Score(?:\*\*)?\s*[:：—–-]\s*\d{1,3}\/100\s*$/im.test(text)) {
+    text = `${text.trim()}\nConfidence Score: ${total}/100`;
+  }
+
+  console.log("LOOP7_CONFIDENCE_ARITHMETIC_RECONCILED", JSON.stringify({
+    suppliedValues: parsed.map(item => item.rawValue),
+    normalizedValues,
+    cappedDimensions,
+    total,
+    scoreLinesNormalized: scoreLineCount
+  }));
   return text;
 }
 
