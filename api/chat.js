@@ -1480,6 +1480,39 @@ Build the score transparently from these six weighted dimensions. Assign a score
 
 The six earned values MUST sum exactly to the final score out of 100. Do not copy ECB's evidenceConfidence diagnostic as the final report score; use it only as contextual data and verify against the actual sources. Do not award points merely for a high page/source count. A confirmed, well-evidenced contradiction can increase confidence that a conflict exists while reducing confidence in the underlying disputed claim; explain this distinction rather than automatically penalizing or rewarding it.
 
+MANDATORY SOURCE-CLASSIFICATION AND SCORE-CALIBRATION RULES — OVERRIDE ANY CONFLICTING SCORING HEURISTIC
+Before assigning points, classify each retained source by actual publisher/ownership and role:
+A. SUBJECT-FIRST-PARTY: the subject's own website, official blog, newsroom, documentation, case-study pages, official social accounts, official GitHub repositories, or statements authored by the subject.
+B. SUBJECT-ASSOCIATED: a customer story, testimonial, partner page, investor quote, certification badge, or other material hosted/published by the subject but attributed to another party. Treat it as subject-published unless the retained record itself establishes that the other party independently published or authored it.
+C. EXTERNAL-THIRD-PARTY: independently published media, customer/partner statements on their own domains, public filings/regulatory records, independently authored reviews, or other records whose publisher is not the subject.
+D. SEARCH-DISCOVERY ONLY: search-engine query pages, search snippets, provider metadata, query logs, crawl logs and scraper diagnostics. These are discovery/collection traces, NOT evidence sources and earn no evidence points unless an actual result page/content was separately retained as a source record.
+
+Do not downgrade SUBJECT-FIRST-PARTY evidence merely because the subject published it. It is valid primary evidence of what the subject publicly stated, documented, announced, offered, or represented. It can earn full appropriate credit for provenance, relevance, specificity, temporal depth and coverage. But it cannot independently prove its own claims, customer outcomes, partner relationships, adoption, performance, or financial results. Clearly label it as company-reported/self-published where that distinction matters.
+
+Independence is about the publisher and the evidence's relationship to the claim, not the number of URLs, platforms, search engines, or source IDs. Ten pages on one company domain remain one first-party evidence family for corroboration. A company's own LinkedIn/X posts remain first-party. A third-party article that merely repeats a company press release without independent reporting is not meaningful independent corroboration. Bing, Google and DuckDuckGo are discovery channels; their query pages do not themselves count as independent corroboration. Count an external record only when its retained content actually supports, qualifies or contradicts a specific finding.
+
+Apply these hard calibration constraints to the 25-point Independent Corroboration dimension:
+- 0–4/25: no relevant external record, or only search-discovery traces / subject-owned material.
+- 5–9/25: limited external context exists, but it does not independently verify material claims or outcomes.
+- 10–15/25: at least one genuinely external source supports a material point, but corroboration is narrow, partial, indirect or not independently measured.
+- 16–20/25: multiple genuinely independent publishers corroborate several material claims, relationships or outcomes, with meaningful source diversity.
+- 21–25/25: strong, multi-party independent corroboration across the report's most material claims, with direct evidence and few material unresolved verification gaps.
+Do not award 25/25 simply because first-party pages, official social posts and case studies agree with one another.
+
+Further score caps:
+- If no genuinely external source record was retained, Independent Corroboration MUST be 0–4/25 and the total score MUST NOT exceed 79/100.
+- If external records exist but none independently verifies a material claim, relationship, outcome or metric, Independent Corroboration MUST be 5–9/25 and the total score MUST NOT exceed 84/100.
+- If the report itself states that important customer, partner, adoption, performance or outcome claims remain independently unverified, Independent Corroboration MUST NOT exceed 15/25 and the final score MUST NOT exceed 90/100.
+- A 95–100 score is permitted only when all six dimensions are near-complete AND the most material claims have strong independent corroboration. A large source count, extensive first-party coverage, or absence of discovered adverse records is never sufficient.
+- Do not mechanically force a low score merely because private records (such as confidential contracts or internal customer analytics) are not public. Score the quality of the available public evidence and state the resulting scope limitation.
+
+Scoring consistency audit before finalizing:
+1. If Section 05 says independent corroboration was not found, the corroboration score cannot be 25/25.
+2. If any section says a material claim or outcome remains unverified, do not simultaneously award maximum points for corroboration or interpretive reliability without a specific explanation of what is nevertheless verified.
+3. If the score is 95 or higher, explicitly identify the genuinely independent records that support the most material claims. If you cannot name them by SOURCE_ID and publisher, the score is invalid and must be recalibrated downward.
+4. The score must measure confidence in the report's evidence-backed findings, not confidence in the subject's own narrative or the report's length.
+5. Never fabricate source classification, source ownership, independent publisher identity, or source content. If provenance is unclear, classify conservatively and say so.
+
 Explain the score's placement, not just its arithmetic: state why the evidence supports this score rather than a score 10 points lower, and what specific missing corroboration, coverage, recency or clarity prevents a score 10 points higher. For example, at 80 explain why the evidence is stronger than 70 but not yet strong enough for 90; at 60 explain why it is stronger than 50 but not enough for 70. Tailor both comparisons to this case; do not use generic boilerplate. If the score is near 0 or 100, explain the nearest meaningful boundary without inventing a gap.
 
 Also distinguish confidence in directly observed facts from confidence in interpretation and from completeness of public evidence. A report can contain a high-confidence fact alongside a low-confidence interpretation. Missing private financial, customer or operational records are limitations on what public evidence can establish; they are not proof of misconduct or non-existence.
