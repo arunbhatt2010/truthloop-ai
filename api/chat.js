@@ -1470,6 +1470,17 @@ FORMATTING
 - Return the complete eight-section investigation report first. Do not shorten, rewrite, reorder, or omit any report content to make room for the preview metadata.
 - Return only the complete eight-section investigation report. Do not append JSON, preview metadata, transport markers, or promotional text to the report.
 - The report must still end with its existing Confidence Score line.
+
+MANDATORY SECTION 08 CONFIDENCE OUTPUT — DO NOT OMIT:
+After the Section 08 synthesis, include the following six separate rows in this exact order. Replace NN with the evidence-supported earned points and give one concise case-specific reason on each row:
+Source provenance and traceability: NN/15 — reason
+Relevance and specificity: NN/20 — reason
+Independent corroboration: NN/25 — reason
+Recency and temporal depth: NN/15 — reason
+Investigation coverage: NN/15 — reason
+Interpretive reliability: NN/10 — reason
+Then include the case-specific comparison to the score 10 points lower and 10 points higher. The final line of the entire report MUST be exactly: Confidence Score: NN/100
+Never omit the six rows merely to shorten the report. Never exceed a dimension's maximum. The total MUST be the arithmetic sum of the six earned values.
     `;
 }
 
@@ -2665,6 +2676,11 @@ console.log(
 let reply =
   data?.choices?.[0]?.message?.content || "";
 
+// Cost guard: keep Loop 7 to its single primary Velona report call.
+// Citation mapping and free previews must use IDs/excerpts already present in
+// that report; they must never trigger additional paid model requests.
+const LOOP7_AUXILIARY_MODEL_CALLS_ENABLED = false;
+
 /* ==========================================
    LOOP 7 SECTION CITATION REPAIR
    The report model sometimes omits section-end SOURCE IDs even though the
@@ -2718,7 +2734,7 @@ if (loopLevel === 7 && String(reply || "").trim()) {
     return ids.length === 0;
   });
 
-  if (missingCitationSections.length && citationKnownIds.size) {
+  if (missingCitationSections.length && citationKnownIds.size && LOOP7_AUXILIARY_MODEL_CALLS_ENABLED) {
     const evidenceUniverseForCitation =
       loop7AiUserPayload?.compressedEvidencePackage?.loop7Package?.evidenceUniverse || {};
     const registryByCitationId = new Map(
@@ -2930,6 +2946,7 @@ if (loopLevel === 7 && String(reply || "").trim()) {
       }
     } else {
       console.warn("LOOP7_SECTION_CITATION_REPAIR_SKIPPED", JSON.stringify({
+        reason: LOOP7_AUXILIARY_MODEL_CALLS_ENABLED ? "NO_ELIGIBLE_SOURCE_CONTENT_OR_PROVIDER" : "AUXILIARY_MODEL_CALLS_DISABLED_TO_PREVENT_EXTRA_BILLING",
         sourceRecordsWithContent:citationEvidence.length,
         providerAvailable:!!(citationProviderSettings?.apiKey && citationProviderSettings?.endpoint && citationProviderSettings?.model)
       }));
@@ -3120,7 +3137,7 @@ if (loopLevel === 7) {
     }
   }
 
-  if (loop7FreeFindingPreviews.length < 3) {
+  if (loop7FreeFindingPreviews.length < 3 && LOOP7_AUXILIARY_MODEL_CALLS_ENABLED) {
     const providerSettings = LOOP7_PROVIDER_SETTINGS[selectedLoop7Provider] || LOOP7_PROVIDER_SETTINGS.qwen_flash;
     const previewSystemPrompt = `You are preparing TruthLoop AI's FREE PREVIEW from an already completed public-evidence investigation report.\nReturn ONLY a valid JSON array with 3–4 objects. Each object must contain exactly: title, text, sourceIds.\nUse only the eight exact section titles supplied in the instructions. Select distinct, decision-relevant observations that already appear in the completed report. Prefer four different sections.\nEach text must be exactly two concise sentences separated by a newline, in a sharp investigative-comment style. Keep each preview to 20–36 words total.\nEach sourceIds array must include EVERY SOURCE ID explicitly cited in that same report section that directly supports either sentence of the preview; do not return just one ID when multiple cited sources support the finding. Include multiple IDs when the report provides multiple direct supporting sources, but never add unrelated, weakly related, invented or borrowed citations.\nPreserve the report's exact level of certainty, attribution and limitations. Do not invent a contradiction, risk, achievement, outcome or missing-evidence claim. Do not infer wrongdoing from absence of evidence.\nDo not copy a whole report paragraph; condense its meaning. If fewer than three distinct findings are supportable, return only those supportable. No Markdown fences or commentary.`;
     const previewUserPayload = {
@@ -3209,6 +3226,13 @@ if (loopLevel === 7) {
     } catch (previewError) {
       console.warn("LOOP7_FREE_PREVIEW_MODEL_FAILED", String(previewError?.message || previewError).slice(0,320));
     }
+  }
+
+  if (loop7FreeFindingPreviews.length < 3 && !LOOP7_AUXILIARY_MODEL_CALLS_ENABLED) {
+    console.log("LOOP7_FREE_PREVIEW_MODEL_SKIPPED", JSON.stringify({
+      reason:"AUXILIARY_MODEL_CALLS_DISABLED_TO_PREVENT_EXTRA_BILLING",
+      fallback:"SOURCE_CITED_REPORT_EXCERPTS_ONLY"
+    }));
   }
 
   // Fill any missing preview slots only with source-cited excerpts from the
@@ -3848,46 +3872,73 @@ function reconcileLoop7ConfidenceArithmetic(reportText) {
     { label: "Interpretive reliability", max: 10 }
   ];
   const escapeRegExp = value => value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  const labelPositions = dimensions.map(dimension => {
+    const match = new RegExp(escapeRegExp(dimension.label), "i").exec(text);
+    return match ? match.index : -1;
+  });
   const parsed = [];
   const missing = [];
+  const replacements = [];
 
-  for (const dimension of dimensions) {
-    const label = escapeRegExp(dimension.label);
-    // Match a complete score row, including Markdown bullet/bold formatting.
-    // The denominator is read but normalized to the rubric's canonical maximum.
-    const rowPattern = new RegExp(
-      "(^|\\n)([ \\t]*(?:[-*•▪▶️⏩>]\\s*)?(?:\\*\\*)?" + label +
-      "(?:\\*\\*)?\\s*[:：—–-]\\s*)([-−]?\\d+(?:\\.\\d+)?)\\s*\\/\\s*\\d+(?:\\.\\d+)?",
-      "gim"
-    );
-    const matches = [...text.matchAll(new RegExp(rowPattern.source, rowPattern.flags))];
-    if (!matches.length) {
+  for (let index = 0; index < dimensions.length; index++) {
+    const dimension = dimensions[index];
+    const labelStart = labelPositions[index];
+    if (labelStart < 0) {
       missing.push(dimension.label);
       continue;
     }
-
-    const rawValue = Number(String(matches[0][3]).replace("−", "-"));
+    const labelEnd = labelStart + dimension.label.length;
+    const nextLabelStart = labelPositions
+      .filter(position => position > labelEnd)
+      .sort((a, b) => a - b)[0];
+    const regionEnd = nextLabelStart === undefined
+      ? Math.min(text.length, labelEnd + 700)
+      : Math.min(nextLabelStart, labelEnd + 700);
+    const region = text.slice(labelEnd, regionEnd);
+    // Score may follow the dimension label on the same line or on the next
+    // line. The denominator is not trusted; the canonical rubric maximum is.
+    const scoreMatch = /([-−]?\d+(?:\.\d+)?)\s*\/\s*\d+(?:\.\d+)?/.exec(region);
+    if (!scoreMatch) {
+      missing.push(dimension.label);
+      continue;
+    }
+    const rawValue = Number(String(scoreMatch[1]).replace("−", "-"));
     if (!Number.isFinite(rawValue)) {
       missing.push(dimension.label);
       continue;
     }
-    // Confidence points are integer rubric points. Clamp each dimension
-    // independently before computing the total; never clamp only the total.
     const normalizedValue = Math.max(0, Math.min(dimension.max, Math.round(rawValue)));
-    parsed.push({ ...dimension, rawValue, value: normalizedValue, rowPattern });
+    const scoreStart = labelEnd + scoreMatch.index;
+    replacements.push({
+      start: scoreStart,
+      end: scoreStart + scoreMatch[0].length,
+      value: `${normalizedValue}/${dimension.max}`
+    });
+    parsed.push({ ...dimension, rawValue, value: normalizedValue });
   }
 
-  const scoreLinePattern = /(^|\n)([ \t]*(?:[-*•▪▶️⏩>]\s*)?(?:\*\*)?(?:(?:Total|Overall)\s+)?Confidence Score(?:\*\*)?\s*[:：—–-]\s*)[-−]?\d+(?:\.\d+)?\s*\/\s*100\b[^\r\n]*/gim;
+  // Apply dimension corrections from the end of the text so offsets remain valid.
+  for (const replacement of replacements.sort((a, b) => b.start - a.start)) {
+    text = text.slice(0, replacement.start) + replacement.value + text.slice(replacement.end);
+  }
+
+  const scoreLinePattern = /^[ \t]*(?:[-*•▪▶️⏩>]\s*)?(?:\*\*)?(?:(?:Total|Overall)\s+)?Confidence Score(?:\*\*)?\s*[:：—–-]\s*([-−]?\d+(?:\.\d+)?)\s*\/\s*100\b[^\r\n]*$/gim;
+  const statusLinePattern = /^[ \t]*Confidence Score Status\s*[:：—–-][^\r\n]*$/gim;
+  const existingScores = [...text.matchAll(new RegExp(scoreLinePattern.source, scoreLinePattern.flags))];
+  const existingScore = existingScores.length
+    ? Math.max(0, Math.min(100, Math.round(Number(String(existingScores[existingScores.length - 1][1]).replace("−", "-")))))
+    : null;
 
   if (missing.length || parsed.length !== dimensions.length) {
-    // Fail closed: an old/model-invented total must not survive an incomplete
-    // breakdown and be presented as a valid confidence score.
-    let hadScoreLine = false;
-    text = text.replace(new RegExp(scoreLinePattern.source, scoreLinePattern.flags), (_full, lineStart, prefix) => {
-      hadScoreLine = true;
-      return `${lineStart}${prefix}Not available (incomplete breakdown)`;
-    });
-    if (!hadScoreLine) text = `${text.trim()}\nConfidence Score: Not available (incomplete breakdown)`;
+    // Do not erase a numeric score supplied by the report. Preserve it, but
+    // explicitly disclose that its missing breakdown prevents arithmetic audit.
+    text = text.replace(new RegExp(scoreLinePattern.source, scoreLinePattern.flags), "");
+    text = text.replace(new RegExp(statusLinePattern.source, statusLinePattern.flags), "").trim();
+    if (existingScore !== null && Number.isFinite(existingScore)) {
+      text = `${text}\nConfidence Score Status: Provider-reported; the six-dimension breakdown was incomplete, so arithmetic could not be independently verified.\nConfidence Score: ${existingScore}/100`.trim();
+    } else {
+      text = `${text}\nConfidence Score Status: The report did not provide a numeric score or a complete six-dimension breakdown.\nConfidence Score: Not stated`.trim();
+    }
     console.warn("LOOP7_CONFIDENCE_ARITHMETIC_INCOMPLETE", JSON.stringify({
       dimensionsFound: parsed.length,
       requiredDimensions: dimensions.length,
@@ -3896,41 +3947,22 @@ function reconcileLoop7ConfidenceArithmetic(reportText) {
     return text;
   }
 
-  const normalizedValues = [];
-  const cappedDimensions = [];
-  for (const item of parsed) {
-    const normalizedRowPattern = new RegExp(item.rowPattern.source, item.rowPattern.flags);
-    text = text.replace(normalizedRowPattern, (_full, lineStart, labelPrefix) => {
-      return `${lineStart}${labelPrefix}${item.value}/${item.max}`;
-    });
-    normalizedValues.push(item.value);
-    if (item.rawValue < 0 || item.rawValue > item.max || !Number.isInteger(item.rawValue)) {
-      cappedDimensions.push({
-        dimension: item.label,
-        supplied: item.rawValue,
-        normalized: item.value,
-        maximum: item.max
-      });
-    }
-  }
-
-  const total = normalizedValues.reduce((sum, value) => sum + value, 0);
-  let scoreLineCount = 0;
-  text = text.replace(new RegExp(scoreLinePattern.source, scoreLinePattern.flags), (full, lineStart, prefix) => {
-    scoreLineCount++;
-    return `${lineStart}${prefix}${total}/100`;
-  });
-  // Keep one unambiguous, machine-readable final score line for the UI.
-  if (!/(?:^|\n)[ \t]*(?:\*\*)?Confidence Score(?:\*\*)?\s*[:：—–-]\s*\d{1,3}\/100\s*$/im.test(text)) {
-    text = `${text.trim()}\nConfidence Score: ${total}/100`;
-  }
+  const total = parsed.reduce((sum, item) => sum + item.value, 0);
+  text = text.replace(new RegExp(scoreLinePattern.source, scoreLinePattern.flags), "");
+  text = text.replace(new RegExp(statusLinePattern.source, statusLinePattern.flags), "").trim();
+  text = `${text}\nConfidence Score Status: Reconciled from all six capped dimension scores.\nConfidence Score: ${total}/100`.trim();
 
   console.log("LOOP7_CONFIDENCE_ARITHMETIC_RECONCILED", JSON.stringify({
     suppliedValues: parsed.map(item => item.rawValue),
-    normalizedValues,
-    cappedDimensions,
+    normalizedValues: parsed.map(item => item.value),
+    cappedDimensions: parsed.filter(item => item.rawValue < 0 || item.rawValue > item.max || !Number.isInteger(item.rawValue)).map(item => ({
+      dimension: item.label,
+      supplied: item.rawValue,
+      normalized: item.value,
+      maximum: item.max
+    })),
     total,
-    scoreLinesNormalized: scoreLineCount
+    scoreLinesNormalized: existingScores.length
   }));
   return text;
 }
