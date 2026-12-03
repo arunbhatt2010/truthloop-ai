@@ -621,8 +621,7 @@ box-shadow:
 #paywallBox .tl-paywall-title{margin:5px 0 8px;max-width:none;color:#fff;font-size:clamp(21px,5vw,27px);font-weight:850;line-height:1.23;letter-spacing:-.025em;text-align:left;}
 #paywallBox .tl-paywall-intro{max-width:none;margin:0 0 15px;color:#cbd5e1;text-align:left;font-size:13px;line-height:1.55;}
 #paywallBox .tl-strategic-free-findings{margin:14px 0 16px;text-align:left;}
-#paywallBox .tl-strategic-free-findings-total-sources{margin:7px 0 12px;color:#8fb9cf;font-size:10px;font-weight:800;letter-spacing:.09em;text-align:right;}
-.tl-strategic-free-findings-label{margin:0 0 9px;color:#6ee7b7;font-size:10px;font-weight:900;letter-spacing:1px;}
+#paywallBox .tl-strategic-free-findings-label{margin:0 0 9px;color:#6ee7b7;font-size:10px;font-weight:900;letter-spacing:1px;}
 #paywallBox .tl-strategic-free-finding{margin:9px 0;padding:12px;border:1px solid rgba(52,211,153,.25);border-radius:13px;background:linear-gradient(145deg,rgba(16,185,129,.075),rgba(59,130,246,.045));text-align:left;}
 #paywallBox .tl-strategic-free-findings-unavailable{padding:12px;border:1px solid rgba(148,163,184,.22);border-radius:12px;background:rgba(148,163,184,.06);color:#cbd5e1;font-size:12px;line-height:1.6;}
 #paywallBox .tl-strategic-free-finding-label{margin-bottom:7px;color:#6ee7b7;font-size:10px;font-weight:900;letter-spacing:1px;}
@@ -631,32 +630,30 @@ box-shadow:
 #paywallBox .tl-strategic-free-finding-body,
 #paywallBox .tl-strategic-free-finding-body *{user-select:text!important;-webkit-user-select:text!important;-webkit-touch-callout:default;}
 #paywallBox .tl-strategic-free-finding-note{margin-top:10px;padding-top:9px;border-top:1px solid rgba(255,255,255,.09);color:#a7f3d0;font-size:10px;line-height:1.5;}
-#paywallBox .tl-paywall-finding-sources{display:flex;flex-wrap:nowrap;align-items:center;gap:6px;margin:10px 0 4px;padding-top:9px;border-top:1px solid rgba(148,163,184,.18);text-align:left;white-space:nowrap;overflow-x:auto;}
+#paywallBox .tl-paywall-finding-sources{display:flex;flex-wrap:wrap;align-items:center;gap:6px;margin:10px 0 4px;padding-top:9px;border-top:1px solid rgba(148,163,184,.18);text-align:left;white-space:normal;overflow:visible;}
 #paywallBox .tl-paywall-finding-sources .tlr-citation{display:inline-block;flex:0 0 auto;margin:1px 2px;padding:3px 7px;border:1px solid rgba(125,211,252,.3);border-radius:5px;background:rgba(14,165,233,.1);color:#7dd3fc;font-size:10px;font-weight:800;cursor:pointer;}
-#paywallBox .tl-decision-message-card{margin:15px 0 16px;padding:15px;border:1px solid rgba(129,140,248,.25);border-radius:14px;background:linear-gradient(145deg,rgba(79,70,229,.12),rgba(15,23,42,.55));}
-#paywallBox .tl-decision-message-kicker{margin-bottom:7px;color:#a5b4fc;font-size:9px;font-weight:900;letter-spacing:1.1px;}
-#paywallBox .tl-decision-message-title{margin:0 0 8px;color:#fff;font-size:clamp(17px,4vw,21px);font-weight:900;line-height:1.3;}
-#paywallBox .tl-decision-message-intro{margin:0 0 12px;color:#dbeafe;font-size:12px;line-height:1.6;}
-#paywallBox .tl-decision-unlocks{display:grid;gap:7px;margin:0;padding:0;list-style:none;}
-#paywallBox .tl-decision-unlocks li{display:grid;grid-template-columns:28px minmax(0,1fr);gap:8px;align-items:start;padding:9px 10px;border:1px solid rgba(255,255,255,.07);border-radius:9px;background:rgba(2,6,23,.34);}
-#paywallBox .tl-decision-lock{color:#c4b5fd;font-size:17px;line-height:1.3;}
-#paywallBox .tl-decision-unlock-copy strong{display:block;margin-bottom:2px;color:#f8fafc;font-size:12px;}
-#paywallBox .tl-decision-unlock-copy span{display:block;color:#cbd5e1;font-size:11px;line-height:1.45;}
-#paywallBox .tl-decision-message-close{margin:11px 0 0;color:#c4b5fd;font-size:11px;font-weight:700;line-height:1.5;}
-#paywallBox .tl-paywall-source-summary{display:flex;align-items:center;gap:9px;margin:0 0 13px;padding:9px 11px;border:1px solid rgba(125,211,252,.2);border-radius:10px;background:rgba(14,165,233,.055);color:#cbd5e1;font-size:11px;line-height:1.45;}
-#paywallBox .tl-paywall-source-count{flex:0 0 auto;min-width:34px;color:#7dd3fc;font-size:20px;font-weight:900;text-align:center;}
-#paywallBox .tl-strategic-paywall-offer-title{margin:0 0 9px;color:#fff;font-size:15px;font-weight:800;}
-#paywallBox .tl-strategic-paywall-list{display:grid;grid-template-columns:minmax(0,1fr);gap:7px;margin:0;padding:0;list-style:none;}
-#paywallBox .tl-strategic-paywall-list li{position:relative;padding:8px 10px 8px 34px;border:1px solid rgba(255,255,255,.07);border-radius:9px;background:rgba(255,255,255,.035);color:#e5e7eb;font-size:13px;line-height:1.45;}
-#paywallBox .tl-strategic-paywall-list li:before{content:"✓";position:absolute;left:12px;top:8px;color:#86efac;font-weight:900;}
-#paywallBox .tl-strategic-paywall-download{margin:15px 0 12px;padding:12px 14px;border:1px solid rgba(74,222,128,.24);border-radius:11px;background:rgba(34,197,94,.07);}
-#paywallBox .tl-strategic-paywall-download-title{color:#bbf7d0;font-size:14px;font-weight:850;}
-#paywallBox .tl-strategic-paywall-download p{margin:5px 0 0;color:#d1d5db;font-size:13px;line-height:1.5;}
 #paywallBox .tl-strategic-paywall-price{margin-top:12px;color:#ffc94a;font-size:clamp(28px,6vw,35px);font-weight:900;line-height:1.2;text-align:center;}
 #paywallBox .tl-strategic-paywall-meta{margin-top:4px;color:#e5e7eb;font-size:13px;font-weight:750;text-align:center;}
 #paywallBox .tl-strategic-paywall-checkout{margin-top:7px;color:#aeb8ca;font-size:12px;line-height:1.45;text-align:center;}
 #paywallBox .tl-country-payment-button{display:none;width:100%;margin:12px 0 0;padding:13px 12px;border:0;border-radius:14px;background:linear-gradient(100deg,#ff9f0a,#ff6800);color:#151515;font-size:16px;font-weight:900;line-height:1.4;box-shadow:0 12px 28px rgba(255,140,0,.2);cursor:pointer;}
 #paywallBox .tl-country-payment-button:disabled{opacity:.72;cursor:wait;}
+
+#paywallBox .tl-approved-paywall-wrap{max-width:680px;margin:0 auto;text-align:left;}
+#paywallBox .tl-approved-paywall-card{margin:15px 0 4px;padding:16px;border:1px solid rgba(148,163,184,.2);border-radius:15px;background:linear-gradient(155deg,rgba(20,27,48,.98),rgba(10,15,29,.98));box-shadow:0 16px 42px rgba(0,0,0,.28);}
+#paywallBox .tl-approved-paywall-card .tl-paywall-kicker{margin-bottom:9px;}
+#paywallBox .tl-approved-paywall-card .tl-paywall-title{margin:4px 0 7px;font-size:clamp(20px,4.8vw,25px);}
+#paywallBox .tl-approved-paywall-card .tl-paywall-intro{margin:0 0 14px;font-size:12px;line-height:1.55;}
+#paywallBox .tl-approved-verdict-box{padding:12px;border:1px solid rgba(148,163,184,.17);border-radius:11px;background:rgba(0,0,0,.19);}
+#paywallBox .tl-approved-verdict-heading{margin-bottom:8px;color:#f1f5f9;font-size:13px;font-weight:850;}
+#paywallBox .tl-approved-verdict-row{display:flex;justify-content:space-between;align-items:center;gap:12px;padding:7px 0;border-top:1px solid rgba(255,255,255,.055);color:#d1d5db;font-size:12px;}
+#paywallBox .tl-approved-verdict-row strong{flex:0 0 auto;color:#cbd5e1;font-size:11px;font-weight:750;}
+#paywallBox .tl-approved-unlock-title{margin:13px 0 5px;color:#f8fafc;font-size:13px;font-weight:850;}
+#paywallBox .tl-approved-unlock-copy{margin:0;color:#aeb8ca;font-size:11px;line-height:1.55;}
+#paywallBox .tl-approved-paywall-card .tl-strategic-paywall-price{margin-top:14px;}
+#paywallBox .tl-approved-evidence-source-count{display:flex;align-items:center;gap:10px;margin:9px 0 5px;padding:9px 11px;border:1px solid rgba(56,189,248,.22);border-radius:10px;background:rgba(14,165,233,.055);color:#cbd5e1;font-size:10px;line-height:1.5;}
+#paywallBox .tl-approved-evidence-source-count strong{flex:0 0 auto;color:#7dd3fc;font-size:18px;font-weight:900;line-height:1;}
+@media(max-width:520px){#paywallBox .tl-approved-paywall-card{padding:13px 12px;margin-top:12px}#paywallBox .tl-approved-verdict-row{font-size:11px}#paywallBox .tl-approved-unlock-copy{font-size:10px}}
+
 @media(max-width:520px){
   #paywallBox{padding:14px 12px;border-radius:16px;}
   #paywallBox .tl-paywall-kicker{font-size:9px;padding:6px 9px;}
@@ -666,11 +663,6 @@ box-shadow:
   #paywallBox .tl-strategic-free-finding-title{font-size:13px;}
   #paywallBox .tl-strategic-free-finding-body{font-size:12px;line-height:1.62;}
   #paywallBox .tl-strategic-free-finding-label{font-size:9px;}
-  #paywallBox .tl-decision-message-card{margin:12px 0 14px;padding:12px;}
-  #paywallBox .tl-decision-message-title{font-size:18px;}
-  #paywallBox .tl-decision-unlocks li{padding:8px;}
-  #paywallBox .tl-strategic-paywall-offer-title{font-size:14px;}
-  #paywallBox .tl-strategic-paywall-list li{font-size:12.5px;}
   #paywallBox .tl-country-payment-button{font-size:14px;margin-top:9px;padding:12px 10px;}
 }
 
@@ -3102,7 +3094,7 @@ function captureLoop7FreeFindings(payload){
     const text = String(item?.text || "").trim();
     const sourceIds = [...new Set((Array.isArray(item?.sourceIds) ? item.sourceIds : [])
       .map(value => String(value || "").trim().toUpperCase())
-      .filter(value => /^SOURCE_\d{1,3}$/.test(value)))].slice(0, 6);
+      .filter(value => /^SOURCE_\d{1,3}$/.test(value)))];
     if(!canonicalTitles.has(title) || !text || text.length > 420 || !sourceIds.length || seenTitles.has(title)) return null;
     seenTitles.add(title);
     return {title, text, sourceIds};
@@ -3997,7 +3989,7 @@ async function startDirectLoop7Report(profileLinkOverride = ""){
   evidenceSourceRegistry = [];
   window.loop7Started = true;
   saveJourney();
-  // Direct investigations use one canonical GA4 start event.
+  // Direct public-profile reports use one canonical start event.
   track("direct_report_started", {report_mode: "direct", source_type: "public_profile_or_website"});
   beginLoop7Processing(profileLink);
 
@@ -4013,7 +4005,7 @@ async function startDirectLoop7Report(profileLinkOverride = ""){
       document.body.classList.remove("tl-report-not-ready");
     }
     if(data && typeof data.reply === "string" && data.reply.trim()){
-      // Direct investigations use one canonical GA4 generation event.
+      // Direct reports use one canonical generation event.
       track("direct_report_generated", {report_mode: "direct", loop: 7});
     }
     saveJourney();
@@ -4041,7 +4033,7 @@ async function startDirectLoop7Report(profileLinkOverride = ""){
         document.getElementById("tlReflectionComposer").style.display = "block";
         reflectionInput.style.display = "block";
         reflectionInput.placeholder = "What do you think about this report?";
-        // Direct report view is counted once under its direct-report event.
+        // Direct report views are counted once under the direct-report event.
         track("direct_report_viewed", {report_mode: "direct", access_method: "already_unlocked"});
         if(typeof window.setTruthLoopMenuVisibility === "function") window.setTruthLoopMenuVisibility(true);
         nextBtn.style.display = "none";
@@ -5678,6 +5670,17 @@ function parseLoop7ReportSections(reportText, sections){
 
 function renderPaywallFreeFindings(findings){
   const items = (Array.isArray(findings) ? findings : []).slice(0, 4);
+  const previewSections = [
+    {heading:"01. Identity & Self-Representation"},
+    {heading:"02. Claims, Commitments & Intentions"},
+    {heading:"03. Actions & Demonstrated Track Record"},
+    {heading:"04. Capability & Execution Evidence"},
+    {heading:"05. Independent Validation & Relationships"},
+    {heading:"06. Consistency & Evolution Over Time"},
+    {heading:"07. Reliability, Accountability & Risk Signals"},
+    {heading:"08. Overall Pattern & Future Readiness"}
+  ];
+  const parsedFullReport = parseLoop7ReportSections(latestTruthLoopReport, previewSections);
   if(!items.length){
     return `<section class="tl-strategic-free-findings" aria-label="Free investigation preview">
       <div class="tl-strategic-free-findings-label">INVESTIGATION PREVIEW</div>
@@ -5699,16 +5702,28 @@ function renderPaywallFreeFindings(findings){
       .replace(/`([^`]+)`/g, '<code>$1</code>')
       .replace(/\r?\n/g, '<br>');
 
-    // Keep every validated source ID supplied for this finding. A source may
-    // have a valid registry entry but no outbound URL; it must still be visible
-    // and open its evidence details instead of silently disappearing.
-    const validSources = [...new Set((Array.isArray(item?.sourceIds) ? item.sourceIds : [])
+    const previewSectionIndex = previewSections.findIndex(section => section.heading === title);
+    const fullSectionText = previewSectionIndex >= 0
+      ? String(parsedFullReport?.bodies?.[previewSectionIndex] || "")
+      : "";
+    // The preview model may select only one citation even when the complete
+    // corresponding report section cites several sources. Include every
+    // citation actually present in that same report section, then validate
+    // each ID against the returned evidence registry before displaying it.
+    const sectionCitationIds = [...new Set(
+      [...fullSectionText.matchAll(/\bSOURCE_\d{1,3}\b/gi)]
+        .map(match => String(match[0] || "").toUpperCase())
+    )];
+    const previewCitationIds = (Array.isArray(item?.sourceIds) ? item.sourceIds : [])
       .map(id => String(id || "").trim().toUpperCase())
-      .filter(id => /^SOURCE_\d{1,3}$/.test(id))) ]
+      .filter(id => /^SOURCE_\d{1,3}$/.test(id));
+    const validSourceIds = [...new Set([...sectionCitationIds, ...previewCitationIds])]
+      .filter(id => !!getLoop7EvidenceSource(id));
+    const validSources = validSourceIds
       .map(id => getLoop7EvidenceSource(id))
       .filter(Boolean);
     const sourceLinksHtml = validSources.length
-      ? `<div class="tl-paywall-finding-sources" aria-label="Supporting source links">${validSources.map(source => `<button type="button" class="tlr-citation" data-source-id="${escapeHtml(source.sourceId)}" title="${escapeHtml(source.title || source.url)}">${escapeHtml(source.sourceId)}</button>`).join('')}</div>`
+      ? `<div class="tl-paywall-finding-sources" aria-label="All sources cited in this finding's report section">${validSources.map(source => `<button type="button" class="tlr-citation" data-source-id="${escapeHtml(source.sourceId)}" title="${escapeHtml(source.title || source.url || source.sourceId)}">${escapeHtml(source.sourceId)}</button>`).join('')}</div>`
       : '';
 
     return `<article class="tl-strategic-free-finding">
@@ -5719,15 +5734,8 @@ function renderPaywallFreeFindings(findings){
     </article>`;
   }).join('');
 
-  const totalUniqueEvidenceSources = new Set(
-    (Array.isArray(evidenceSourceRegistry) ? evidenceSourceRegistry : [])
-      .map(source => String(source?.sourceId || "").trim().toUpperCase())
-      .filter(id => /^SOURCE_\d{1,3}$/.test(id))
-  ).size;
-
   return `<section class="tl-strategic-free-findings" aria-label="Short evidence-led findings preview">
     <div class="tl-strategic-free-findings-label">${items.length} SHORT EVIDENCE-LED FINDINGS · FREE PREVIEW</div>
-    <div class="tl-strategic-free-findings-total-sources" aria-label="Total validated evidence sources">${totalUniqueEvidenceSources} TOTAL EVIDENCE SOURCES</div>
     ${cards}
     <div class="tl-strategic-free-finding-note">These are selected highlights from the completed investigation. The full report connects all eight sections, supporting evidence, confidence and unresolved questions.</div>
   </section>`;
@@ -6347,61 +6355,36 @@ async function showPaywall(){
   const freeFindingCount = Array.isArray(latestTruthLoopFreeFindings)
     ? Math.min(4, latestTruthLoopFreeFindings.length)
     : 0;
+  const totalEvidenceSourceCount = [...new Set(
+    (Array.isArray(evidenceSourceRegistry) ? evidenceSourceRegistry : [])
+      .map(item => String(item?.sourceId || "").trim().toUpperCase())
+      .filter(sourceId => /^SOURCE_\d{1,3}$/.test(sourceId))
+  )].length;
 
-  tlReportPaywallDiagnostic("15 ABOUT_TO_RENDER_PAYWALL_MESSAGE_CARD", {reportChars:String(latestTruthLoopReport || "").length, freeFindingCount});
+  tlReportPaywallDiagnostic("15 ABOUT_TO_RENDER_PAYWALL_MESSAGE_CARD", {reportChars:String(latestTruthLoopReport || "").length, freeFindingCount, totalEvidenceSourceCount});
   paySub.innerHTML = `
-    <div class="tl-strategic-paywall">
-      <div class="tl-paywall-kicker">TRUTHLOOP AI · COMPLETE INVESTIGATION</div>
-      <h2 class="tl-paywall-title">YOUR INVESTIGATION IS READY</h2>
-      <p class="tl-paywall-intro">TruthLoop has completed the public-profile investigation you requested.</p>
-
+    <div class="tl-approved-paywall-wrap">
       ${renderPaywallFreeFindings(latestTruthLoopFreeFindings)}
+      <section class="tl-approved-paywall-card" aria-label="Complete investigation report paywall">
+        <div class="tl-paywall-kicker">TRUTHLOOP AI · COMPLETE INVESTIGATION</div>
+        <h2 class="tl-paywall-title">The full picture is still locked.</h2>
+        <p class="tl-paywall-intro">Your evidence-led findings are free. Unlock the complete report to see how the evidence connects.</p>
 
-      <section class="tl-decision-message-card" aria-label="What the complete investigation reveals">
-        <div class="tl-decision-message-kicker">THE COMPLETE INVESTIGATION</div>
-        <h3 class="tl-decision-message-title">YOUR INVESTIGATION HAS A VERDICT</h3>
-        <p class="tl-decision-message-intro">The four findings above show selected signals. The full report connects the evidence across all eight sections and separates what is supported, what conflicts and what remains unverified.</p>
-        <ul class="tl-decision-unlocks">
-          <li><span class="tl-decision-lock" aria-hidden="true">🔒</span><span class="tl-decision-unlock-copy"><strong>Overall Pattern</strong><span>What the combined public evidence indicates when the findings are read together.</span></span></li>
-          <li><span class="tl-decision-lock" aria-hidden="true">🔒</span><span class="tl-decision-unlock-copy"><strong>Confidence Score</strong><span>How strongly the available sources support the assessment—and where evidence is limited.</span></span></li>
-          <li><span class="tl-decision-lock" aria-hidden="true">🔒</span><span class="tl-decision-unlock-copy"><strong>One Next Action</strong><span>The next evidence-led step to clarify the most important unresolved question.</span></span></li>
-        </ul>
-        <p class="tl-decision-message-close">Unlock the complete eight-section investigation, its source references and the downloadable report.</p>
+        <div class="tl-approved-verdict-box">
+          <div class="tl-approved-verdict-heading">Complete investigation verdict</div>
+          <div class="tl-approved-verdict-row"><span>Confidence score</span><strong>🔒 Locked</strong></div>
+          <div class="tl-approved-verdict-row"><span>Risk level</span><strong>🔒 Locked</strong></div>
+          <div class="tl-approved-verdict-row"><span>Recommended next action</span><strong>🔒 Locked</strong></div>
+        </div>
+
+        <div class="tl-approved-unlock-title">Unlock the complete 8-section report</div>
+        <p class="tl-approved-unlock-copy">Connected evidence · Confidence score · Risk assessment · One Next Action · Source references · Download</p>
+
+        <div class="tl-strategic-paywall-price">${priceLabel}</div>
+        <div class="tl-strategic-paywall-meta">${currencyMeta}</div>
+        <div class="tl-strategic-paywall-checkout">Secure checkout via Razorpay. Payment is verified before your report is unlocked.</div>
       </section>
-
-      ${(() => {
-        const registeredSourceIds = new Set(
-          (Array.isArray(evidenceSourceRegistry) ? evidenceSourceRegistry : [])
-            .map(item => String(item?.sourceId || item?.id || "").trim())
-            .filter(Boolean)
-        );
-        const sourceCount = registeredSourceIds.size;
-        return sourceCount > 0 ? `
-          <div class="tl-paywall-source-summary" aria-label="Evidence registry count for this investigation">
-            <span class="tl-paywall-source-count">${sourceCount}</span>
-            <span><strong>Registered source IDs in this investigation.</strong> The complete report includes the available source details and clickable references.</span>
-          </div>
-        ` : "";
-      })()}
-
-      <div class="tl-strategic-paywall-offer-title">The complete report brings these dimensions together:</div>
-      <ul class="tl-strategic-paywall-list">
-        <li>Compare identity, public claims and commitments with demonstrated actions and documented capabilities.</li>
-        <li>See where independent sources corroborate a claim, qualify it, conflict with it or leave it unverified.</li>
-        <li>Trace consistency and meaningful changes across the available public record over time.</li>
-        <li>Examine documented reliability, accountability concerns and risk signals without treating missing evidence as proof.</li>
-        <li>Read the Overall Pattern, Confidence Score, evidence limitations and One Next Action.</li>
-        <li>Access the complete evidence registry, clickable public-source references and downloadable report.</li>
-      </ul>
-
-      <div class="tl-strategic-paywall-download">
-        <div class="tl-strategic-paywall-download-title">✓ Read and Download Your Report</div>
-        <p>After unlocking, you can view your complete report online and download a copy with a single click.</p>
-      </div>
-
-      <div class="tl-strategic-paywall-price">${priceLabel}</div>
-      <div class="tl-strategic-paywall-meta">${currencyMeta}</div>
-      <div class="tl-strategic-paywall-checkout">Secure checkout via Razorpay. Available payment methods are shown at checkout.</div>
+      <div class="tl-approved-evidence-source-count" role="note" aria-label="Total registered evidence sources"><strong>${totalEvidenceSourceCount}</strong><span>Registered source IDs in this investigation. The complete report includes the available source details and clickable references.</span></div>
     </div>
   `;
 
@@ -6431,8 +6414,8 @@ async function showPaywall(){
     report_mode: directMode ? "direct" : "conversation",
     ...paymentAnalyticsContext()
   };
-  // Count the paywall only when it is actually visible, not once on render
-  // and again on viewport entry. One canonical event is emitted per mode.
+  // Record one canonical paywall-view event when the paywall enters the viewport.
+  // Do not also count DOM rendering as a second view for the same user action.
 
   if(window.__tlPaywallVisibilityObserver){
     try{ window.__tlPaywallVisibilityObserver.disconnect(); }catch(_){}
@@ -6562,8 +6545,13 @@ async function showPaywall(){
               throw new Error(verifyData.message || "Payment verification is pending or unsuccessful. Your report has not been unlocked.");
             }
 
-            // unlockLoop7Report emits the single canonical success event only
-            // after server-side payment verification has succeeded.
+            track("razorpay_payment_success", {
+              payment_method:verifyData.method || "razorpay",
+              currency:paymentCurrency, value:paymentValue,
+              razorpay_order_id:response.razorpay_order_id,
+              razorpay_payment_id:response.razorpay_payment_id,
+              report_mode:reportMode, ...paymentAnalyticsContext()
+            });
             unlockLoop7Report("razorpay");
           } catch(verifyError) {
             console.error("RAZORPAY_SERVER_VERIFICATION_FAILED");
@@ -7340,28 +7328,43 @@ async function detectCountry(){
     };
 
     try{
-      // Primary provider, preserving the existing fast path.
-      try{
-        userCountry = await lookupCountry("https://ipapi.co/json/", data => data?.country_code);
-        userCountryStatus = "detected";
-        console.info("TRUTHLOOP_COUNTRY_DETECTED", {provider:"ipapi", country:userCountry});
+      // Cross-check both independent IP-country providers so one incorrect
+      // provider response does not silently show the wrong currency.
+      const results = await Promise.allSettled([
+        lookupCountry("https://ipapi.co/json/", data => data?.country_code),
+        lookupCountry("https://ipwho.is/", data => data?.success === false ? "" : data?.country_code)
+      ]);
+      const codes = results
+        .filter(result => result.status === "fulfilled")
+        .map(result => result.value);
+      const uniqueCodes = [...new Set(codes)];
+      const indiaDeviceSignal = (() => {
+        try{
+          const timezone = Intl.DateTimeFormat().resolvedOptions().timeZone || "";
+          const languages = [navigator.language || "", ...(Array.isArray(navigator.languages) ? navigator.languages : [])];
+          return timezone === "Asia/Kolkata" || languages.some(value => /-IN$/i.test(String(value)));
+        }catch(_){ return false; }
+      })();
+
+      if(uniqueCodes.length === 1){
+        const successfulProviderCount = codes.length;
+        userCountry = (uniqueCodes[0] !== "IN" && successfulProviderCount === 1 && indiaDeviceSignal)
+          ? "IN"
+          : uniqueCodes[0];
+      }else if(uniqueCodes.length > 1 && indiaDeviceSignal){
+        // If providers disagree, use the device's India locale/timezone as a
+        // tie-breaker rather than silently charging the Global price.
+        userCountry = "IN";
+        console.warn("TRUTHLOOP_COUNTRY_PROVIDER_MISMATCH_USING_INDIA_LOCALE", {codes:uniqueCodes});
+      }else{
+        userCountry = "UNKNOWN";
+        userCountryStatus = "unknown";
+        console.warn("TRUTHLOOP_COUNTRY_LOOKUP_UNRESOLVED", {codes:uniqueCodes});
         return userCountry;
-      }catch(primaryError){
-        console.warn("TRUTHLOOP_COUNTRY_PRIMARY_LOOKUP_FAILED", primaryError);
       }
 
-      // Independent fallback only runs when the primary provider fails.
-      try{
-        userCountry = await lookupCountry("https://ipwho.is/", data => data?.success === false ? "" : data?.country_code);
-        userCountryStatus = "detected";
-        console.info("TRUTHLOOP_COUNTRY_DETECTED", {provider:"ipwho", country:userCountry});
-        return userCountry;
-      }catch(fallbackError){
-        console.warn("TRUTHLOOP_COUNTRY_FALLBACK_LOOKUP_FAILED", fallbackError);
-      }
-
-      userCountry = "UNKNOWN";
-      userCountryStatus = "unknown";
+      userCountryStatus = "detected";
+      console.info("TRUTHLOOP_COUNTRY_DETECTED", {providers:results.map((result,index)=>({provider:index===0?"ipapi":"ipwho",status:result.status})), country:userCountry});
       return userCountry;
     }catch(error){
       userCountry = "UNKNOWN";
