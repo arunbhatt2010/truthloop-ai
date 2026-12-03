@@ -5763,7 +5763,11 @@ function renderLoop7Report(report){
     // Removing inline tokens also prevents citations from splitting sentences.
     const cleanBody = String(value || "")
       .replace(/\[?SOURCE_\d{1,3}\]?/gi, "")
-      .replace(/\s+([.,;:!?])/g, "$1");
+      // A source list can become empty punctuation after IDs are moved to the
+      // clickable section-end source strip. Remove only empty citation wrappers.
+      .replace(/\(\s*(?:(?:[,;|/])\s*)*\)/g, "")
+      .replace(/\[\s*(?:(?:[,;|/])\s*)*\]/g, "")
+      .replace(/[ \t]+([.,;:!?])/g, "$1");
     return escapeHtml(cleanBody)
       .replace(/\[\[highlight\]\]([\s\S]*?)\[\[end\]\]/gi, '<span class="truthHighlight">$1</span>')
       .replace(/\*\*(.*?)\*\*/g, "<strong>$1</strong>")
@@ -5777,7 +5781,7 @@ function renderLoop7Report(report){
       // The verdict card above is the one canonical score display. Keep all six
       // dimension rows, but suppress the repeated total/final-score text lines.
       displayBody = displayBody
-        .replace(/^\s*[⏩▶️➡️▪•-]*\s*(?:Total\s+)?Confidence Score\s*[:：—–-]\s*\d{1,3}\s*\/\s*100\s*$/gim, "")
+        .replace(/^\s*[⏩▶️➡️▪•-]*\s*(?:(?:Total|Overall)\s+)?Confidence Score\s*[:：—–-]\s*\d{1,3}\s*\/\s*100\s*$/gim, "")
         .replace(/\n{3,}/g, "\n\n");
     }
     return toSafeHtml(displayBody);
@@ -5805,8 +5809,13 @@ function renderLoop7Report(report){
   const primaryPattern = primaryPatternMatch
     ? primaryPatternMatch[1].trim().slice(0,220)
     : "Review the evidence-led findings below";
-  const scoreMatch = rawReport.match(/(?:overall\s+)?confidence\s+score\s*[:—-]\s*(\d{1,3})(?:\s*\/\s*100|\s*%|\s+out\s+of\s+100)?/i);
-  const confidenceScore = scoreMatch ? Math.max(0,Math.min(100,Number(scoreMatch[1]))) : null;
+  // Read only an explicit standalone final score line; never extract a number
+  // from explanatory prose such as "10 points higher".
+  const explicitScoreLines = [...String(rawReport || "").matchAll(
+    /^[ \t]*(?:[-*•▪▶️⏩>]\s*)?(?:\*\*)?Confidence Score(?:\*\*)?\s*[:：—–-]\s*(\d{1,3})\s*\/\s*100\s*$/gim
+  )];
+  const scoreMatch = explicitScoreLines.length ? explicitScoreLines[explicitScoreLines.length - 1] : null;
+  const confidenceScore = scoreMatch ? Math.max(0, Math.min(100, Number(scoreMatch[1]))) : null;
   const confidenceMarkup = `<div class="tlr-confidence" style="margin-top:14px;padding:12px 14px;border:1px solid rgba(168,85,247,.28);border-radius:12px;background:rgba(168,85,247,.08);"><div style="font-size:10px;letter-spacing:1px;font-weight:900;color:#c4b5fd;">OVERALL CONFIDENCE SCORE</div><div style="font-size:26px;font-weight:900;color:#f8fafc;margin-top:4px;">${confidenceScore === null ? "Not stated" : `${confidenceScore}/100`}</div><div style="font-size:11px;color:#cbd5e1;margin-top:4px;">${confidenceScore === null ? "The report did not return a numeric score; review the stated evidence limitations." : "A calibrated assessment of the available evidence, not a measure of personal worth or certainty."}</div></div>`;
 
   let reportBodyHtml = "";
