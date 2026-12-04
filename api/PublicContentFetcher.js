@@ -1402,18 +1402,29 @@ const MAX_WEB_SEARCH_RESULTS_PER_QUERY = 8;
 const MAX_WEB_SEARCH_CANDIDATES = 24;
 const MAX_EXTERNAL_EVIDENCE_FETCHES = 12;
 const MAX_EXTERNAL_EVIDENCE_SOURCES = 12;
-// Independent review discovery reuses the existing public HTML search engines;
-// no paid Actor, proxy, scraper API, or LLM is introduced.
+// Independent customer-review discovery is platform-native. The general
+// Google/Bing/DuckDuckGo website-evidence discovery above remains unchanged.
+// These ten platforms are evaluated at runtime; at most three platforms that
+// are publicly accessible AND yield target-matched review records are selected.
 const INDEPENDENT_REVIEW_TARGET_PER_PLATFORM = 3;
 const MAX_REVIEW_SEARCH_HITS_PER_PLATFORM = 8;
-const MAX_REVIEW_PAGES_FETCHED_PER_PLATFORM = 4;
+const MAX_REVIEW_PAGES_FETCHED_PER_PLATFORM = 2;
 const MAX_INDEPENDENT_REVIEW_SOURCES = 9;
-const REVIEW_PAGE_TIMEOUT_MS = 6000;
+const MAX_ACTIVE_REVIEW_PLATFORMS = 3;
+const REVIEW_PAGE_TIMEOUT_MS = 7000;
 const REVIEW_FETCH_CONCURRENCY = 6;
+const REVIEW_DISCOVERY_TIMEOUT_MS = 7000;
 const INDEPENDENT_REVIEW_PLATFORMS = [
-    { id: "g2", host: "g2.com", siteQuery: "g2.com", urlPattern: /\/products\/[^/?#]+\/reviews?(?:[/?#]|$)/i },
-    { id: "capterra", host: "capterra.com", siteQuery: "capterra.com", urlPattern: /\/(?:p\/[^/?#]+(?:\/[^/?#]+)?|reviews?\/)[^?#]*/i },
-    { id: "trustradius", host: "trustradius.com", siteQuery: "trustradius.com", urlPattern: /\/(?:products\/[^/?#]+\/reviews?|reviews\/)[^?#]*/i }
+    { id: "g2", host: "g2.com", discoveryMode: "search", searchUrl: q => `https://www.g2.com/search?query=${encodeURIComponent(q)}`, urlPattern: /\/products\/[^/?#]+\/reviews?(?:[/?#]|$)/i },
+    { id: "capterra", host: "capterra.com", discoveryMode: "search", searchUrl: q => `https://www.capterra.com/search/?query=${encodeURIComponent(q)}`, urlPattern: /\/(?:p\/[^/?#]+(?:\/[^/?#]+)?|software\/[^/?#]+(?:\/reviews?)?)[^?#]*/i },
+    { id: "trustradius", host: "trustradius.com", discoveryMode: "search", searchUrl: q => `https://www.trustradius.com/search?query=${encodeURIComponent(q)}`, urlPattern: /\/(?:products\/[^/?#]+\/reviews?|reviews\/)[^?#]*/i },
+    { id: "gartner_peer_insights", host: "gartner.com", discoveryMode: "vendor_directory", directoryUrl: "https://www.gartner.com/reviews/vendors?all=true", urlPattern: /\/reviews\/(?:vendor|product)\/[^?#]+/i },
+    { id: "peerspot", host: "peerspot.com", discoveryMode: "product_directory", directoryUrl: "https://www.peerspot.com/products", urlPattern: /\/products\/[^/?#]+(?:-reviews|\/reviews?)(?:[/?#]|$)/i },
+    { id: "getapp", host: "getapp.com", discoveryMode: "search", searchUrl: q => `https://www.getapp.com/search/?q=${encodeURIComponent(q)}`, urlPattern: /(?:\/software\/[^/?#]+|\/[^/?#]+\/a\/[^/?#]+)(?:\/reviews?)?(?:[/?#]|$)/i },
+    { id: "software_advice", host: "softwareadvice.com", discoveryMode: "search", searchUrl: q => `https://www.softwareadvice.com/search/?q=${encodeURIComponent(q)}`, urlPattern: /(?:\/software\/[^/?#]+|\/[^/?#]+\/a\/[^/?#]+)(?:\/reviews?)?(?:[/?#]|$)/i },
+    { id: "trustpilot", host: "trustpilot.com", discoveryMode: "company_domain", urlPattern: /\/review\/[^/?#]+(?:[/?#]|$)/i },
+    { id: "product_hunt", host: "producthunt.com", discoveryMode: "search", searchUrl: q => `https://www.producthunt.com/search?q=${encodeURIComponent(q)}`, urlPattern: /\/products\/[^/?#]+(?:\/reviews?)?(?:[/?#]|$)/i },
+    { id: "sourceforge", host: "sourceforge.net", discoveryMode: "search", searchUrl: q => `https://sourceforge.net/software/?q=${encodeURIComponent(q)}`, urlPattern: /\/software\/product\/[^/?#]+(?:\/reviews?)?(?:[/?#]|$)/i }
 ];
 const SEARCH_TIMEOUT_MS = 6500;
 const EXTERNAL_PAGE_TIMEOUT_MS = 9000;
@@ -1876,10 +1887,11 @@ async function fetchExternalSearchEvidence(hits, rootUrl) {
 
 // ------------------------------------------------------------
 // INDEPENDENT CUSTOMER REVIEW DISCOVERY
-// Company website URL -> discover product names -> search public review
-// platforms -> fetch original review pages -> preserve individual reviews.
-// Search snippets are never promoted to evidence. A review is retained only
-// when its original public page can be fetched and a review record is extracted.
+// Company/product URL -> discover strong first-party product identities ->
+// discover directly on ten review platforms -> fetch original review pages ->
+// validate the submitted website/product identity -> preserve review records.
+// Google/Bing/DuckDuckGo remain reserved for ordinary website evidence search;
+// they are never used to discover independent customer-review pages.
 // ------------------------------------------------------------
 function normalizeReviewName(value = "") {
     return htmlToPlainText(String(value || ""))
@@ -1893,7 +1905,7 @@ function normalizeReviewName(value = "") {
 }
 
 function isGenericProductName(value = "") {
-    return /^(products?|services?|solutions?|platforms?|features?|resources?|pricing|overview|home|homepage|about(?: us)?|company|integrations?|customers?|industries|use cases?|technology|software|cloud|support|documentation|developers?|careers?|jobs?|blog|news|press|events?|contact(?: us)?|partners?|investors?|security|trust|legal|community|login|log in|sign in|get started|request demo|demo|free trial|case studies|customer stories|learning|learn|docs?|status|forum|marketplace)$/i.test(String(value || "").trim());
+    return /^(products?|services?|solutions?|platforms?|features?|resources?|pricing|overview|home|homepage|about(?: us)?|company|integrations?|customers?|industries|use cases?|technology|software|cloud|support|documentation|developers?|careers?|jobs?|blog|news|press|events?|contact(?: us)?|partners?|investors?|security|trust|legal|community|login|log in|sign in|get started|request demo|demo|free trial|case studies|customer stories|learning|learn|docs?|status|forum|marketplace|templates?|training(?: and certification| & certification)?|certification|enterprise|agile|project management|team playbook|all teams|all products|all solutions)$/i.test(String(value || "").trim());
 }
 
 function normalizeProductIdentityText(value = "", vendorName = "") {
@@ -2001,15 +2013,12 @@ function discoverWebsiteProductCandidates(sources = [], rootSource = {}, rootUrl
             const explicitProductPath = /\/(?:products?|software|apps?)\/[^/?#]+/i.test(linkUrl);
             const brandedSolutionPath = isBrandSpecificSolution(linkUrl, link.text, company);
             const pathSegments = getPathSegmentsWithoutLocale(linkUrl);
-            const plausibleProductLanding = pathSegments.length === 1 && !isGenericProductName(pathSegments[0].replace(/[-_]+/g, " "));
             if (explicitProductPath || brandedSolutionPath) {
                 add(link.text, { ...source, sourceUrl: linkUrl }, 85, "first_party_product_navigation_link");
                 const segments = (() => { try { return new URL(linkUrl).pathname.split("/").filter(Boolean); } catch { return []; } })();
                 const index = segments.findIndex(part => /^(?:products?|software|apps?)$/i.test(part));
                 const slug = index >= 0 ? segments[index + 1] : "";
                 if (slug) add(slug.replace(/[-_]+/g, " ").replace(/\b\w/g, c => c.toUpperCase()), { ...source, sourceUrl: linkUrl }, 70, "first_party_product_url_slug");
-            } else if (plausibleProductLanding && link.text.length <= 55 && !isIndustryCategoryName(link.text)) {
-                add(link.text, { ...source, sourceUrl: linkUrl }, 28, "first_party_named_internal_navigation_link");
             }
         }
     }
@@ -2026,7 +2035,7 @@ function discoverWebsiteProductCandidates(sources = [], rootSource = {}, rootUrl
             isRootPage = current.pathname === "/" || current.pathname === "" || current.pathname === root.pathname;
         } catch {}
         const solutionRoute = getPathSegmentsWithoutLocale(url).some(segment => /^(?:solution|solutions)$/i.test(segment));
-        const productPage = productPath || (category === "products_and_services" && !isRootPage && !solutionRoute);
+        const productPage = productPath || (isBrandSpecificSolution(url, source.title || source.ogTitle || "", company) && !isRootPage && !solutionRoute);
         if (productPage) {
             const titleParts = String(source.title || source.ogTitle || "").split(/\s*[|–—:]\s*|\s+-\s+/).filter(Boolean);
             if (titleParts[0]) add(titleParts[0], source, 24, "product_page_title");
@@ -2066,132 +2075,239 @@ function getReviewPlatformForUrl(value = "") {
     return INDEPENDENT_REVIEW_PLATFORMS.find(platform => hostname === platform.host || hostname.endsWith(`.${platform.host}`)) || null;
 }
 
-function buildIndependentReviewQueries(platform, vendorName, productNames = []) {
-    const names = (Array.isArray(productNames) ? productNames : []).slice(0, 5);
-    if (!names.length) return [];
-    const productOr = names.map(name => `"${String(name).replace(/["\\]/g, " ")}"`).join(" OR ");
-    const vendor = String(vendorName || "").replace(/["\\]/g, " ").trim();
-    const vendorClause = vendor ? ` "${vendor}"` : "";
-    return [
-        `site:${platform.siteQuery} (${productOr})${vendorClause} reviews`,
-        `site:${platform.siteQuery} (${productOr}) reviews`,
-        `(${productOr})${vendorClause} ${platform.id} user reviews`
-    ];
+function normalizeReviewHost(value = "") {
+    try { return new URL(value).hostname.replace(/^www\./i, "").toLowerCase(); } catch { return ""; }
 }
 
-function isReviewPlatformSearchHit(hit = {}, platform, vendorName = "", productNames = []) {
-    const url = normalizeUrl(hit.url || "");
-    if (!url || getReviewPlatformForUrl(url)?.id !== platform.id) return false;
-    let parsed;
-    try { parsed = new URL(url); } catch { return false; }
-    if (!platform.urlPattern.test(parsed.pathname)) return false;
+function reviewWebsiteDomainMatches(candidateUrl, targetUrl) {
+    const expected = normalizeReviewHost(targetUrl);
+    const observed = normalizeReviewHost(candidateUrl);
+    if (!expected || !observed) return false;
+    return observed === expected || observed.endsWith(`.${expected}`);
+}
 
-    const normalizeIdentity = value => {
-        let text = String(value || "").toLowerCase();
-        if (vendorName) {
-            const vendor = String(vendorName).toLowerCase().replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-            text = text.replace(new RegExp(`\\b${vendor}\\b`, "gi"), " ");
+function hasExactTargetWebsiteLink(html = "", targetUrl = "") {
+    if (!targetUrl) return false;
+    const anchorRegex = /<a\b([^>]*)>([\s\S]*?)<\/a>/gi;
+    let match;
+    while ((match = anchorRegex.exec(String(html)))) {
+        const attributes = `<a ${match[1] || ""}>`;
+        const href = getHtmlAttribute(attributes, "href");
+        const resolved = normalizeUrl(href, targetUrl);
+        if (!resolved || !reviewWebsiteDomainMatches(resolved, targetUrl)) continue;
+        const inner = String(match[2] || "");
+        const label = htmlToPlainText(inner) ||
+            getHtmlAttribute(attributes, "aria-label") ||
+            getHtmlAttribute(attributes, "title") ||
+            getHtmlAttribute(inner.match(/<img\b[^>]*>/i)?.[0] || "", "alt");
+        if (label.trim()) return true;
+    }
+    return false;
+}
+
+function buildIndependentReviewQueries(platform, target = {}) {
+    if (platform.id === "trustpilot" || platform.discoveryMode === "company_domain") return [];
+    const products = Array.isArray(target.productNames) ? target.productNames.slice(0, 1) : [];
+    const names = target.scope === "company_website"
+        ? [...products, target.vendorName]
+        : (products.length ? products : [target.submittedProductName, target.vendorName]);
+    return [...new Set(names.map(value => String(value || "").trim()).filter(Boolean))].slice(0, 2);
+}
+
+function extractNativeReviewDiscoveryLinks(html = "", baseUrl = "", platform) {
+    const found = new Map();
+    const anchorRegex = /<a\b([^>]*)>([\s\S]*?)<\/a>/gi;
+    let match;
+    while ((match = anchorRegex.exec(String(html)))) {
+        const openingTag = `<a ${match[1] || ""}>`;
+        const href = getHtmlAttribute(openingTag, "href");
+        const url = normalizeUrl(href, baseUrl);
+        if (!url || getReviewPlatformForUrl(url)?.id !== platform.id) continue;
+        let pathname = "";
+        try { pathname = new URL(url).pathname; } catch {}
+        if (!platform.urlPattern.test(pathname)) continue;
+        if (!found.has(url)) {
+            found.set(url, {
+                url,
+                title: htmlToPlainText(match[2] || "").slice(0, 400),
+                snippet: "",
+                discoveryOrigin: "platform_native_search"
+            });
         }
-        return text.replace(/\b(?:reviews?|ratings?|software|products?|product|platform|user|g2|capterra|trustradius)\b/g, " ")
-            .replace(/[^a-z0-9]+/g, " ").trim();
-    };
-    const pathParts = parsed.pathname.split("/").filter(Boolean);
-    let slug = "";
-    if (platform.id === "g2" || platform.id === "trustradius") {
-        const index = pathParts.findIndex(part => /^(?:products?)$/i.test(part));
-        if (index >= 0) slug = pathParts[index + 1] || "";
-    } else if (platform.id === "capterra") {
-        const index = pathParts.findIndex(part => /^p$/i.test(part));
-        if (index >= 0) slug = pathParts.slice(index + 2).find(part => !/^reviews?$/i.test(part)) || "";
     }
-
-    if (slug) {
-        const observedSlug = normalizeIdentity(slug.replace(/[-_]+/g, " "));
-        // An explicit product slug is authoritative. Do not rescue a wrong
-        // product URL just because the snippet mentions the right product.
-        return productNames.some(name => normalizeIdentity(name) === observedSlug);
+    // Some platform result pages expose product URLs in JSON/script state
+    // without a normal anchor. Only accept URLs on the platform's own host.
+    const urlRegex = /(?:https?:\\?\/\\?\/|\\?\/)[^\s"'<>\\]{4,500}/gi;
+    while ((match = urlRegex.exec(String(html)))) {
+        const raw = String(match[0] || "").replace(/\\\//g, "/").replace(/\\u0026/gi, "&");
+        const url = normalizeUrl(raw, baseUrl);
+        if (!url || getReviewPlatformForUrl(url)?.id !== platform.id) continue;
+        let pathname = "";
+        try { pathname = new URL(url).pathname; } catch {}
+        if (!platform.urlPattern.test(pathname) || found.has(url)) continue;
+        found.set(url, { url, title: "", snippet: "", discoveryOrigin: "platform_native_embedded_url" });
     }
-
-    const haystack = normalizeIdentity(`${hit.title || ""} ${hit.snippet || ""}`);
-    return productNames.some(name => {
-        const expected = normalizeIdentity(name);
-        return expected && (` ${haystack} `).includes(` ${expected} `);
-    });
+    return [...found.values()];
 }
-async function searchIndependentReviewPlatform(platform, vendorName, productNames) {
-    const queries = buildIndependentReviewQueries(platform, vendorName, productNames);
+
+async function searchIndependentReviewPlatform(platform, target = {}) {
+    const queries = buildIndependentReviewQueries(platform, target);
     const providerErrors = {};
     const providerAttempts = [];
-    const rejectedReviewCandidates = [];
     const hitsByUrl = new Map();
-    if (!queries.length) return { queries, hits: [], providerErrors, providerAttempts, rejectedReviewCandidates };
+    const discoveryPages = [];
 
-    const providers = [
-        { id: "duckduckgo", run: searchWithDuckDuckGo },
-        { id: "bing", run: searchWithBingHtml },
-        { id: "google", run: searchWithGoogleHtml }
-    ];
-    const runProvider = async (provider, query) => {
-        providerAttempts.push({ provider: provider.id, query });
+    if (platform.discoveryMode === "company_domain") {
+        if (target.scope === "company_website" && target.rootUrl) {
+            const targetHost = normalizeReviewHost(target.rootUrl);
+            if (targetHost) {
+                const directUrl = `https://www.trustpilot.com/review/${targetHost}`;
+                hitsByUrl.set(directUrl, { url: directUrl, title: `${target.vendorName || targetHost} Reviews`, snippet: "Domain-keyed company profile", providers: ["trustpilot_native_domain_profile"] });
+            }
+        }
+        return {
+            queries: [], hits: [...hitsByUrl.values()], providerErrors, providerAttempts,
+            discoveryPages: target.scope === "company_website" && hitsByUrl.size ? [{ url: [...hitsByUrl.keys()][0], status: "domain_keyed_direct_lookup" }] : [],
+            discoveryPageCount: target.scope === "company_website" && hitsByUrl.size ? 1 : 0,
+            discoveryStatus: hitsByUrl.size ? "domain_keyed_native_profile_candidate" : "not_applicable_to_product_scope"
+        };
+    }
+
+    if (platform.discoveryMode === "vendor_directory" || platform.discoveryMode === "product_directory") {
+        const directoryUrl = platform.directoryUrl;
+        providerAttempts.push({ platform: platform.id, url: directoryUrl, discoveryMethod: platform.discoveryMode });
         try {
-            const results = await provider.run(query);
-            for (const raw of results || []) {
-                const hit = normalizeSearchHit(raw, provider.id, query);
-                if (!hit) continue;
-                const hitUrl = normalizeUrl(hit.url || "");
-                let hitPath = "";
-                try { hitPath = new URL(hitUrl).pathname; } catch {}
-                const isTargetPlatformReviewPage = !!hitUrl &&
-                    getReviewPlatformForUrl(hitUrl)?.id === platform.id &&
-                    platform.urlPattern.test(hitPath);
-                if (!isReviewPlatformSearchHit(hit, platform, vendorName, productNames)) {
-                    if (isTargetPlatformReviewPage && rejectedReviewCandidates.length < 40) {
-                        rejectedReviewCandidates.push({
-                            rejectionReason: "search_hit_product_identity_mismatch_or_unverified",
-                            platform: platform.id,
-                            provider: provider.id,
-                            query,
-                            sourceUrl: hitUrl,
-                            searchResultTitle: cleanText(hit.title || "", 300) || null,
-                            searchResultSnippet: cleanText(hit.snippet || "", 700) || null
-                        });
-                    }
-                    continue;
+            const response = await fetchPublicUrlWithRedirects(directoryUrl, {
+                method: "GET",
+                headers: {
+                    "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/131 Safari/537.36",
+                    "Accept": "text/html,application/xhtml+xml,application/json;q=0.9,*/*;q=0.7",
+                    "Accept-Language": "en-US,en;q=0.8"
                 }
-                const key = normalizeUrl(hit.url);
-                if (!key) continue;
-                const existing = hitsByUrl.get(key);
-                if (existing) {
-                    existing.providers = [...new Set([...(existing.providers || []), provider.id])];
-                    existing.queries = [...new Set([...(existing.queries || []), query])];
-                    if (!existing.snippet && hit.snippet) existing.snippet = hit.snippet;
+            }, REVIEW_DISCOVERY_TIMEOUT_MS, 3);
+            if (!response.ok) throw new Error(`HTTP_${response.status}`);
+            const finalUrl = normalizeUrl(response.url || directoryUrl);
+            if (!finalUrl || getReviewPlatformForUrl(finalUrl)?.id !== platform.id) throw new Error("PLATFORM_REDIRECT_MISMATCH");
+            const body = await response.text();
+            const directorySource = buildSource({ url: finalUrl, response, html: body });
+            const failure = detectPageCollectionFailure({ requestedUrl: directoryUrl, response, source: directorySource });
+            if (failure) throw new Error(failure.reasonCode);
+            discoveryPages.push({ url: finalUrl, status: "accessible", htmlLength: body.length, candidateCount: 0 });
+
+            const directoryLinks = extractNativeReviewDiscoveryLinks(body, finalUrl, platform);
+            if (platform.discoveryMode === "product_directory") {
+                const expectedProducts = (target.productNames || []).map(name => normalizeProductIdentityText(name, target.vendorName)).filter(Boolean);
+                const matched = directoryLinks.filter(link => {
+                    const name = normalizeProductIdentityText(link.title || "", target.vendorName);
+                    return name && expectedProducts.includes(name);
+                });
+                for (const link of matched) hitsByUrl.set(link.url, { ...link, providers: [platform.id], queries: expectedProducts });
+                discoveryPages[0].candidateCount = matched.length;
+            } else {
+                const expectedVendor = normalizeProductIdentityText(target.vendorName || "", "");
+                const vendorLink = directoryLinks.find(link => normalizeProductIdentityText(link.title || "", "") === expectedVendor);
+                if (vendorLink) {
+                    providerAttempts.push({ platform: platform.id, url: vendorLink.url, discoveryMethod: "exact_vendor_detail_page" });
+                    const vendorResponse = await fetchPublicUrlWithRedirects(vendorLink.url, {
+                        method: "GET",
+                        headers: {
+                            "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/131 Safari/537.36",
+                            "Accept": "text/html,application/xhtml+xml,application/json;q=0.9,*/*;q=0.7",
+                            "Accept-Language": "en-US,en;q=0.8"
+                        }
+                    }, REVIEW_DISCOVERY_TIMEOUT_MS, 3);
+                    if (!vendorResponse.ok) throw new Error(`VENDOR_PAGE_HTTP_${vendorResponse.status}`);
+                    const vendorFinalUrl = normalizeUrl(vendorResponse.url || vendorLink.url);
+                    if (!vendorFinalUrl || getReviewPlatformForUrl(vendorFinalUrl)?.id !== platform.id) throw new Error("VENDOR_PAGE_PLATFORM_REDIRECT_MISMATCH");
+                    const vendorHtml = await vendorResponse.text();
+                    const vendorSource = buildSource({ url: vendorFinalUrl, response: vendorResponse, html: vendorHtml });
+                    const vendorFailure = detectPageCollectionFailure({ requestedUrl: vendorLink.url, response: vendorResponse, source: vendorSource });
+                    if (vendorFailure) throw new Error(vendorFailure.reasonCode);
+                    const productLinks = extractNativeReviewDiscoveryLinks(vendorHtml, vendorFinalUrl, platform);
+                    const expectedProducts = (target.productNames || []).map(name => normalizeProductIdentityText(name, target.vendorName)).filter(Boolean);
+                    const matchedProducts = productLinks.filter(link => {
+                        if (target.scope === "product_page") return expectedProducts.includes(normalizeProductIdentityText(link.title || "", target.vendorName));
+                        return expectedProducts.includes(normalizeProductIdentityText(link.title || "", target.vendorName));
+                    });
+                    for (const link of matchedProducts) hitsByUrl.set(link.url, { ...link, providers: [platform.id], queries: [target.vendorName] });
+                    discoveryPages.push({ url: vendorFinalUrl, status: "accessible", htmlLength: vendorHtml.length, candidateCount: matchedProducts.length });
                 } else {
-                    hitsByUrl.set(key, { ...hit, providers: [provider.id], queries: [query] });
+                    discoveryPages[0].vendorMatchStatus = "exact_vendor_not_found_in_directory";
                 }
             }
         } catch (error) {
-            const message = error?.message || String(error || "search_failed");
-            providerErrors[provider.id] = providerErrors[provider.id] || [];
-            providerErrors[provider.id].push({ query, error: message });
+            providerErrors[platform.id] = [{ url: directoryUrl, error: error?.message || String(error) }];
+            discoveryPages.push({ url: directoryUrl, status: "failed", htmlLength: 0, candidateCount: 0, error: error?.message || String(error) });
         }
-    };
+        const hits = [...hitsByUrl.values()].slice(0, MAX_REVIEW_SEARCH_HITS_PER_PLATFORM);
+        const successfulPages = discoveryPages.filter(page => page.status === "accessible").length;
+        return {
+            queries: platform.discoveryMode === "vendor_directory" ? [target.vendorName] : (target.productNames || []),
+            hits, providerErrors, providerAttempts, discoveryPages,
+            discoveryPageCount: successfulPages,
+            discoveryStatus: successfulPages
+                ? hits.length ? "platform_native_directory_accessible_with_exact_candidates" : "platform_native_directory_accessible_no_exact_candidates"
+                : "native_discovery_unavailable"
+        };
+    }
 
-    // Query 1 uses DDG + Bing. Google is an independent fallback when fewer
-    // than the target candidates are found. Query 2 broadens the wording; the
-    // final query drops the site: restriction but still validates the host.
-    await Promise.all([runProvider(providers[0], queries[0]), runProvider(providers[1], queries[0])]);
-    if (hitsByUrl.size < INDEPENDENT_REVIEW_TARGET_PER_PLATFORM) {
-        await runProvider(providers[2], queries[0]);
-    }
-    if (hitsByUrl.size < INDEPENDENT_REVIEW_TARGET_PER_PLATFORM && queries[1]) {
-        await Promise.all([runProvider(providers[1], queries[1]), runProvider(providers[2], queries[1])]);
-    }
-    if (hitsByUrl.size < INDEPENDENT_REVIEW_TARGET_PER_PLATFORM && queries[2]) {
-        await runProvider(providers[2], queries[2]);
+    const discoveryJobs = queries.map(query => ({ query, url: platform.searchUrl(query) }));
+    providerAttempts.push(...discoveryJobs.map(job => ({ platform: platform.id, query: job.query, url: job.url, discoveryMethod: "platform_native_search" })));
+    const pages = await mapWithConcurrency(discoveryJobs, 2, async job => {
+        try {
+            const response = await fetchPublicUrlWithRedirects(job.url, {
+                method: "GET",
+                headers: {
+                    "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/131 Safari/537.36",
+                    "Accept": "text/html,application/xhtml+xml,application/json;q=0.9,*/*;q=0.7",
+                    "Accept-Language": "en-US,en;q=0.8"
+                }
+            }, REVIEW_DISCOVERY_TIMEOUT_MS, 3);
+            if (!response.ok) throw new Error(`HTTP_${response.status}`);
+            const finalUrl = normalizeUrl(response.url || job.url);
+            if (!finalUrl || getReviewPlatformForUrl(finalUrl)?.id !== platform.id) throw new Error("PLATFORM_REDIRECT_MISMATCH");
+            const contentType = String(response.headers?.get?.("content-type") || "").toLowerCase();
+            if (contentType && !/(text\/html|application\/xhtml\+xml|application\/json|text\/plain)/i.test(contentType)) throw new Error("NON_HTML_DISCOVERY_RESPONSE");
+            const body = await response.text();
+            const discoverySource = buildSource({ url: finalUrl, response, html: body });
+            const discoveryFailure = detectPageCollectionFailure({ requestedUrl: job.url, response, source: discoverySource });
+            if (discoveryFailure) throw new Error(discoveryFailure.reasonCode);
+            const links = extractNativeReviewDiscoveryLinks(body, finalUrl, platform);
+            const directPath = (() => { try { return platform.urlPattern.test(new URL(finalUrl).pathname); } catch { return false; } })();
+            if (directPath) links.unshift({ url: finalUrl, title: extractTitle(body) || "", snippet: "", discoveryOrigin: "platform_native_direct_page" });
+            return { query: job.query, url: finalUrl, status: "accessible", htmlLength: body.length, links, html: body };
+        } catch (error) {
+            return { query: job.query, url: job.url, status: "failed", error: error?.message || String(error), links: [] };
+        }
+    });
+
+    for (const page of pages) {
+        discoveryPages.push({ query: page.query, url: page.url, status: page.status, htmlLength: page.htmlLength || 0, candidateCount: page.links?.length || 0, error: page.error || null });
+        if (page.error) {
+            providerErrors[platform.id] = providerErrors[platform.id] || [];
+            providerErrors[platform.id].push({ query: page.query, error: page.error });
+        }
+        for (const hit of page.links || []) {
+            const key = normalizeUrl(hit.url || "");
+            if (!key) continue;
+            const existing = hitsByUrl.get(key);
+            if (existing) {
+                existing.queries = [...new Set([...(existing.queries || []), page.query])];
+            } else {
+                hitsByUrl.set(key, { ...hit, providers: [platform.id], queries: [page.query] });
+            }
+        }
     }
 
     const hits = [...hitsByUrl.values()].slice(0, MAX_REVIEW_SEARCH_HITS_PER_PLATFORM);
-    return { queries, hits, providerErrors, providerAttempts, rejectedReviewCandidates };
+    const successfulPages = pages.filter(page => page.status === "accessible").length;
+    return {
+        queries, hits, providerErrors, providerAttempts, discoveryPages,
+        discoveryPageCount: successfulPages,
+        discoveryStatus: successfulPages
+            ? hits.length ? "native_discovery_accessible_with_candidates" : "native_discovery_accessible_no_matching_pages"
+            : "native_discovery_unavailable"
+    };
 }
 
 function reviewObjectText(value) {
@@ -2344,7 +2460,7 @@ function extractReviewJsonPayloads(html = "", pageUrl = "") {
 
 function extractReviewBlockCandidates(html = "", pageUrl = "", pageTitle = "") {
     const output = [];
-    const regex = /<(article|li|div)\b([^>]*(?:class|id|data-testid|data-qa)=["'][^"']*(?:review|rating|testimonial)[^"']*["'][^>]*)>([\s\S]*?)<\/\1>/gi;
+    const regex = /<(article|li|div)\b([^>]*(?:(?:class|id|data-testid|data-qa)=["'][^"']*(?:review|rating|testimonial)[^"']*["']|data-service-review-card-paper(?:\s|=|>))[^>]*)>([\s\S]*?)<\/\1>/gi;
     let match;
     let inspected = 0;
     while ((match = regex.exec(String(html))) && inspected < 80) {
@@ -2357,7 +2473,10 @@ function extractReviewBlockCandidates(html = "", pageUrl = "", pageTitle = "") {
         const title = stripTags(block.match(/<h[1-4][^>]*>([\s\S]*?)<\/h[1-4]>/i)?.[1] || block.match(/<strong[^>]*>([\s\S]*?)<\/strong>/i)?.[1] || "").slice(0, 300);
         const anchorTag = block.match(/<a\b[^>]*>/i)?.[0] || "";
         const anchor = anchorTag.match(/\bhref\s*=\s*["']([^"']+)["']/i)?.[1] || "";
-        const reviewUrl = normalizeUrl(anchor, pageUrl);
+        const candidateReviewUrl = normalizeUrl(anchor, pageUrl);
+        let candidateReviewPath = "";
+        try { const parsedReviewUrl = new URL(candidateReviewUrl); candidateReviewPath = `${parsedReviewUrl.pathname}${parsedReviewUrl.search}`; } catch {}
+        const reviewUrl = candidateReviewUrl && (/\/reviews?\/[^/?#]+/i.test(candidateReviewPath) || /[?&]review[_-]?id=/i.test(candidateReviewPath)) ? candidateReviewUrl : null;
         const openingTag = `<${match[1]} ${match[2] || ""}>`;
         const dataReviewId = getHtmlAttribute(openingTag, "data-review-id") || getHtmlAttribute(openingTag, "data-id");
         const domId = getHtmlAttribute(openingTag, "id");
@@ -2389,12 +2508,18 @@ function extractReviewBlockCandidates(html = "", pageUrl = "", pageTitle = "") {
 }
 
 function isIndividualReviewPage(platformId, pageUrl) {
+    // Do not turn an entire product/vendor review-listing page into one
+    // synthetic review. Whole-page fallback is allowed only when the URL
+    // itself contains an explicit review identifier/permalink signal.
+    const value = String(pageUrl || "");
+    if (/[?&](?:review[_-]?id|reviewId)=/i.test(value)) return true;
     let pathname = "";
-    try { pathname = new URL(pageUrl).pathname; } catch { return false; }
-    if (platformId === "trustradius") return /^\/reviews\/[^/]+/i.test(pathname);
-    if (platformId === "g2") return /^\/products\/[^/]+\/reviews\/[^/]+/i.test(pathname) || /review[_-]id=/i.test(pageUrl);
-    if (platformId === "capterra") return /^\/reviews\/[^/]+/i.test(pathname) || /review[_-]id=/i.test(pageUrl);
-    return false;
+    try { pathname = new URL(value).pathname; } catch { return false; }
+    if (platformId === "trustpilot" || platformId === "gartner_peer_insights") return false;
+    if (platformId === "g2") return /^\/products\/[^/]+\/reviews\/[^/]+(?:\/|$)/i.test(pathname);
+    if (platformId === "capterra") return /^\/reviews\/[^/]+\/[^/]+(?:\/|$)/i.test(pathname);
+    if (platformId === "trustradius") return /^\/reviews\/[^/]+\/[^/]+(?:\/|$)/i.test(pathname);
+    return /^\/review\/[^/]+\/[^/]+(?:\/|$)/i.test(pathname);
 }
 
 function getReviewProductSlug(platformId, pageUrl) {
@@ -2405,9 +2530,27 @@ function getReviewProductSlug(platformId, pageUrl) {
         match = pathname.match(/\/(?:products?)\/([^/]+)(?:\/|$)/i);
     } else if (platformId === "capterra") {
         match = pathname.match(/\/p\/[^/]+\/([^/]+)(?:\/|$)/i);
+        if (!match) match = pathname.match(/\/software\/([^/]+)(?:\/|$)/i);
         if (!match) match = pathname.match(/\/reviews?\/([^/]+)(?:\/|$)/i);
+    } else if (platformId === "peerspot") {
+        match = pathname.match(/\/products\/([^/]+?)(?:-reviews|\/reviews?|$)/i);
+    } else if (["getapp", "software_advice"].includes(platformId)) {
+        match = pathname.match(/\/software\/([^/]+)(?:\/|$)/i);
+        if (!match) match = pathname.match(/\/a\/([^/]+)(?:\/|$)/i);
+        if (!match) match = pathname.match(/\/([^/]+)\/a\/([^/]+)(?:\/|$)/i);
+        if (match && match.length > 2 && match[2]) match = [match[0], match[2]];
+    } else if (platformId === "gartner_peer_insights") {
+        // Gartner market routes can identify a category rather than a product;
+        // rely on the fetched page title and vendor-domain proof for identity.
+        match = null;
+    } else if (platformId === "product_hunt") {
+        match = pathname.match(/\/products\/([^/]+)(?:\/|$)/i);
+    } else if (platformId === "sourceforge") {
+        match = pathname.match(/\/software\/product\/([^/]+)(?:\/|$)/i);
     }
-    return match?.[1] ? decodeURIComponent(match[1]).replace(/[-_]+/g, " ") : null;
+    let slug = match?.[1] ? decodeURIComponent(match[1]).replace(/[-_]+/g, " ") : null;
+    if (slug) slug = slug.replace(/\s+(?:reviews?|ratings?)$/i, "").trim();
+    return slug || null;
 }
 
 function findExactReviewProduct(value, productNames = [], vendorName = "") {
@@ -2470,8 +2613,9 @@ function matchReviewProductIdentity(explicitProductName, pageTitle, pageUrl, pro
         reviewDataProductName: recordProduct || null
     };
 }
-function extractIndependentReviewRecords(html, pageUrl, platform, pageTitle, productNames = [], vendorName = "", audit = {}) {
+function extractIndependentReviewRecords(html, pageUrl, platform, pageTitle, productNames = [], vendorName = "", audit = {}, target = {}) {
     audit.productMismatchCount = 0;
+    audit.websiteIdentityVerified = hasExactTargetWebsiteLink(html, target.rootUrl || "");
     audit.candidateRecordCount = 0;
     audit.rejectedReviewRecords = [];
     const candidates = [
@@ -2508,7 +2652,21 @@ function extractIndependentReviewRecords(html, pageUrl, platform, pageTitle, pro
         audit.candidateRecordCount++;
         const body = cleanText(item.text || "", 7000);
         if (body.length < 70) continue;
-        const reviewUrl = normalizeUrl(item.reviewUrl || "", pageUrl) || "";
+        let reviewUrl = normalizeUrl(item.reviewUrl || "", pageUrl) || "";
+        if (reviewUrl && normalizeUrl(reviewUrl) !== normalizeUrl(pageUrl)) {
+            const reviewPlatform = getReviewPlatformForUrl(reviewUrl);
+            let reviewPath = "";
+            let hasIndividualReviewId = false;
+            try {
+                const parsedReview = new URL(reviewUrl);
+                reviewPath = parsedReview.pathname;
+                hasIndividualReviewId = parsedReview.searchParams.has("review_id") || parsedReview.searchParams.has("reviewId");
+                const segments = reviewPath.split("/").filter(Boolean);
+                const reviewSegment = segments.findIndex(segment => /^(?:review|reviews)$/i.test(segment));
+                hasIndividualReviewId = hasIndividualReviewId || (reviewSegment >= 0 && segments.length > reviewSegment + 1);
+            } catch {}
+            if (reviewPlatform?.id !== platform.id || !hasIndividualReviewId) reviewUrl = "";
+        }
         const productMatch = matchReviewProductIdentity(
             item.productName || "",
             pageTitle,
@@ -2517,11 +2675,22 @@ function extractIndependentReviewRecords(html, pageUrl, platform, pageTitle, pro
             vendorName,
             reviewUrl
         );
-        if (!productMatch.matched) {
+        // The platform's original product/vendor page must explicitly link to
+        // the exact website submitted by the user. For product-page inputs,
+        // the product identity must also match the submitted product exactly.
+        const domainMatched = !!audit.websiteIdentityVerified;
+        const isTargetProduct = target.scope === "product_page";
+        const identityAccepted = isTargetProduct
+            ? domainMatched && productMatch.matched
+            : domainMatched;
+        if (!identityAccepted) {
             audit.productMismatchCount++;
+            const rejectionReason = !domainMatched
+                ? "submitted_website_domain_not_verified_on_platform_page"
+                : (productMatch.reason || "submitted_product_identity_not_verified");
             if (audit.rejectedReviewRecords.length < 30) {
                 audit.rejectedReviewRecords.push({
-                    rejectionReason: productMatch.reason || "product_identity_unverified",
+                    rejectionReason,
                     reviewId: item.reviewId || null,
                     reviewIdOrigin: item.reviewIdOrigin || null,
                     title: cleanText(item.title || pageTitle || "", 300) || null,
@@ -2549,9 +2718,11 @@ function extractIndependentReviewRecords(html, pageUrl, platform, pageTitle, pro
             deduped.set(fingerprint, {
                 ...item,
                 text: body,
-                productName: productMatch.productName,
-                productIdentityStatus: "matched_first_party_product_identity",
-                productIdentityBasis: productMatch.basis,
+                productName: isTargetProduct ? productMatch.productName : (item.productName || productMatch.productName || null),
+                productIdentityStatus: isTargetProduct ? "matched_first_party_product_identity" : "matched_first_party_website_domain",
+                productIdentityBasis: isTargetProduct ? productMatch.basis : "platform_page_links_to_exact_submitted_website_domain",
+                companyWebsiteIdentityStatus: "matched_exact_submitted_website_domain",
+                companyWebsiteDomain: normalizeReviewHost(target.rootUrl || "") || null,
                 reviewUrl: reviewUrl || pageUrl
             });
         }
@@ -2643,6 +2814,8 @@ function makeIndependentReviewSource(record, platform, pageUrl, companyName) {
         reviewTraceabilityStatus: "source_page_fetched_review_record_extracted",
         reviewProductIdentityStatus: record.productIdentityStatus || "unverified",
         reviewProductIdentityBasis: record.productIdentityBasis || null,
+        reviewCompanyWebsiteIdentityStatus: record.companyWebsiteIdentityStatus || null,
+        reviewCompanyWebsiteDomain: record.companyWebsiteDomain || null,
         reviewCollectedAt,
         reviewPageTitle: record.pageTitle || null,
         reviewFingerprint: crossPlatformFingerprint,
@@ -2653,6 +2826,8 @@ function makeIndependentReviewSource(record, platform, pageUrl, companyName) {
             locator: record.reviewLocator || null,
             reviewId,
             productIdentityStatus: record.productIdentityStatus || "unverified",
+            companyWebsiteIdentityStatus: record.companyWebsiteIdentityStatus || null,
+            companyWebsiteDomain: record.companyWebsiteDomain || null,
             collectedAt: reviewCollectedAt,
             value: evidenceValue
         }],
@@ -2660,56 +2835,92 @@ function makeIndependentReviewSource(record, platform, pageUrl, companyName) {
     };
 }
 
-async function discoverIndependentCustomerReviews(rootSource, websiteSources, rootUrl) {
+function buildIndependentReviewTarget(rootSource = {}, websiteSources = [], rootUrl = "") {
     const identity = derivePublicSubject(rootSource || {}, rootUrl);
-    const vendorName = identity.subject || identity.hostLabel || "";
+    const hostName = identity.hostLabel || identity.subject || "";
     const productEvidence = discoverWebsiteProductCandidates(websiteSources, rootSource, rootUrl);
     const productNames = productEvidence.slice(0, 5).map(item => item.name);
+    let submittedProductName = "";
+    let explicitProductPath = false;
+    let pathname = "";
+    try { pathname = new URL(rootUrl).pathname || "/"; } catch {}
+    const productRoute = pathname.match(/\/(?:products?|software|apps?)\/([^/?#]+)(?:\/|$)/i);
+    if (productRoute?.[1]) {
+        const slug = decodeURIComponent(productRoute[1]).replace(/[-_]+/g, " ").trim();
+        if (slug && !isGenericProductName(slug)) {
+            explicitProductPath = true;
+            submittedProductName = slug.replace(/\b\w/g, char => char.toUpperCase());
+        }
+    }
+    if (explicitProductPath) {
+        const exactRootCandidate = productEvidence.find(item => normalizeProductIdentityText(item.name, hostName) === normalizeProductIdentityText(submittedProductName, hostName));
+        submittedProductName = exactRootCandidate?.name || submittedProductName;
+    }
+    const scope = explicitProductPath ? "product_page" : "company_website";
+    const finalProducts = explicitProductPath ? [submittedProductName] : productNames;
+    return {
+        scope,
+        rootUrl: normalizeUrl(rootUrl) || rootUrl,
+        websiteHost: normalizeReviewHost(rootUrl),
+        vendorName: hostName,
+        productNames: finalProducts,
+        productNameEvidence: productEvidence.slice(0, 8),
+        submittedProductName: explicitProductPath ? submittedProductName : null
+    };
+}
+
+async function discoverIndependentCustomerReviews(rootSource, websiteSources, rootUrl) {
+    const target = buildIndependentReviewTarget(rootSource || {}, websiteSources, rootUrl);
+    const vendorName = target.vendorName || "";
+    const productNames = target.productNames || [];
     const diagnostics = {
         enabled: true,
+        discoveryArchitecture: "platform_native_independent_review_adapters",
+        searchEngineDependency: false,
+        platformsEvaluated: INDEPENDENT_REVIEW_PLATFORMS.map(platform => platform.id),
+        targetScope: target.scope,
+        submittedWebsiteDomain: target.websiteHost || null,
         vendorName,
-        productDiscoveryStatus: productNames.length ? "products_identified_from_first_party_website" : "product_identity_not_found",
+        submittedProductName: target.submittedProductName || null,
+        productDiscoveryStatus: productNames.length ? "products_identified_from_strong_first_party_signals" : "no_strong_first_party_product_identity",
         productNames,
-        productNameEvidence: productEvidence.slice(0, 8),
+        productNameEvidence: target.productNameEvidence,
         targetPerPlatform: INDEPENDENT_REVIEW_TARGET_PER_PLATFORM,
+        maxActivePlatforms: MAX_ACTIVE_REVIEW_PLATFORMS,
         platforms: {},
+        activePlatforms: [],
         totalReviewSources: 0,
         status: "running"
     };
 
-    // Do not fall back to vendor-only queries: those can return reviews for a
-    // different product from the same company (for example, Confluence when
-    // the target product is Rovo). No product identity means no review search.
-    if (!productNames.length) {
+    if (!target.websiteHost) {
+        diagnostics.status = "submitted_website_identity_unavailable";
         for (const platform of INDEPENDENT_REVIEW_PLATFORMS) {
-            diagnostics.platforms[platform.id] = {
-                searchHitCount: 0,
-                fetchedPageCount: 0,
-                extractedReviewCount: 0,
-                retainedReviewCount: 0,
-                status: "not_searched_product_identity_missing"
-            };
+            diagnostics.platforms[platform.id] = { retainedReviewCount: 0, selectedForInvestigation: false, status: "not_run_invalid_target_domain" };
         }
-        diagnostics.status = "product_identity_not_found";
         console.log("PCF_INDEPENDENT_REVIEW_DISCOVERY", JSON.stringify(diagnostics, null, 2));
         return { sources: [], diagnostics };
     }
 
-    const platformSearches = await Promise.all(INDEPENDENT_REVIEW_PLATFORMS.map(async platform => {
+    // Evaluate all ten through their own public discovery routes. No review
+    // query is sent to Google, Bing, DuckDuckGo, or any third-party aggregator.
+    const platformSearches = await mapWithConcurrency(INDEPENDENT_REVIEW_PLATFORMS, 4, async platform => {
         try {
-            const result = await searchIndependentReviewPlatform(platform, vendorName, productNames);
+            const result = await searchIndependentReviewPlatform(platform, target);
             diagnostics.platforms[platform.id] = {
                 queries: result.queries,
+                discoveryStatus: result.discoveryStatus,
+                discoveryPageCount: Number(result.discoveryPageCount || 0),
+                discoveryPages: Array.isArray(result.discoveryPages) ? result.discoveryPages : [],
                 searchHitCount: result.hits.length,
-                providerErrors: result.providerErrors,
-                providerAttempts: result.providerAttempts,
-                rejectedSearchHitCount: result.rejectedReviewCandidates?.length || 0,
-                rejectedSearchHits: (result.rejectedReviewCandidates || []).slice(0, 30),
+                nativeDiscoveryErrors: result.providerErrors,
+                nativeDiscoveryAttempts: result.providerAttempts,
                 fetchedPageCount: 0,
                 extractedReviewCount: 0,
                 productMismatchCount: 0,
                 retainedReviewCount: 0,
-                status: result.hits.length ? "search_hits_found" : Object.keys(result.providerErrors).length === 3 ? "search_providers_failed" : "searched_no_matching_product_pages"
+                selectedForInvestigation: false,
+                status: result.hits.length ? "native_discovery_candidates_found" : (result.discoveryStatus || "native_discovery_no_candidates")
             };
             return { platform, hits: result.hits };
         } catch (error) {
@@ -2719,19 +2930,20 @@ async function discoverIndependentCustomerReviews(rootSource, websiteSources, ro
                 extractedReviewCount: 0,
                 productMismatchCount: 0,
                 retainedReviewCount: 0,
-                status: "search_failed",
+                selectedForInvestigation: false,
+                status: "native_discovery_failed",
                 error: error?.message || String(error)
             };
             return { platform, hits: [] };
         }
-    }));
+    });
 
     const jobs = platformSearches.flatMap(({ platform, hits }) =>
         hits.slice(0, MAX_REVIEW_PAGES_FETCHED_PER_PLATFORM).map(hit => ({ platform, hit }))
     );
     const fetched = await mapWithConcurrency(jobs, REVIEW_FETCH_CONCURRENCY, async ({ platform, hit }) => {
         const url = normalizeUrl(hit.url || "");
-        if (!url || !isPublicHttpUrl(url)) return null;
+        if (!url || !isPublicHttpUrl(url)) return { platform: platform.id, url, error: "INVALID_OR_NON_PUBLIC_REVIEW_URL", records: [], productMismatchCount: 0 };
         try {
             const response = await fetchPublicUrlWithRedirects(url, {
                 method: "GET",
@@ -2752,8 +2964,15 @@ async function discoverIndependentCustomerReviews(rootSource, websiteSources, ro
             const failure = detectPageCollectionFailure({ requestedUrl: url, response, source: pageSource });
             if (failure) return { platform: platform.id, url, error: failure.reasonCode, records: [], productMismatchCount: 0 };
             const audit = {};
-            const records = extractIndependentReviewRecords(html, finalUrl, platform, pageTitle, productNames, vendorName, audit);
-            return { platform: platform.id, url: finalUrl, pageTitle, records, pageTextLength: pageSource.visibleText.length, productMismatchCount: audit.productMismatchCount || 0, candidateRecordCount: audit.candidateRecordCount || 0, rejectedReviewRecords: audit.rejectedReviewRecords || [] };
+            const records = extractIndependentReviewRecords(html, finalUrl, platform, pageTitle, productNames, vendorName, audit, target);
+            return {
+                platform: platform.id, url: finalUrl, pageTitle, records,
+                pageTextLength: pageSource.visibleText.length,
+                websiteIdentityVerified: !!audit.websiteIdentityVerified,
+                productMismatchCount: audit.productMismatchCount || 0,
+                candidateRecordCount: audit.candidateRecordCount || 0,
+                rejectedReviewRecords: audit.rejectedReviewRecords || []
+            };
         } catch (error) {
             return { platform: platform.id, url, error: error?.message || String(error), records: [], productMismatchCount: 0 };
         }
@@ -2764,10 +2983,10 @@ async function discoverIndependentCustomerReviews(rootSource, websiteSources, ro
         const platformResults = fetched.filter(item => item?.platform === platform.id);
         const diag = diagnostics.platforms[platform.id] || (diagnostics.platforms[platform.id] = {});
         diag.fetchedPageCount = platformResults.filter(item => !item.error).length;
+        diag.failedPageCount = platformResults.filter(item => item.error).length;
         diag.pageErrors = platformResults.filter(item => item.error).map(item => ({ url: item.url, error: item.error })).slice(0, 8);
+        diag.verifiedWebsitePageCount = platformResults.filter(item => item.websiteIdentityVerified).length;
         diag.productMismatchCount = platformResults.reduce((sum, item) => sum + Number(item?.productMismatchCount || 0), 0);
-        // Rejected records stay in PCF diagnostics only; they are never added
-        // to the evidence source array delivered downstream to CEB.
         diag.rejectedReviewRecords = platformResults
             .flatMap(item => Array.isArray(item?.rejectedReviewRecords) ? item.rejectedReviewRecords : [])
             .slice(0, 30);
@@ -2778,27 +2997,53 @@ async function discoverIndependentCustomerReviews(rootSource, websiteSources, ro
         }
         diag.extractedReviewCount = candidates.length;
         const seenReviewKeys = new Set();
+        const pageSources = [];
         for (const candidate of candidates) {
             const source = makeIndependentReviewSource(candidate.record, platform, candidate.pageUrl, vendorName);
             if (!source) continue;
             const key = `${platform.id}|${source.reviewId}|${source.reviewFingerprint}`;
             if (seenReviewKeys.has(key)) continue;
             seenReviewKeys.add(key);
-            allSources.push(source);
-            diag.retainedReviewCount++;
-            if (diag.retainedReviewCount >= INDEPENDENT_REVIEW_TARGET_PER_PLATFORM) break;
+            pageSources.push(source);
+            if (pageSources.length >= INDEPENDENT_REVIEW_TARGET_PER_PLATFORM) break;
         }
-        diag.status = diag.retainedReviewCount >= INDEPENDENT_REVIEW_TARGET_PER_PLATFORM
-            ? "target_met"
+        diag.retainedReviewCount = pageSources.length;
+        const nativeDiscoveryFailedCount = Object.values(diag.nativeDiscoveryErrors || {}).reduce((sum, errors) => sum + (Array.isArray(errors) ? errors.length : 0), 0);
+        diag.nativeDiscoveryFailedCount = nativeDiscoveryFailedCount;
+        const nativeDiscoveryAttemptsCount = Array.isArray(diag.discoveryPages) ? diag.discoveryPages.length : 0;
+        const nativeDiscoveryComplete = nativeDiscoveryAttemptsCount > 0
+            ? diag.discoveryPageCount === nativeDiscoveryAttemptsCount && nativeDiscoveryFailedCount === 0
+            : diag.discoveryPageCount > 0 && nativeDiscoveryFailedCount === 0;
+        diag.completeAccessible = nativeDiscoveryComplete && diag.searchHitCount > 0 && diag.failedPageCount === 0 && diag.fetchedPageCount > 0 && diag.verifiedWebsitePageCount === diag.fetchedPageCount && diag.retainedReviewCount > 0;
+        diag.status = diag.completeAccessible
+            ? "complete_accessible_exact_website_match"
             : diag.retainedReviewCount > 0
-                ? "partial_target"
-                : diag.productMismatchCount > 0
-                    ? "product_mismatch_filtered"
+                ? "partial_access_or_match_not_eligible"
+                : diag.verifiedWebsitePageCount > 0
+                    ? "website_matched_but_no_review_records"
                     : diag.fetchedPageCount > 0
-                        ? "pages_fetched_but_no_review_records"
+                        ? "platform_page_fetched_but_target_website_unverified"
                         : diag.searchHitCount > 0
                             ? "review_pages_unavailable"
-                            : (diag.status || "searched_no_matching_product_pages");
+                            : (diag.discoveryStatus || "native_discovery_no_matching_pages");
+        diag._candidateSources = pageSources;
+    }
+
+    // Select only the three strongest platforms that passed all public-access
+    // and exact-domain checks. A platform with a blocked candidate page is not
+    // considered completely accessible for this investigation.
+    const eligiblePlatforms = INDEPENDENT_REVIEW_PLATFORMS
+        .map(platform => ({ platform, diag: diagnostics.platforms[platform.id] }))
+        .filter(item => item.diag?.completeAccessible)
+        .sort((a, b) => (b.diag.retainedReviewCount - a.diag.retainedReviewCount) || (b.diag.extractedReviewCount - a.diag.extractedReviewCount));
+    const selected = eligiblePlatforms.slice(0, MAX_ACTIVE_REVIEW_PLATFORMS);
+    const selectedIds = new Set(selected.map(item => item.platform.id));
+    for (const platform of INDEPENDENT_REVIEW_PLATFORMS) {
+        const diag = diagnostics.platforms[platform.id] || {};
+        diag.selectedForInvestigation = selectedIds.has(platform.id);
+        if (diag.completeAccessible && !diag.selectedForInvestigation) diag.status = "complete_accessible_exact_match_not_selected_top_three";
+        if (diag.selectedForInvestigation) allSources.push(...(diag._candidateSources || []));
+        delete diag._candidateSources;
     }
 
     // Mark repeated customer text across platforms so syndicated copies are
@@ -2812,21 +3057,18 @@ async function discoverIndependentCustomerReviews(rootSource, websiteSources, ro
     for (const source of allSources) {
         const platforms = [...(fingerprintPlatforms.get(source.reviewFingerprint) || [])];
         source.crossPlatformDuplicate = platforms.length > 1;
-        source.syndicatedAcrossPlatforms = platforms.length > 1 ? platforms : [];
+        source.crossPlatformReviewCount = platforms.length;
     }
 
+    diagnostics.activePlatforms = selected.map(item => item.platform.id);
     diagnostics.totalReviewSources = allSources.length;
-    diagnostics.rejectedReviewCount = INDEPENDENT_REVIEW_PLATFORMS.reduce((sum, platform) =>
-        sum + Number(diagnostics.platforms[platform.id]?.productMismatchCount || 0) +
-            Number(diagnostics.platforms[platform.id]?.rejectedSearchHitCount || 0), 0);
-    diagnostics.rejectedReviewDumpCount = INDEPENDENT_REVIEW_PLATFORMS.reduce((sum, platform) =>
-        sum + (diagnostics.platforms[platform.id]?.rejectedReviewRecords?.length || 0) +
-            (diagnostics.platforms[platform.id]?.rejectedSearchHits?.length || 0), 0);
-    diagnostics.status = INDEPENDENT_REVIEW_PLATFORMS.every(platform => diagnostics.platforms[platform.id]?.retainedReviewCount >= INDEPENDENT_REVIEW_TARGET_PER_PLATFORM)
-        ? "target_met_all_platforms"
-        : allSources.length
-            ? "partial_collection"
-            : "no_reviews_collected";
+    diagnostics.rejectedReviewCount = INDEPENDENT_REVIEW_PLATFORMS.reduce((sum, platform) => sum + Number(diagnostics.platforms[platform.id]?.productMismatchCount || 0), 0);
+    diagnostics.rejectedReviewDumpCount = INDEPENDENT_REVIEW_PLATFORMS.reduce((sum, platform) => sum + (diagnostics.platforms[platform.id]?.rejectedReviewRecords?.length || 0), 0);
+    diagnostics.status = selected.length === 3
+        ? "three_complete_accessible_exact_match_platforms_selected"
+        : selected.length
+            ? `${selected.length}_complete_accessible_exact_match_platforms_selected`
+            : "no_platform_passed_complete_access_and_exact_website_match";
     console.log("PCF_INDEPENDENT_REVIEW_DISCOVERY", JSON.stringify(diagnostics, null, 2));
     return { sources: allSources.slice(0, MAX_INDEPENDENT_REVIEW_SOURCES), diagnostics };
 }
