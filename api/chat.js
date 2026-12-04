@@ -2963,6 +2963,9 @@ if (loopLevel === 7 && String(reply || "").trim()) {
 ========================================== */
 let loop7FreeFindingPreviews = [];
 if (loopLevel === 7) {
+  // The free preview may draw only from Sections 01–07.
+  // Section 08 contains the overall synthesis and confidence assessment,
+  // which must remain exclusively in the paid full report.
   const canonicalPreviewTitles = [
     "01. Identity & Self-Representation",
     "02. Claims, Commitments & Intentions",
@@ -2970,8 +2973,7 @@ if (loopLevel === 7) {
     "04. Capability & Execution Evidence",
     "05. Independent Validation & Relationships",
     "06. Consistency & Evolution Over Time",
-    "07. Reliability, Accountability & Risk Signals",
-    "08. Overall Pattern & Future Readiness"
+    "07. Reliability, Accountability & Risk Signals"
   ];
   const canonicalTitleSet = new Set(canonicalPreviewTitles);
   const knownPreviewSourceIds = new Set(
