@@ -2966,16 +2966,21 @@ if (loopLevel === 7) {
   // The free preview may draw only from Sections 01–07.
   // Section 08 contains the overall synthesis and confidence assessment,
   // which must remain exclusively in the paid full report.
-  const canonicalPreviewTitles = [
+  const allCanonicalReportTitles = [
     "01. Identity & Self-Representation",
     "02. Claims, Commitments & Intentions",
     "03. Actions & Demonstrated Track Record",
     "04. Capability & Execution Evidence",
     "05. Independent Validation & Relationships",
     "06. Consistency & Evolution Over Time",
-    "07. Reliability, Accountability & Risk Signals"
+    "07. Reliability, Accountability & Risk Signals",
+    "08. Overall Pattern & Future Readiness"
   ];
+  // Section 08 is recognized as a hard parsing boundary, but is never eligible
+  // for a free-preview card. This keeps its confidence breakdown out of Section 07.
+  const canonicalPreviewTitles = allCanonicalReportTitles.slice(0, 7);
   const canonicalTitleSet = new Set(canonicalPreviewTitles);
+  const allReportTitleSet = new Set(allCanonicalReportTitles);
   const knownPreviewSourceIds = new Set(
     (Array.isArray(loop7EvidenceSourceIndexCompact) ? loop7EvidenceSourceIndexCompact : [])
       .map(source => String(source?.sourceId || "").trim().toUpperCase())
@@ -2987,16 +2992,26 @@ if (loopLevel === 7) {
   const sectionBlocks = new Map(canonicalPreviewTitles.map(title => [title, ""]));
   let currentSectionTitle = "";
   const normalizeHeadingLine = line => String(line || "")
+    .replace(/<[^>]*>/g, " ")
     .trim()
+    .replace(/^>\s*/, "")
     .replace(/^#{1,6}\s*/, "")
     .replace(/^\*{1,2}/, "")
     .replace(/\*{1,2}\s*$/, "")
+    .replace(/^\s*(?:section|part)\s+/i, "")
+    .replace(/^0?([1-8])\s*[.)\-:|–—]\s*/, "0$1. ")
     .replace(/\s*:\s*$/, "")
+    .replace(/\s+/g, " ")
     .trim();
   for (const line of String(reply || "").split(/\r?\n/)) {
     const normalizedHeading = normalizeHeadingLine(line);
-    if (canonicalTitleSet.has(normalizedHeading)) {
-      currentSectionTitle = normalizedHeading;
+    const matchedReportTitle = allCanonicalReportTitles.find(title => {
+      const normalized = normalizedHeading.toLocaleLowerCase();
+      const canonical = title.toLocaleLowerCase();
+      return normalized === canonical || normalized.startsWith(canonical + " ") || normalized.startsWith(canonical + ":");
+    });
+    if (matchedReportTitle) {
+      currentSectionTitle = canonicalTitleSet.has(matchedReportTitle) ? matchedReportTitle : "";
       continue;
     }
     if (currentSectionTitle) {
@@ -3014,12 +3029,24 @@ if (loopLevel === 7) {
     const from = String(reply || "").indexOf(title);
     if (from < 0) continue;
     let to = String(reply || "").length;
-    for (let next = index + 1; next < canonicalPreviewTitles.length; next++) {
-      const nextAt = String(reply || "").indexOf(canonicalPreviewTitles[next], from + title.length);
+    for (let next = index + 1; next < allCanonicalReportTitles.length; next++) {
+      const nextAt = String(reply || "").indexOf(allCanonicalReportTitles[next], from + title.length);
       if (nextAt >= 0) { to = Math.min(to, nextAt); break; }
     }
     sectionBlocks.set(title, String(reply || "").slice(from + title.length, to));
   }
+
+  console.log("LOOP7_FREE_PREVIEW_SECTION_AUDIT", JSON.stringify(
+    canonicalPreviewTitles.map(title => ({
+      title,
+      reportChars:String(sectionBlocks.get(title) || "").length,
+      citedSourceCount:new Set(
+        [...String(sectionBlocks.get(title) || "").matchAll(/\bSOURCE_\d{1,3}\b/gi)]
+          .map(match => String(match[0] || "").toUpperCase())
+          .filter(id => knownPreviewSourceIds.has(id))
+      ).size
+    }))
+  ));
 
   const sectionSourceIds = new Map();
   for (const title of canonicalPreviewTitles) {
@@ -3042,22 +3069,28 @@ if (loopLevel === 7) {
     .replace(/[ \t]*\n[ \t]*/g, "\n")
     .trim();
 
-  const normalizeTwoLinePreview = value => {
-    let text = normalizePreviewText(value);
-    let lines = text.split(/\n+/).map(line => line.trim()).filter(Boolean);
-    if (lines.length < 2) {
-      const sentences = text.match(/[^.!?।]+[.!?।]?/g) || [];
-      const cleanSentences = sentences.map(sentence => sentence.trim()).filter(Boolean);
-      if (cleanSentences.length >= 2) lines = cleanSentences.slice(0, 2);
-    }
-    if (lines.length < 2) return "";
+  const normalizePreviewCardText = value => {
+    const text = normalizePreviewText(value)
+      .replace(/\bconfidence\s+(?:score|breakdown)\b[^\n]*/gi, "")
+      .replace(/\b(?:total\s+)?score\s*[:=]?\s*\d{1,3}\s*\/?\s*100\b[^\n]*/gi, "")
+      .replace(/\s+/g, " ")
+      .trim();
+    if (!text) return "";
+    let sentences = (text.match(/[^.!?।]+[.!?।]?/g) || [])
+      .map(sentence => sentence.trim())
+      .filter(sentence => sentence.length > 20);
+    if (!sentences.length && text.length > 35) sentences = [text];
+    if (!sentences.length) return "";
     const shorten = line => {
       if (line.length <= 195) return line;
       const trimmed = line.slice(0, 192);
       const lastSpace = trimmed.lastIndexOf(" ");
       return `${trimmed.slice(0, lastSpace > 120 ? lastSpace : 192).trim()}…`;
     };
-    return lines.slice(0, 2).map(shorten).join("\n").slice(0, 420).trim();
+    // Two concise sentences are preferred, but one evidence-backed sentence is
+    // still a valid preview. Never suppress an otherwise usable finding solely
+    // because its source section contains only one supported sentence.
+    return sentences.slice(0, 2).map(shorten).join("\n").slice(0, 420).trim();
   };
 
   const validatePreviewCandidates = candidates => {
@@ -3066,13 +3099,17 @@ if (loopLevel === 7) {
     for (const item of (Array.isArray(candidates) ? candidates : [])) {
       const title = String(item?.title || item?.section || "").replace(/\s+/g, " ").trim();
       if (!canonicalTitleSet.has(title) || seenTitles.has(title)) continue;
-      const text = normalizeTwoLinePreview(item?.text || item?.finding || "");
+      const text = normalizePreviewCardText(item?.text || item?.finding || "");
       if (!text) continue;
       const idsForSection = sectionSourceIds.get(title) || new Set();
-      const sourceIds = [...new Set((Array.isArray(item?.sourceIds) ? item.sourceIds : [])
+      let sourceIds = [...new Set((Array.isArray(item?.sourceIds) ? item.sourceIds : [])
         .map(value => String(value || "").trim().toUpperCase())
         .filter(id => /^SOURCE_\d{1,3}$/.test(id) && knownPreviewSourceIds.has(id) && idsForSection.has(id)))
       ].slice(0, 6);
+      // Some preview-model responses omit sourceIds even though the exact
+      // report section contains verified citations. Reuse only IDs already
+      // cited in that same section; never invent or borrow IDs across sections.
+      if (!sourceIds.length) sourceIds = [...idsForSection].slice(0, 6);
       if (!sourceIds.length) continue;
       seenTitles.add(title);
       accepted.push({title, text, sourceIds});
@@ -3089,33 +3126,47 @@ if (loopLevel === 7) {
     for (const title of canonicalPreviewTitles) {
       const block = String(sectionBlocks.get(title) || "").trim();
       if (!block) continue;
+      const blockSourceIds = [...new Set(
+        [...block.matchAll(/\bSOURCE_\d{1,3}\b/gi)]
+          .map(match => String(match[0] || "").toUpperCase())
+          .filter(id => knownPreviewSourceIds.has(id) && (sectionSourceIds.get(title) || new Set()).has(id))
+      )];
+      if (!blockSourceIds.length) continue;
+
       const paragraphs = block.split(/\n\s*\n/).map(value => value.trim()).filter(Boolean);
       const selected = [];
       const usedIds = new Set();
       for (const paragraph of paragraphs) {
+        // Do not let confidence/scoring material leak into any preview, even
+        // if a malformed report repeats it before the Section 08 heading.
+        if (/confidence\s+(?:score|breakdown)|(?:overall\s+)?score\s*[:=]?\s*\d{1,3}\s*\/?\s*100|source\s+provenance\s+and\s+traceability|relevance\s+and\s+specificity/i.test(paragraph)) continue;
         const paragraphIds = [...paragraph.matchAll(/\bSOURCE_\d{1,3}\b/gi)]
           .map(match => String(match[0] || "").toUpperCase())
           .filter(id => knownPreviewSourceIds.has(id) && (sectionSourceIds.get(title) || new Set()).has(id));
-        if (!paragraphIds.length) continue;
-        paragraphIds.forEach(id => usedIds.add(id));
         const cleaned = normalizePreviewText(paragraph).replace(/\s+/g, " ").trim();
+        if (!cleaned || /^(?:sources?|citations?)\s*:?$/i.test(cleaned)) continue;
         const sentences = (cleaned.match(/[^.!?।]+[.!?।]?/g) || [])
-          .map(sentence => sentence.trim()).filter(sentence => sentence.length > 20);
+          .map(sentence => sentence.trim())
+          .filter(sentence => sentence.length > 25 && !/confidence\s+(?:score|breakdown)/i.test(sentence));
+        if (!sentences.length) continue;
+        // Citations may be attached to the paragraph or listed elsewhere in
+        // the same section. If separate, section-level citations remain the
+        // only permitted fallback; IDs from other sections are never used.
+        (paragraphIds.length ? paragraphIds : blockSourceIds).forEach(id => usedIds.add(id));
         for (const sentence of sentences) {
           selected.push(sentence);
           if (selected.length >= 2) break;
         }
         if (selected.length >= 2) break;
       }
-      if (selected.length < 2 || !usedIds.size) continue;
-      const text = normalizeTwoLinePreview(selected.slice(0, 2).join("\n"));
+      if (!selected.length || !usedIds.size) continue;
+      const text = normalizePreviewCardText(selected.slice(0, 2).join("\n"));
       if (!text) continue;
       fallback.push({title, text, sourceIds:[...usedIds].slice(0, 6)});
       if (fallback.length >= 4) break;
     }
     return fallback;
   };
-
   // Backward compatibility only: strip a legacy inline marker block if an
   // older/cached model response still emits one. New prompts no longer ask for it.
   const legacyStart = "<<<TRUTHLOOP_FREE_PREVIEWS_START>>>";
@@ -3141,7 +3192,7 @@ if (loopLevel === 7) {
 
   if (loop7FreeFindingPreviews.length < 3 && LOOP7_AUXILIARY_MODEL_CALLS_ENABLED) {
     const providerSettings = LOOP7_PROVIDER_SETTINGS[selectedLoop7Provider] || LOOP7_PROVIDER_SETTINGS.qwen_flash;
-    const previewSystemPrompt = `You are preparing TruthLoop AI's FREE PREVIEW from an already completed public-evidence investigation report.\nReturn ONLY a valid JSON array with 3–4 objects. Each object must contain exactly: title, text, sourceIds.\nUse only the eight exact section titles supplied in the instructions. Select distinct, decision-relevant observations that already appear in the completed report. Prefer four different sections.\nEach text must be exactly two concise sentences separated by a newline, in a sharp investigative-comment style. Keep each preview to 20–36 words total.\nEach sourceIds array must include EVERY SOURCE ID explicitly cited in that same report section that directly supports either sentence of the preview; do not return just one ID when multiple cited sources support the finding. Include multiple IDs when the report provides multiple direct supporting sources, but never add unrelated, weakly related, invented or borrowed citations.\nPreserve the report's exact level of certainty, attribution and limitations. Do not invent a contradiction, risk, achievement, outcome or missing-evidence claim. Do not infer wrongdoing from absence of evidence.\nDo not copy a whole report paragraph; condense its meaning. If fewer than three distinct findings are supportable, return only those supportable. No Markdown fences or commentary.`;
+    const previewSystemPrompt = `You are preparing TruthLoop AI's FREE PREVIEW from an already completed public-evidence investigation report.\nReturn ONLY a valid JSON array with 1–4 objects. Each object must contain exactly: title, text, sourceIds.\nUse ONLY the seven exact section titles supplied in allowedSectionTitles (Sections 01–07). NEVER return Section 08, Overall Pattern & Future Readiness, any confidence score, or any confidence breakdown. Select distinct, decision-relevant observations that already appear in the completed report. Prefer four different sections.\nEach text should be one or two concise sentences in a sharp investigative-comment style, 20–36 words when the evidence supports that length. A shorter single sentence is acceptable when that is all the cited evidence supports.\nEach sourceIds array must include EVERY SOURCE ID explicitly cited in that same report section that directly supports either sentence of the preview; do not return just one ID when multiple cited sources support the finding. Include multiple IDs when the report provides multiple direct supporting sources, but never add unrelated, weakly related, invented or borrowed citations.\nPreserve the report's exact level of certainty, attribution and limitations. Do not invent a contradiction, risk, achievement, outcome or missing-evidence claim. Do not infer wrongdoing from absence of evidence.\nDo not copy a whole report paragraph; condense its meaning. If fewer than three distinct findings are supportable, return only those supportable. No Markdown fences or commentary.`;
     const previewUserPayload = {
       allowedSectionTitles: canonicalPreviewTitles,
       completedInvestigationReport: String(reply || "")
