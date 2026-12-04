@@ -827,6 +827,20 @@ function filterWebsiteEvidenceSources(sources = [], rootUrl = "") {
         .filter(source => !source?.fetchFailure);
     const deduped = dedupeSources(usableSources);
     const rootNormalized = normalizeUrl(rootUrl);
+    const reviewCandidates = deduped
+        .filter(source => source?.sourceRole === "independent_customer_review")
+        .sort((a, b) => String(b?.reviewDate || "").localeCompare(String(a?.reviewDate || "")));
+    const reviewSources = [];
+    const reviewCounts = {};
+    for (const source of reviewCandidates) {
+        const platform = String(source?.reviewPlatform || source?.sourcePlatform || "unknown").toLowerCase();
+        if (!INDEPENDENT_REVIEW_PLATFORMS.some(item => item.id === platform)) continue;
+        reviewCounts[platform] = reviewCounts[platform] || 0;
+        if (reviewCounts[platform] >= INDEPENDENT_REVIEW_TARGET_PER_PLATFORM) continue;
+        reviewSources.push(source);
+        reviewCounts[platform]++;
+        if (reviewSources.length >= MAX_INDEPENDENT_REVIEW_SOURCES) break;
+    }
 
     const classifySource = source => ({
         ...source,
@@ -900,7 +914,10 @@ function filterWebsiteEvidenceSources(sources = [], rootUrl = "") {
     // included, but a large first-party sitemap cannot crowd out all external
     // evidence. External domains are not automatically treated as independent;
     // their relationship is marked unverified for downstream analysis.
-    const availableAfterRoot = Math.max(0, MAX_SOURCES - (rootSource ? 1 : 0));
+    // Reserve up to 9 actual review records within the same 50-source
+    // website/evidence allowance. If fewer reviews were collected, unused
+    // capacity returns to the website-page pool.
+    const availableAfterRoot = Math.max(0, MAX_SOURCES - (rootSource ? 1 : 0) - reviewSources.length);
     const selectedExternalSources = externalCandidates
         .slice(0, Math.min(MAX_EXTERNAL_EVIDENCE_SOURCES, availableAfterRoot))
         .map(candidate => candidate.source);
@@ -917,11 +934,14 @@ function filterWebsiteEvidenceSources(sources = [], rootUrl = "") {
 
     // Preserve explicit non-website source objects exactly as received.
     const nonWebsiteSources = deduped.filter(source => {
+        if (source?.sourceRole === "independent_customer_review") return false;
         const platform = source?.sourcePlatform || source?.platform || detectPlatform(source?.sourceUrl || "");
         return platform !== "website";
     });
 
-    const finalSelected = dedupeSources([...selectedWebsiteSources, ...nonWebsiteSources]);
+    // Review records are placed inside (not on top of) the website's 50-source
+    // selection allowance. Existing social/profile sources remain preserved.
+    const finalSelected = dedupeSources([...selectedWebsiteSources, ...nonWebsiteSources, ...reviewSources]);
     const categoryCounts = finalSelected
         .filter(source => (source?.sourcePlatform || source?.platform || detectPlatform(source?.sourceUrl || "")) === "website")
         .reduce((counts, source) => {
@@ -941,6 +961,9 @@ function filterWebsiteEvidenceSources(sources = [], rootUrl = "") {
         filteredOutSourceCount: Math.max(0, deduped.length - finalSelected.length),
         filteredSourceUrls: finalSelected.map(source => source?.sourceUrl).filter(Boolean),
         websitePageCategoryCounts: categoryCounts,
+        independentReviewSourceCount: reviewSources.length,
+        independentReviewCountsByPlatform: reviewCounts,
+        independentReviewSources: reviewSources,
         discoveredSocialLinks: unique(
             deduped.flatMap(source => Array.isArray(source?.socialLinks) ? source.socialLinks : []),
             MAX_SOCIAL_LINKS,
@@ -953,7 +976,10 @@ function dedupeSources(sources = []) {
     const map = new Map();
 
     for (const source of sources) {
-        const key = normalizeUrl(source?.canonicalUrl || source?.sourceUrl || "") || source?.sourceUrl || "";
+        const isReview = source?.sourceRole === "independent_customer_review";
+        const key = isReview
+            ? `review:${source?.reviewPlatform || source?.sourcePlatform || "unknown"}:${source?.reviewId || source?.reviewFingerprint || normalizeUrl(source?.sourceUrl || "")}`
+            : (normalizeUrl(source?.canonicalUrl || source?.sourceUrl || "") || source?.sourceUrl || "");
         if (!key) continue;
 
         const existing = map.get(key);
@@ -1349,6 +1375,19 @@ const MAX_WEB_SEARCH_RESULTS_PER_QUERY = 8;
 const MAX_WEB_SEARCH_CANDIDATES = 24;
 const MAX_EXTERNAL_EVIDENCE_FETCHES = 12;
 const MAX_EXTERNAL_EVIDENCE_SOURCES = 12;
+// Independent review discovery reuses the existing public HTML search engines;
+// no paid Actor, proxy, scraper API, or LLM is introduced.
+const INDEPENDENT_REVIEW_TARGET_PER_PLATFORM = 3;
+const MAX_REVIEW_SEARCH_HITS_PER_PLATFORM = 8;
+const MAX_REVIEW_PAGES_FETCHED_PER_PLATFORM = 4;
+const MAX_INDEPENDENT_REVIEW_SOURCES = 9;
+const REVIEW_PAGE_TIMEOUT_MS = 6000;
+const REVIEW_FETCH_CONCURRENCY = 6;
+const INDEPENDENT_REVIEW_PLATFORMS = [
+    { id: "g2", host: "g2.com", siteQuery: "g2.com", urlPattern: /\/products\/[^/?#]+\/reviews?(?:[/?#]|$)/i },
+    { id: "capterra", host: "capterra.com", siteQuery: "capterra.com", urlPattern: /\/(?:p\/[^/?#]+(?:\/[^/?#]+)?|reviews?\/)[^?#]*/i },
+    { id: "trustradius", host: "trustradius.com", siteQuery: "trustradius.com", urlPattern: /\/(?:products\/[^/?#]+\/reviews?|reviews\/)[^?#]*/i }
+];
 const SEARCH_TIMEOUT_MS = 6500;
 const EXTERNAL_PAGE_TIMEOUT_MS = 9000;
 const EXTERNAL_FETCH_CONCURRENCY = 4;
@@ -1755,6 +1794,7 @@ async function fetchExternalSearchEvidence(hits, rootUrl) {
             const finalUrl = normalizeUrl(response.url || url);
             if (!response.ok) return null;
             if (!finalUrl || isSameHost(finalUrl, rootUrl)) return null;
+            if (getReviewPlatformForUrl(finalUrl)) return null;
             let finalHost = "";
             try { finalHost = new URL(finalUrl).hostname.toLowerCase(); } catch {}
             if (SEARCH_SOCIAL_HOSTS.test(finalHost) || SEARCH_ENGINE_HOSTS.test(finalHost)) return null;
@@ -1805,6 +1845,604 @@ async function fetchExternalSearchEvidence(hits, rootUrl) {
         }
     });
     return results.filter(Boolean);
+}
+
+// ------------------------------------------------------------
+// INDEPENDENT CUSTOMER REVIEW DISCOVERY
+// Company website URL -> discover product names -> search public review
+// platforms -> fetch original review pages -> preserve individual reviews.
+// Search snippets are never promoted to evidence. A review is retained only
+// when its original public page can be fetched and a review record is extracted.
+// ------------------------------------------------------------
+function normalizeReviewName(value = "") {
+    return htmlToPlainText(String(value || ""))
+        .replace(/\s*[|–—:]\s*.*$/, "")
+        .replace(/\s+-\s+.*$/, "")
+        .replace(/\s+/g, " ")
+        .trim()
+        .replace(/^(?:the\s+)?(?:official\s+)?/i, "")
+        .replace(/\s+(?:official\s+)?(?:website|site|homepage)$/i, "")
+        .trim();
+}
+
+function isGenericProductName(value = "") {
+    return /^(products?|services?|solutions?|platforms?|features?|resources?|pricing|overview|home|homepage|about(?: us)?|company|integrations?|customers?|industries|use cases?|technology|software|cloud|support|documentation|developers?)$/i.test(String(value || "").trim());
+}
+
+function discoverWebsiteProductNames(sources = [], rootSource = {}, rootUrl = "") {
+    const company = derivePublicSubject(rootSource, rootUrl).subject || "";
+    const candidates = [];
+    const add = (raw, source, extraScore = 0) => {
+        let name = normalizeReviewName(raw);
+        if (!name || (company && name.toLowerCase() === company.toLowerCase())) return;
+        name = name.replace(/^(?:introducing|meet|discover|explore)\s+/i, "").trim();
+        name = name.replace(/\s+(?:software|platform|tool|solution)$/i, "").trim();
+        if (name.length < 2 || name.length > 70 || isGenericProductName(name)) return;
+        if (/^(?:all|our|the)\s+(?:products?|solutions?|services?|platforms?)$/i.test(name)) return;
+        const names = [name];
+        if (company && name.toLowerCase().includes(company.toLowerCase())) {
+            const escapedCompany = company.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+            const withoutCompany = name.replace(new RegExp(escapedCompany, "ig"), " ").replace(/\s+/g, " ").trim();
+            if (withoutCompany && withoutCompany.toLowerCase() !== name.toLowerCase() && !isGenericProductName(withoutCompany)) names.push(withoutCompany);
+        }
+        const url = String(source?.sourceUrl || source?.canonicalUrl || "");
+        const category = classifyWebsitePage(source || {}).pageCategory;
+        const pathSignal = /\/(?:products?|software|solutions?|platform)\//i.test(url) ? 45 : 0;
+        const categorySignal = category === "products_and_services" ? 35 : 0;
+        const headingSignal = (source?.headings || []).some(h => String(h).trim().toLowerCase() === String(raw).trim().toLowerCase()) ? 8 : 0;
+        for (const candidateName of names) {
+            candidates.push({ name: candidateName, score: pathSignal + categorySignal + headingSignal + extraScore + Math.min(8, String(source?.visibleText || "").length / 1000) });
+        }
+    };
+
+    for (const source of Array.isArray(sources) ? sources : []) {
+        if (!source || source.fetchFailure) continue;
+        const url = source.sourceUrl || source.canonicalUrl || "";
+        if (!url || !isSameHost(url, rootUrl)) continue;
+        const category = classifyWebsitePage(source).pageCategory;
+        const productPath = /\/(?:products?|software|solutions?|platform)\//i.test(url);
+        if (category !== "products_and_services" && !productPath) continue;
+        const titleParts = String(source.title || source.ogTitle || "").split(/\s*[|–—:]\s*|\s+-\s+/).filter(Boolean);
+        for (const part of titleParts.slice(0, 3)) add(part, source, 10);
+        for (const heading of (Array.isArray(source.headings) ? source.headings : []).slice(0, 5)) add(heading, source, 12);
+        if (productPath) {
+            try {
+                const segments = new URL(url).pathname.split("/").filter(Boolean);
+                const index = segments.findIndex(part => /^(products?|software|solutions?|platform)$/i.test(part));
+                const slug = index >= 0 ? segments[index + 1] : "";
+                if (slug && !/^(overview|features|pricing|customers|resources|solutions|platform)$/i.test(slug)) {
+                    add(slug.replace(/[-_]+/g, " ").replace(/\b\w/g, c => c.toUpperCase()), source, 6);
+                }
+            } catch {}
+        }
+    }
+
+    const merged = new Map();
+    for (const candidate of candidates) {
+        const key = candidate.name.toLowerCase();
+        const current = merged.get(key);
+        if (!current || candidate.score > current.score) merged.set(key, candidate);
+    }
+    return [...merged.values()].sort((a, b) => b.score - a.score).slice(0, 5).map(item => item.name);
+}
+
+function getReviewPlatformForUrl(value = "") {
+    let hostname = "";
+    try { hostname = new URL(value).hostname.replace(/^www\./i, "").toLowerCase(); } catch { return null; }
+    return INDEPENDENT_REVIEW_PLATFORMS.find(platform => hostname === platform.host || hostname.endsWith(`.${platform.host}`)) || null;
+}
+
+function buildIndependentReviewQuery(platform, vendorName, productNames = []) {
+    const productClause = productNames.length
+        ? `(${productNames.slice(0, 5).map(name => `"${String(name).replace(/["\\]/g, " ")}"`).join(" OR ")})`
+        : `"${String(vendorName || "").replace(/["\\]/g, " ")}"`;
+    const vendorClause = vendorName ? ` "${String(vendorName).replace(/["\\]/g, " ")}"` : "";
+    return `site:${platform.siteQuery} ${productClause}${vendorClause} reviews`;
+}
+
+function isReviewPlatformSearchHit(hit = {}, platform, vendorName = "", productNames = []) {
+    const url = normalizeUrl(hit.url || "");
+    if (!url || getReviewPlatformForUrl(url)?.id !== platform.id) return false;
+    let parsed;
+    try { parsed = new URL(url); } catch { return false; }
+    if (!platform.urlPattern.test(parsed.pathname)) return false;
+    const haystack = `${hit.title || ""} ${hit.snippet || ""} ${url}`.toLowerCase();
+    const vendorTokens = String(vendorName || "").toLowerCase().split(/[^a-z0-9]+/).filter(token => token.length >= 3);
+    const vendorMatch = vendorTokens.length ? vendorTokens.some(token => haystack.includes(token)) : false;
+    const productMatch = productNames.some(name => haystack.includes(String(name).toLowerCase()));
+    // Require both vendor and product signals when product pages were discovered;
+    // vendor-only matches can otherwise return reviews for a different product.
+    // When no products are identifiable on the first-party site, use the vendor
+    // signal and preserve the exact product name parsed from the review page.
+    return productNames.length ? (productMatch && vendorMatch) : vendorMatch;
+}
+
+async function searchIndependentReviewPlatform(platform, vendorName, productNames) {
+    const query = buildIndependentReviewQuery(platform, vendorName, productNames);
+    const providerErrors = {};
+    const hitsByUrl = new Map();
+    const collectProvider = async (provider, run) => {
+        try {
+            const results = await run();
+            for (const raw of results || []) {
+                const hit = normalizeSearchHit(raw, provider, query);
+                if (!hit || !isReviewPlatformSearchHit(hit, platform, vendorName, productNames)) continue;
+                const key = normalizeUrl(hit.url);
+                if (!key) continue;
+                const existing = hitsByUrl.get(key);
+                if (existing) {
+                    existing.providers = [...new Set([...(existing.providers || []), provider])];
+                    if (!existing.snippet && hit.snippet) existing.snippet = hit.snippet;
+                } else {
+                    hitsByUrl.set(key, { ...hit, providers: [provider] });
+                }
+            }
+        } catch (error) {
+            providerErrors[provider] = error?.message || String(error || "search_failed");
+        }
+    };
+
+    // Use two public search engines first; consult the third only when fewer
+    // than three review-page candidates were found, limiting avoidable traffic.
+    await Promise.all([
+        collectProvider("duckduckgo", () => searchWithDuckDuckGo(query)),
+        collectProvider("bing", () => searchWithBingHtml(query))
+    ]);
+    if (hitsByUrl.size < INDEPENDENT_REVIEW_TARGET_PER_PLATFORM) {
+        await collectProvider("google", () => searchWithGoogleHtml(query));
+    }
+    const hits = [...hitsByUrl.values()].slice(0, MAX_REVIEW_SEARCH_HITS_PER_PLATFORM);
+    return { query, hits, providerErrors };
+}
+
+function reviewObjectText(value) {
+    if (typeof value === "string") return cleanText(value, 7000);
+    if (Array.isArray(value)) return value.map(reviewObjectText).filter(Boolean).join("\n");
+    if (!value || typeof value !== "object") return "";
+    const direct = [value.text, value.value, value.answer, value.content, value.body, value.comment]
+        .filter(item => typeof item === "string");
+    if (direct.length) return cleanText(direct.join("\n"), 7000);
+    return "";
+}
+
+function numericReviewRating(value) {
+    if (value && typeof value === "object") value = value.ratingValue ?? value.value ?? value.score;
+    const number = Number(String(value ?? "").match(/\d+(?:\.\d+)?/)?.[0]);
+    return Number.isFinite(number) && number >= 0 && number <= 10 ? number : null;
+}
+
+function reviewAuthorName(value) {
+    if (typeof value === "string") return cleanText(value, 160);
+    if (value && typeof value === "object") return cleanText(value.name || value.displayName || value.fullName || "", 160);
+    return "";
+}
+
+function stableReviewHash(value = "") {
+    let hash = 2166136261;
+    for (const char of String(value)) {
+        hash ^= char.charCodeAt(0);
+        hash = Math.imul(hash, 16777619);
+    }
+    return (hash >>> 0).toString(16).padStart(8, "0");
+}
+
+function addStructuredReviewCandidate(object, pageUrl, output) {
+    if (!object || typeof object !== "object" || Array.isArray(object)) return;
+    const rawType = Array.isArray(object["@type"]) ? object["@type"].join(" ") : String(object["@type"] || "");
+    const hasRatingSignal = object.reviewRating || object.ratingValue || object.rating || object.overallRating || object.star_rating || object.starRating || object.recommendationScore;
+    const hasReviewerSignal = object.author || object.reviewer || object.user || object.reviewer_name;
+    const hasDateSignal = object.datePublished || object.publishedAt || object.submitted_at || object.published_at || object.date || object.review_date;
+    const hasExplicitReviewBody = object.reviewBody || object.reviewText || object.review_text || object.review_body;
+    const reviewLike = /review/i.test(rawType) || hasExplicitReviewBody || (typeof object.text === "string" && (hasRatingSignal || hasReviewerSignal || hasDateSignal));
+    if (!reviewLike) return;
+    const body = cleanText(
+        object.reviewBody || object.reviewText || object.review_text || object.review_body || object.comment || object.body || object.text || "",
+        7000
+    );
+    if (body.length < 70) return;
+    const rating = numericReviewRating(object.reviewRating || object.ratingValue || object.rating || object.overallRating || object.star_rating || object.starRating);
+    const authorObject = object.author || object.reviewer || object.user || object.reviewer_name || {};
+    const author = reviewAuthorName(authorObject);
+    const authorCompany = typeof authorObject === "object"
+        ? cleanText(authorObject.company || authorObject.companyName || authorObject.organization || authorObject.worksFor?.name || "", 180)
+        : "";
+    const authorJobTitle = typeof authorObject === "object"
+        ? cleanText(authorObject.jobTitle || authorObject.job_title || authorObject.title || authorObject.role || "", 180)
+        : "";
+    const authorCompanySize = typeof authorObject === "object"
+        ? cleanText(authorObject.companySize || authorObject.company_size || "", 120)
+        : "";
+    const authorIndustry = typeof authorObject === "object"
+        ? cleanText(authorObject.industry || "", 160)
+        : "";
+    const authorDepartment = typeof authorObject === "object"
+        ? cleanText(authorObject.department || "", 120)
+        : "";
+    const date = cleanText(object.datePublished || object.publishedAt || object.submitted_at || object.published_at || object.date || object.review_date || "", 80);
+    const title = cleanText(object.headline || object.name || object.title || "", 300);
+    const itemReviewed = object.itemReviewed || object.product || object.software || {};
+    const productName = cleanText(
+        object.productName || object.product_name || (typeof itemReviewed === "string" ? itemReviewed : itemReviewed?.name) || object.productTitle || "",
+        180
+    );
+    const reviewUrl = normalizeUrl(object.reviewUrl || object.review_url || object.url || object.permalink || object.attribution?.url || "", pageUrl);
+    const pros = cleanText(object.pros || object.likes || object.positiveNotes || object.whatDoYouLikeBest || "", 1800);
+    const cons = cleanText(object.cons || object.dislikes || object.negativeNotes || object.whatDoYouDislike || "", 1800);
+    if (rating === null && !author && !date && !/review/i.test(rawType)) return;
+    output.push({
+        reviewId: String(object.id || object.reviewId || object.review_id || object.survey_response_id || "").slice(0, 180) || null,
+        title: title || null,
+        text: body,
+        rating,
+        ratingScale: object.ratingScale || object.rating_scale || null,
+        date: date || null,
+        reviewer: {
+            name: author || null,
+            company: authorCompany || null,
+            jobTitle: authorJobTitle || null,
+            companySize: authorCompanySize || null,
+            industry: authorIndustry || null,
+            department: authorDepartment || null
+        },
+        productName: productName || null,
+        reviewUrl: reviewUrl || pageUrl,
+        pros: pros || null,
+        cons: cons || null,
+        ratingOriginal: numericReviewRating(object.ratingOriginal || object.rating_original),
+        recommendationScore: numericReviewRating(object.recommendationScore || object.recommendation_score),
+        likelihoodToRecommend: cleanText(object.likelihoodToRecommend || object.likelihood_to_recommend || "", 2200) || null,
+        yearsExperience: object.yearsExperience ?? object.years_experience ?? null,
+        roi: Array.isArray(object.roi) ? object.roi.map(item => cleanText(String(item), 800)).filter(Boolean).slice(0, 10) : [],
+        platformData: object.platformData && typeof object.platformData === "object" ? object.platformData : null,
+        incentivized: object.incentivized ?? object.review_incentive ?? object.isIncentivized ?? null,
+        verified: object.verified_current_user ?? object.validated_reviewer ?? object.verified ?? null,
+        sourceLabel: object.reviewSource || object.review_source || object.source || null,
+        extractionMethod: "structured_review_object"
+    });
+}
+
+function collectReviewObjects(value, pageUrl, output, state = { nodes: 0 }, depth = 0) {
+    if (!value || depth > 12 || state.nodes > 30000) return;
+    state.nodes++;
+    if (Array.isArray(value)) {
+        for (const item of value) collectReviewObjects(item, pageUrl, output, state, depth + 1);
+        return;
+    }
+    if (typeof value !== "object") return;
+    addStructuredReviewCandidate(value, pageUrl, output);
+    for (const [key, child] of Object.entries(value)) {
+        if (child && typeof child === "object") collectReviewObjects(child, pageUrl, output, state, depth + 1);
+        else if (key === "reviews" && typeof child === "string") {
+            try { collectReviewObjects(JSON.parse(child), pageUrl, output, state, depth + 1); } catch {}
+        }
+    }
+}
+
+function extractReviewJsonPayloads(html = "", pageUrl = "") {
+    const records = [];
+    const regex = /<script\b([^>]*)>([\s\S]*?)<\/script>/gi;
+    let match;
+    let inspected = 0;
+    while ((match = regex.exec(String(html))) && inspected < 30) {
+        const attrs = String(match[1] || "");
+        const content = String(match[2] || "").trim();
+        if (!content || content.length > 1800000) continue;
+        if (!/(application\/ld\+json|application\/json|__NEXT_DATA__|__APOLLO_STATE__|__NUXT__|initialState)/i.test(attrs + " " + content.slice(0, 200))) continue;
+        inspected++;
+        const start = content.indexOf("{");
+        const end = content.lastIndexOf("}");
+        const candidate = content.startsWith("[") && content.endsWith("]")
+            ? content
+            : (start >= 0 && end > start ? content.slice(start, end + 1) : content);
+        try { collectReviewObjects(JSON.parse(candidate), pageUrl, records); } catch {}
+    }
+    return records;
+}
+
+function extractReviewBlockCandidates(html = "", pageUrl = "", pageTitle = "") {
+    const output = [];
+    const regex = /<(article|li|div)\b([^>]*(?:class|id|data-testid|data-qa)=["'][^"']*(?:review|rating|testimonial)[^"']*["'][^>]*)>([\s\S]*?)<\/\1>/gi;
+    let match;
+    let inspected = 0;
+    while ((match = regex.exec(String(html))) && inspected < 80) {
+        inspected++;
+        const block = match[3] || "";
+        const text = cleanText(block, 7000);
+        if (text.length < 120) continue;
+        const ratingMatch = text.match(/(?:rated?\s*)?(\d(?:\.\d)?)\s*(?:\/|out of)\s*(5|10)|(?:rating|score)[^\d]{0,16}(\d(?:\.\d)?)/i);
+        const rating = ratingMatch ? numericReviewRating(ratingMatch[1] || ratingMatch[3]) : null;
+        const title = stripTags(block.match(/<h[1-4][^>]*>([\s\S]*?)<\/h[1-4]>/i)?.[1] || block.match(/<strong[^>]*>([\s\S]*?)<\/strong>/i)?.[1] || "").slice(0, 300);
+        const anchor = block.match(/<a\b[^>]*href=["']([^"']+)["'][^>]*>/i)?.[1] || "";
+        const reviewUrl = normalizeUrl(anchor, pageUrl);
+        const date = text.match(/\b20\d{2}[-/]\d{1,2}[-/]\d{1,2}\b/)?.[0] || "";
+        if (rating === null && !date && !/reviewer|verified user|customer review/i.test(text)) continue;
+        output.push({
+            reviewId: null,
+            title: title || null,
+            text,
+            rating,
+            ratingScale: null,
+            date: date || null,
+            reviewer: {},
+            productName: null,
+            reviewUrl: reviewUrl && getReviewPlatformForUrl(reviewUrl) ? reviewUrl : pageUrl,
+            pros: null,
+            cons: null,
+            incentivized: null,
+            verified: null,
+            sourceLabel: null,
+            extractionMethod: "review_html_block"
+        });
+    }
+    return output;
+}
+
+function isIndividualReviewPage(platformId, pageUrl) {
+    let pathname = "";
+    try { pathname = new URL(pageUrl).pathname; } catch { return false; }
+    if (platformId === "trustradius") return /^\/reviews\/[^/]+/i.test(pathname);
+    if (platformId === "g2") return /^\/products\/[^/]+\/reviews\/[^/]+/i.test(pathname) || /review[_-]id=/i.test(pageUrl);
+    if (platformId === "capterra") return /^\/reviews\/[^/]+/i.test(pathname) || /review[_-]id=/i.test(pageUrl);
+    return false;
+}
+
+function extractIndependentReviewRecords(html, pageUrl, platform, pageTitle, productNames = []) {
+    const candidates = [
+        ...extractReviewJsonPayloads(html, pageUrl),
+        ...extractReviewBlockCandidates(html, pageUrl, pageTitle)
+    ];
+    if (!candidates.length && isIndividualReviewPage(platform.id, pageUrl)) {
+        const visibleText = extractText(html);
+        if (visibleText.length >= 220) {
+            candidates.push({
+                reviewId: null,
+                title: pageTitle || null,
+                text: visibleText,
+                rating: null,
+                ratingScale: null,
+                date: extractDate(html) || null,
+                reviewer: { name: extractAuthor(html) || null },
+                productName: null,
+                reviewUrl: pageUrl,
+                pros: null,
+                cons: null,
+                incentivized: null,
+                verified: null,
+                sourceLabel: null,
+                extractionMethod: "individual_review_page"
+            });
+        }
+    }
+
+    const deduped = new Map();
+    for (const item of candidates) {
+        const body = cleanText(item.text || "", 7000);
+        if (body.length < 70) continue;
+        const productName = cleanText(item.productName || pageTitle || "", 180);
+        const productMatch = productNames.some(name =>
+            String(productName).toLowerCase().includes(String(name).toLowerCase()) ||
+            String(pageUrl).toLowerCase().includes(String(name).toLowerCase().replace(/\s+/g, "-"))
+        );
+        if (productNames.length && !productMatch) continue;
+        const fingerprint = `${platform.id}|${item.reviewId || item.reviewUrl || ""}|${String(item.title || "").toLowerCase()}|${body.slice(0, 500).toLowerCase()}`;
+        if (!deduped.has(fingerprint)) deduped.set(fingerprint, { ...item, text: body, productName: item.productName || productName || null });
+    }
+    return [...deduped.values()];
+}
+
+function makeIndependentReviewSource(record, platform, pageUrl, companyName) {
+    const reviewText = cleanText(record.text || "", 7000);
+    if (reviewText.length < 70) return null;
+    const reviewUrl = normalizeUrl(record.reviewUrl || "", pageUrl) || pageUrl;
+    const reviewId = String(record.reviewId || stableReviewHash(`${platform.id}|${record.productName || ""}|${record.title || ""}|${reviewText}`));
+    const title = cleanText(record.title || `${record.productName || companyName} customer review`, 300);
+    const evidenceValue = [
+        title,
+        record.productName ? `Product: ${record.productName}` : "",
+        record.rating !== null && record.rating !== undefined ? `Rating: ${record.rating}${record.ratingScale ? ` (${record.ratingScale})` : ""}` : "",
+        record.date ? `Review date: ${record.date}` : "",
+        record.reviewer?.name ? `Reviewer: ${record.reviewer.name}` : "",
+        record.reviewer?.jobTitle ? `Role: ${record.reviewer.jobTitle}` : "",
+        record.reviewer?.company ? `Reviewer company: ${record.reviewer.company}` : "",
+        record.reviewer?.companySize ? `Reviewer company size: ${record.reviewer.companySize}` : "",
+        record.reviewer?.industry ? `Reviewer industry: ${record.reviewer.industry}` : "",
+        record.reviewer?.department ? `Reviewer department: ${record.reviewer.department}` : "",
+        record.text,
+        record.pros ? `Pros: ${record.pros}` : "",
+        record.cons ? `Cons: ${record.cons}` : "",
+        record.likelihoodToRecommend ? `Likelihood to recommend: ${record.likelihoodToRecommend}` : "",
+        ...(record.roi || []).map(item => `Reported ROI: ${item}`),
+        ...(record.platformData?.featureRatings || []).slice(0, 20).map(item => `Feature rating — ${item.name}: ${item.rating}`)
+    ].filter(Boolean).join("\n\n");
+    const crossPlatformFingerprint = stableReviewHash(`${String(record.productName || "").toLowerCase()}|${title.toLowerCase()}|${reviewText.slice(0, 1200).toLowerCase()}`);
+    return {
+        requestedUrl: pageUrl,
+        sourceUrl: reviewUrl,
+        finalUrl: pageUrl,
+        canonicalUrl: reviewUrl,
+        platform: platform.id,
+        sourcePlatform: platform.id,
+        detectedSourcePlatform: platform.id,
+        status: 200,
+        statusText: "OK",
+        title,
+        description: cleanText(reviewText, 800),
+        visibleText: evidenceValue,
+        socialLinks: [],
+        links: [reviewUrl],
+        headings: [title],
+        posts: [],
+        articles: [],
+        contentCandidates: [],
+        contentLength: evidenceValue.length,
+        sourceRole: "independent_customer_review",
+        sourceId: `review:${platform.id}:${reviewId}`,
+        evidenceKind: "customer_review",
+        firstParty: false,
+        domainRelationship: "third_party_review_platform",
+        independenceStatus: "third_party_review_platform_review_origin_not_independently_audited",
+        sourceDomain: platform.host,
+        reviewPlatform: platform.id,
+        reviewId,
+        reviewProductName: record.productName || null,
+        reviewVendorName: companyName || null,
+        reviewDate: record.date || null,
+        reviewRating: record.rating ?? null,
+        reviewRatingScale: record.ratingScale || null,
+        reviewTitle: title,
+        reviewText,
+        reviewPros: record.pros || null,
+        reviewCons: record.cons || null,
+        reviewReviewer: record.reviewer || {},
+        reviewRatingOriginal: record.ratingOriginal ?? null,
+        reviewRecommendationScore: record.recommendationScore ?? null,
+        reviewLikelihoodToRecommend: record.likelihoodToRecommend || null,
+        reviewYearsExperience: record.yearsExperience ?? null,
+        reviewRoi: record.roi || [],
+        reviewPlatformData: record.platformData || null,
+        reviewIncentivized: record.incentivized ?? null,
+        reviewVerified: record.verified ?? null,
+        reviewSourceLabel: record.sourceLabel || null,
+        reviewExtractionMethod: record.extractionMethod || "unknown",
+        reviewListPageUrl: pageUrl,
+        reviewUrl,
+        reviewFingerprint: crossPlatformFingerprint,
+        publicEvidence: [{
+            type: "independent-customer-review",
+            sourceUrl: reviewUrl,
+            value: evidenceValue
+        }],
+        fetchTimestamp: new Date().toISOString()
+    };
+}
+
+async function discoverIndependentCustomerReviews(rootSource, websiteSources, rootUrl) {
+    const identity = derivePublicSubject(rootSource || {}, rootUrl);
+    const vendorName = identity.subject || identity.hostLabel || "";
+    const productNames = discoverWebsiteProductNames(websiteSources, rootSource, rootUrl);
+    const diagnostics = {
+        enabled: true,
+        vendorName,
+        productNames,
+        targetPerPlatform: INDEPENDENT_REVIEW_TARGET_PER_PLATFORM,
+        platforms: {},
+        totalReviewSources: 0,
+        status: "running"
+    };
+    const platformSearches = await Promise.all(INDEPENDENT_REVIEW_PLATFORMS.map(async platform => {
+        try {
+            const result = await searchIndependentReviewPlatform(platform, vendorName, productNames);
+            diagnostics.platforms[platform.id] = {
+                query: result.query,
+                searchHitCount: result.hits.length,
+                providerErrors: result.providerErrors,
+                fetchedPageCount: 0,
+                extractedReviewCount: 0,
+                retainedReviewCount: 0,
+                status: result.hits.length ? "search_hits_found" : "no_search_hits"
+            };
+            return { platform, hits: result.hits };
+        } catch (error) {
+            diagnostics.platforms[platform.id] = {
+                searchHitCount: 0,
+                fetchedPageCount: 0,
+                extractedReviewCount: 0,
+                retainedReviewCount: 0,
+                status: "search_failed",
+                error: error?.message || String(error)
+            };
+            return { platform, hits: [] };
+        }
+    }));
+
+    const jobs = platformSearches.flatMap(({ platform, hits }) =>
+        hits.slice(0, MAX_REVIEW_PAGES_FETCHED_PER_PLATFORM).map(hit => ({ platform, hit }))
+    );
+    const fetched = await mapWithConcurrency(jobs, REVIEW_FETCH_CONCURRENCY, async ({ platform, hit }) => {
+        const url = normalizeUrl(hit.url || "");
+        if (!url || !isPublicHttpUrl(url)) return null;
+        try {
+            const response = await fetchPublicUrlWithRedirects(url, {
+                method: "GET",
+                headers: {
+                    "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/131 Safari/537.36",
+                    "Accept": "text/html,application/xhtml+xml,text/plain;q=0.9,*/*;q=0.5",
+                    "Accept-Language": "en-US,en;q=0.8"
+                }
+            }, REVIEW_PAGE_TIMEOUT_MS);
+            if (!response.ok) return { platform: platform.id, url, error: `HTTP_${response.status}`, records: [] };
+            const finalUrl = normalizeUrl(response.url || url);
+            if (!finalUrl || getReviewPlatformForUrl(finalUrl)?.id !== platform.id) return { platform: platform.id, url, error: "PLATFORM_REDIRECT_MISMATCH", records: [] };
+            const contentType = String(response.headers?.get?.("content-type") || "").toLowerCase();
+            if (contentType && !/(text\/html|application\/xhtml\+xml|text\/plain)/i.test(contentType)) return { platform: platform.id, url, error: "NON_HTML_CONTENT", records: [] };
+            const html = await response.text();
+            const pageTitle = extractTitle(html) || hit.title || "";
+            const pageSource = buildSource({ url, response, html });
+            const failure = detectPageCollectionFailure({ requestedUrl: url, response, source: pageSource });
+            if (failure) return { platform: platform.id, url, error: failure.reasonCode, records: [] };
+            const records = extractIndependentReviewRecords(html, finalUrl, platform, pageTitle, productNames);
+            return { platform: platform.id, url: finalUrl, pageTitle, records, pageTextLength: pageSource.visibleText.length };
+        } catch (error) {
+            return { platform: platform.id, url, error: error?.message || String(error), records: [] };
+        }
+    });
+
+    const allSources = [];
+    for (const platform of INDEPENDENT_REVIEW_PLATFORMS) {
+        const platformResults = fetched.filter(item => item?.platform === platform.id);
+        const diag = diagnostics.platforms[platform.id] || (diagnostics.platforms[platform.id] = {});
+        diag.fetchedPageCount = platformResults.filter(item => !item.error).length;
+        diag.pageErrors = platformResults.filter(item => item.error).map(item => ({ url: item.url, error: item.error })).slice(0, 6);
+        const candidates = [];
+        for (const page of platformResults) {
+            if (page.error) continue;
+            for (const record of page.records || []) candidates.push({ record, pageUrl: page.url });
+        }
+        diag.extractedReviewCount = candidates.length;
+        const seenReviewKeys = new Set();
+        for (const candidate of candidates) {
+            const source = makeIndependentReviewSource(candidate.record, platform, candidate.pageUrl, vendorName);
+            if (!source) continue;
+            const key = `${platform.id}|${source.reviewId}|${source.reviewFingerprint}`;
+            if (seenReviewKeys.has(key)) continue;
+            seenReviewKeys.add(key);
+            allSources.push(source);
+            diag.retainedReviewCount++;
+            if (diag.retainedReviewCount >= INDEPENDENT_REVIEW_TARGET_PER_PLATFORM) break;
+        }
+        diag.status = diag.retainedReviewCount >= INDEPENDENT_REVIEW_TARGET_PER_PLATFORM
+            ? "target_met"
+            : diag.retainedReviewCount > 0
+                ? "partial_target"
+                : diag.fetchedPageCount > 0
+                    ? "pages_fetched_but_no_review_records"
+                    : diag.searchHitCount > 0
+                        ? "review_pages_unavailable"
+                        : (diag.status || "no_reviews_found");
+    }
+
+    // Flag cross-platform copies (for example syndicated G2/Capterra reviews)
+    // so downstream reasoning does not mistake them for separate customers.
+    const fingerprintPlatforms = new Map();
+    for (const source of allSources) {
+        const set = fingerprintPlatforms.get(source.reviewFingerprint) || new Set();
+        set.add(source.reviewPlatform);
+        fingerprintPlatforms.set(source.reviewFingerprint, set);
+    }
+    for (const source of allSources) {
+        const platforms = [...(fingerprintPlatforms.get(source.reviewFingerprint) || [])];
+        source.crossPlatformDuplicate = platforms.length > 1;
+        source.syndicatedAcrossPlatforms = platforms.length > 1 ? platforms : [];
+    }
+
+    diagnostics.totalReviewSources = allSources.length;
+    diagnostics.status = INDEPENDENT_REVIEW_PLATFORMS.every(platform => diagnostics.platforms[platform.id]?.retainedReviewCount >= INDEPENDENT_REVIEW_TARGET_PER_PLATFORM)
+        ? "target_met_all_platforms"
+        : allSources.length
+            ? "partial_collection"
+            : "no_reviews_collected";
+    console.log("PCF_INDEPENDENT_REVIEW_DISCOVERY", JSON.stringify(diagnostics, null, 2));
+    return { sources: allSources.slice(0, MAX_INDEPENDENT_REVIEW_SOURCES), diagnostics };
 }
 
 function similarityTokens(source = {}) {
@@ -2181,6 +2819,22 @@ export async function acquirePublicContent({
         return candidateUrls.includes(webSearchRootUrl) && !source?.fetchFailure;
     }) || null) : null;
 
+    const independentReviewPromise = webSearchDiscovery.enabled && firstPartyRoot
+        ? discoverIndependentCustomerReviews(firstPartyRoot, sources, webSearchRootUrl).catch(error => ({
+            sources: [],
+            diagnostics: { enabled: true, status: "discovery_failed", error: error?.message || String(error), totalReviewSources: 0, platforms: {} }
+        }))
+        : Promise.resolve({
+            sources: [],
+            diagnostics: {
+                enabled: false,
+                status: "skipped",
+                reason: !PCF_WEB_SEARCH_ENABLED ? "PCF_WEB_SEARCH_DISABLED" : "NO_DISCOVERED_WEBSITE_ROOT",
+                totalReviewSources: 0,
+                platforms: {}
+            }
+        });
+
     if (webSearchDiscovery.enabled && firstPartyRoot) {
         try {
             const discovered = await discoverPublicWebSearchHits(firstPartyRoot, webSearchRootUrl);
@@ -2219,6 +2873,17 @@ export async function acquirePublicContent({
             reason: !PCF_WEB_SEARCH_ENABLED ? "PCF_WEB_SEARCH_DISABLED" : "NO_DISCOVERED_WEBSITE_ROOT"
         }));
     }
+
+    const independentReviewResult = await independentReviewPromise;
+    const independentReviewDiscovery = independentReviewResult?.diagnostics || {};
+    if (Array.isArray(independentReviewResult?.sources) && independentReviewResult.sources.length) {
+        sources.push(...independentReviewResult.sources);
+    }
+    console.log("PCF_INDEPENDENT_REVIEW_SOURCE_APPEND", JSON.stringify({
+        collectedReviewSources: independentReviewResult?.sources?.length || 0,
+        targetPerPlatform: INDEPENDENT_REVIEW_TARGET_PER_PLATFORM,
+        platformCounts: independentReviewDiscovery.platforms || {}
+    }));
 
     const finalSources = dedupeSources(sources);
     const matchesPrimaryUrl = source => {
@@ -2278,6 +2943,9 @@ export async function acquirePublicContent({
             websitePostSelectedCount: filteredEvidence.websitePostSelectedCount,
             externalWebSourceCount: filteredEvidence.externalWebSourceCount,
             firstPartyWebsiteSourceCount: filteredEvidence.firstPartyWebsiteSourceCount,
+            independentReviewSourceCount: filteredEvidence.independentReviewSourceCount,
+            independentReviewCountsByPlatform: filteredEvidence.independentReviewCountsByPlatform,
+            independentReviewDiscovery,
             webSearchDiscovery,
             targetWebsitePageCount: MAX_SOURCES,
             websitePageCategoryCounts: filteredEvidence.websitePageCategoryCounts,
@@ -2301,6 +2969,9 @@ export async function acquirePublicContent({
         websitePostSelectedCount: filteredEvidence.websitePostSelectedCount,
         externalWebSourceCount: filteredEvidence.externalWebSourceCount,
         firstPartyWebsiteSourceCount: filteredEvidence.firstPartyWebsiteSourceCount,
+        independentReviewSourceCount: filteredEvidence.independentReviewSourceCount,
+        independentReviewCountsByPlatform: filteredEvidence.independentReviewCountsByPlatform,
+        independentReviewDiscovery,
         webSearchDiscovery,
         websiteDiscovery,
         targetWebsitePageCount: MAX_SOURCES,
@@ -2616,6 +3287,13 @@ function buildContentInventoryPackage(sources = []) {
             title: source?.title || null,
             pageCategory: source?.pageCategory || null,
             pageCategories: Array.isArray(source?.pageCategories) ? source.pageCategories : [],
+            sourceRole: source?.sourceRole || null,
+            sourcePlatform: source?.sourcePlatform || source?.platform || null,
+            evidenceKind: source?.evidenceKind || null,
+            reviewPlatform: source?.reviewPlatform || null,
+            reviewProductName: source?.reviewProductName || null,
+            reviewDate: source?.reviewDate || null,
+            reviewRating: source?.reviewRating ?? null,
             contentCharacters: String(source?.visibleText || "").length
         }))
     };
@@ -2662,6 +3340,9 @@ const contentInventoryPackage = buildContentInventoryPackage(sources);
         externalWebSourceCount: rawPackage?.externalWebSourceCount ?? sources.filter(item => item?.sourceRole === "external_public_web" || item?.discoveryOrigin === "public_web_search").length,
         firstPartyWebsiteSourceCount: rawPackage?.firstPartyWebsiteSourceCount ?? null,
         webSearchDiscovery: rawPackage?.webSearchDiscovery || {},
+        independentReviewDiscovery: rawPackage?.independentReviewDiscovery || {},
+        independentReviewSourceCount: rawPackage?.independentReviewSourceCount ?? sources.filter(item => item?.sourceRole === "independent_customer_review").length,
+        independentReviewCountsByPlatform: rawPackage?.independentReviewCountsByPlatform || {},
         websiteDiscovery: rawPackage?.websiteDiscovery || {},
         sources
     };
