@@ -4356,6 +4356,57 @@ async function fetchLoop7InvestigationOnce(profileLink, reportMode = "conversati
     return true;
   };
 
+  // Direct reports explicitly select JSON transport in chat.js. Handle that
+  // contract directly instead of routing a normal JSON response through the
+  // generic non-streaming/SSE recovery parser. This keeps the final report
+  // object intact and makes a missing/invalid reply diagnosable.
+  if(contentType.includes("application/json")){
+    let jsonPayload;
+    try{
+      jsonPayload = await response.json();
+    }catch(jsonReadError){
+      console.error("TL_LOOP7_DIAG_JSON_BODY_READ_FAILED", {
+        contentType,
+        elapsedMs: Date.now() - loop7DiagnosticStartedAt
+      });
+      throw new Error("Loop 7 returned a JSON response that the browser could not read.");
+    }
+
+    if(jsonPayload?.investigationFailure === true || jsonPayload?.type === "investigation_failure"){
+      console.warn("TL_LOOP7_DIAG_JSON_FAILURE_PAYLOAD", {
+        elapsedMs: Date.now() - loop7DiagnosticStartedAt
+      });
+      return jsonPayload;
+    }
+
+    if(jsonPayload?.type === "error"){
+      const message = String(jsonPayload.message || "Loop 7 server reported an error.").trim();
+      const detail = String(jsonPayload.error || "").trim();
+      const stage = String(jsonPayload.stage || jsonPayload.phase || "").trim();
+      throw new Error(message + (stage ? ` [stage: ${stage}]` : "") +
+        (detail && detail !== message ? ` — ${detail}` : ""));
+    }
+
+    if(!preserveLoop7FinalPayload(jsonPayload, "json")){
+      console.error("TL_LOOP7_DIAG_JSON_NO_REPORT", {
+        hasReply: typeof jsonPayload?.reply === "string",
+        replyChars: typeof jsonPayload?.reply === "string" ? jsonPayload.reply.length : 0,
+        hasFinalFlag: jsonPayload?.final === true,
+        elapsedMs: Date.now() - loop7DiagnosticStartedAt
+      });
+      throw new Error("Loop 7 JSON response did not contain a usable final report.");
+    }
+
+    console.info("TL_LOOP7_DIAG_JSON_FINAL_RETURN", {
+      replyChars: String(jsonPayload.reply || "").length,
+      sourceRegistryCount: Array.isArray(jsonPayload.evidenceSourceRegistry)
+        ? jsonPayload.evidenceSourceRegistry.length
+        : (Array.isArray(jsonPayload.evidenceRegistry) ? jsonPayload.evidenceRegistry.length : 0),
+      elapsedMs: Date.now() - loop7DiagnosticStartedAt
+    });
+    return jsonPayload;
+  }
+
   if(!response.body || !contentType.includes("text/event-stream")){
     // Some mobile/browser/network paths may expose the completed response as
     // text without a readable streaming body or with a changed content-type.
