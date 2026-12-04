@@ -4275,7 +4275,9 @@ console.log(
         console.log(
             "CEB_LINKEDIN_APIFY_DISPATCH",
             JSON.stringify({
-                actorId: APIFY_ACTOR_ID,
+                actorId: isLinkedInCompanyUrl(linkedinUrl)
+                    ? LINKEDIN_COMPANY_ACTOR_ID
+                    : LINKEDIN_PERSON_ACTOR_ID,
                 linkedinUrl,
                 enabled: ENABLE_LINKEDIN_APIFY
             })
