@@ -2400,7 +2400,9 @@ START NEW PATTERN
   Generate your investigation report completely FREE.
   Review your free finding first. Pay only if you choose to unlock
   the complete 8-section HTML report with clickable sources and HTML download.
+  <strong>No payment required to generate your report. One-time payment, no subscription.</strong>
 </div>
+
 
 
         <div class="tl-direct-preview tl-direct-preview-compact" aria-label="What your investigation report includes">
@@ -3079,6 +3081,8 @@ function captureLoop7FreeFindings(payload){
   const candidates = Array.isArray(payload?.freeFindingPreviews)
     ? payload.freeFindingPreviews
     : [];
+  // Free previews are limited to Sections 01–07. Section 08 contains the
+  // overall synthesis and confidence assessment and must remain paid-only.
   const canonicalTitles = new Set([
     "01. Identity & Self-Representation",
     "02. Claims, Commitments & Intentions",
@@ -3086,8 +3090,7 @@ function captureLoop7FreeFindings(payload){
     "04. Capability & Execution Evidence",
     "05. Independent Validation & Relationships",
     "06. Consistency & Evolution Over Time",
-    "07. Reliability, Accountability & Risk Signals",
-    "08. Overall Pattern & Future Readiness"
+    "07. Reliability, Accountability & Risk Signals"
   ]);
   const seenTitles = new Set();
   latestTruthLoopFreeFindings = candidates.slice(0, 4).map(item => {
@@ -4819,6 +4822,7 @@ return `
   Generate your investigation report completely FREE.
   Review your free finding first. Pay only if you choose to unlock
   the complete 8-section HTML report with clickable sources and HTML download.
+  <strong>No payment required to generate your report. One-time payment, no subscription.</strong>
 </div>
     <div class="tl-direct-preview tl-direct-preview-compact" aria-label="What your investigation report includes">
       <div class="tl-direct-preview-title">WHAT YOUR INVESTIGATION CAN REVEAL</div>
@@ -5677,8 +5681,7 @@ function renderPaywallFreeFindings(findings){
     {heading:"04. Capability & Execution Evidence"},
     {heading:"05. Independent Validation & Relationships"},
     {heading:"06. Consistency & Evolution Over Time"},
-    {heading:"07. Reliability, Accountability & Risk Signals"},
-    {heading:"08. Overall Pattern & Future Readiness"}
+    {heading:"07. Reliability, Accountability & Risk Signals"}
   ];
   const parsedFullReport = parseLoop7ReportSections(latestTruthLoopReport, previewSections);
   if(!items.length){
@@ -5694,6 +5697,8 @@ function renderPaywallFreeFindings(findings){
       .replace(/\s*\[?SOURCE_\d{1,3}\]?\s*/gi, " ")
       .replace(/[ \t]+/g, " ")
       .replace(/\s+([,.;:])/g, "$1")
+      .replace(/\(\s*(?:(?:[,;|/])\s*)*\)/g, "")
+      .replace(/\[\s*(?:(?:[,;|/])\s*)*\]/g, "")
       .replace(/\n[ \t]*/g, "\n")
       .trim();
     const safeBody = escapeHtml(rawText)
