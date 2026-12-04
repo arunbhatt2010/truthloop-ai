@@ -33,7 +33,8 @@ import {
     buildPublicContentPackage
 } from "./PublicContentFetcher.js";
 
-const APIFY_ACTOR_ID = "apisamurai~linkedin-scraper";
+const LINKEDIN_COMPANY_ACTOR_ID = "apisamurai~linkedin-scraper";
+const LINKEDIN_PERSON_ACTOR_ID = "lergassy~linkedin-profile-scraper";
 const APIFY_TIMEOUT_SECONDS = 60;
 const APIFY_MAX_TOTAL_CHARGE_USD = "0.05";
 const X_APIFY_ACTOR_ID = process.env.APIFY_X_ACTOR_ID || "simple.actor~x-profile-posts";
@@ -988,9 +989,10 @@ function findLinkedInUrl({
     const linkedinCandidates = uniqueUrls(candidates)
         .filter(url => detectPlatform(url) === "linkedin");
 
-    // Company page is preferred for company investigations; person profiles remain supported.
-    return linkedinCandidates.find(isLinkedInCompanyUrl) ||
-        linkedinCandidates.find(isLinkedInProfileUrl) || "";
+    // The replacement Actor accepts person profiles only. Prefer a discovered
+    // person profile when both a company page and a person profile are available.
+    return linkedinCandidates.find(isLinkedInProfileUrl) ||
+        linkedinCandidates.find(isLinkedInCompanyUrl) || "";
 }
 
 /* ------------------------------------------------------------
@@ -1519,9 +1521,9 @@ async function fetchGitHubDirect(url = "") {
    ------------------------------------------------------------ */
 
 /* ------------------------------------------------------------
-   APIFY — API SAMURAI UNIVERSAL LINKEDIN COLLECTOR
-   Supports public company pages (/company/) and person profiles (/in/).
-   Normalizes profile/company About, posts and articles into one source.
+   APIFY — LERGASSY LINKEDIN PROFILE SCRAPER (NO COOKIES)
+   Accepts public person profile URLs/identifiers through profileUrls.
+   Company pages are not supported by this Actor.
    ------------------------------------------------------------ */
 
 async function fetchLinkedInFromApify(url = "") {
@@ -1540,29 +1542,53 @@ async function fetchLinkedInFromApify(url = "") {
     }
 
     const isCompanyTarget = isLinkedInCompanyUrl(normalizedUrl);
-    const actorInput = {
-        profileUrls: isCompanyTarget ? [] : [normalizedUrl],
-        companyUrls: isCompanyTarget ? [normalizedUrl] : [],
-        postUrls: [],
-        includePosts: true,
-        maxPostsPerProfile: 20
-    };
+    const actorId = isCompanyTarget
+        ? LINKEDIN_COMPANY_ACTOR_ID
+        : LINKEDIN_PERSON_ACTOR_ID;
+
+    let actorInput;
+    let profileIdentifier = normalizedUrl;
+
+    if (isCompanyTarget) {
+        // Preserve the original company-page Actor and its existing input contract.
+        actorInput = {
+            profileUrls: [],
+            companyUrls: [normalizedUrl],
+            postUrls: [],
+            includePosts: true,
+            maxPostsPerProfile: 20
+        };
+    } else {
+        // Lergassy Actor handles individual public profiles.
+        try {
+            const pathParts = new URL(normalizedUrl).pathname.split("/").filter(Boolean);
+            if (String(pathParts[0] || "").toLowerCase() === "in" && pathParts[1]) {
+                profileIdentifier = pathParts[1];
+            }
+        } catch {}
+
+        actorInput = {
+            profileUrls: [profileIdentifier],
+            includePosts: true
+        };
+    }
 
     const endpoint =
         "https://api.apify.com/v2/acts/" +
-        encodeURIComponent(APIFY_ACTOR_ID) +
+        encodeURIComponent(actorId) +
         "/run-sync-get-dataset-items" +
         `?timeout=${APIFY_TIMEOUT_SECONDS}` +
         "&maxItems=100" +
         `&maxTotalChargeUsd=${APIFY_MAX_TOTAL_CHARGE_USD}`;
 
     console.log("APIFY_LINKEDIN_CALL_START", JSON.stringify({
-        actorId: APIFY_ACTOR_ID,
+        actorId,
         targetType: isCompanyTarget ? "company" : "person",
         linkedinUrl: normalizedUrl,
+        ...(isCompanyTarget ? {} : { profileIdentifier }),
         inputKeys: Object.keys(actorInput),
-        maxPostsPerProfile: actorInput.maxPostsPerProfile,
-        maxItems: 100,
+        includePosts: actorInput.includePosts,
+        ...(isCompanyTarget ? { maxPostsPerProfile: actorInput.maxPostsPerProfile } : {}),
         timeoutSeconds: APIFY_TIMEOUT_SECONDS,
         maxTotalChargeUsd: APIFY_MAX_TOTAL_CHARGE_USD,
         ts: Date.now()
@@ -1584,23 +1610,31 @@ async function fetchLinkedInFromApify(url = "") {
             let errorPayload = null;
             try { errorPayload = JSON.parse(rawBody); } catch {}
             const errorMessage = errorPayload?.error?.message || errorPayload?.message || rawBody.slice(0, 800) || "Unknown Apify error.";
-            console.error("APIFY_LINKEDIN_CALL_ERROR", JSON.stringify({ status: response.status, actorId: APIFY_ACTOR_ID, message: errorMessage }));
-            return { success: false, reason: `API Samurai LinkedIn request failed (${response.status}): ${errorMessage}`, source: null };
+            console.error("APIFY_LINKEDIN_CALL_ERROR", JSON.stringify({ status: response.status, actorId, message: errorMessage }));
+            return { success: false, reason: `LinkedIn Actor request failed (${response.status}): ${errorMessage}`, source: null };
         }
 
         let payload;
         try { payload = JSON.parse(rawBody); }
         catch (parseError) {
-            return { success: false, reason: `API Samurai returned invalid JSON: ${parseError?.message || "parse failed"}`, source: null };
+            return { success: false, reason: `LinkedIn Actor returned invalid JSON: ${parseError?.message || "parse failed"}`, source: null };
         }
 
-        const rows = Array.isArray(payload)
-            ? payload.filter(row => row && typeof row === "object")
+        const candidateRows = Array.isArray(payload)
+            ? payload
             : Array.isArray(payload?.items)
-                ? payload.items.filter(row => row && typeof row === "object")
+                ? payload.items
                 : payload && typeof payload === "object" && (
-                    payload.type || payload.rowType || payload.profileUrl || payload.companyUrl || payload.url || payload.name || payload.fullName
+                    payload.type || payload.rowType || payload.profileUrl || payload.linkedinUrl || payload.url || payload.name || payload.fullName
                 ) ? [payload] : [];
+
+        // The tested Actor may append a { type: "notice" } billing row.
+        // It is run metadata, not LinkedIn profile evidence.
+        const rows = candidateRows.filter(row =>
+            row && typeof row === "object" &&
+            String(row.type || "").toLowerCase() !== "notice" &&
+            !row.notice
+        );
 
         console.log("APIFY_LINKEDIN_RESPONSE_SHAPE", JSON.stringify({
             httpStatus: response.status,
@@ -1611,14 +1645,14 @@ async function fetchLinkedInFromApify(url = "") {
 
         if (!rows.length) {
             console.error("APIFY_LINKEDIN_EMPTY_DATASET", JSON.stringify({
-                actorId: APIFY_ACTOR_ID,
+                actorId,
                 linkedinUrl: normalizedUrl,
                 httpStatus: response.status,
                 responseChars: rawBody.length,
                 responsePreview: rawBody.slice(0, 500),
                 reason: "Actor request returned no dataset rows; HTTP success is not treated as collected LinkedIn evidence."
             }));
-            return { success: false, reason: `API Samurai returned 0 LinkedIn dataset rows (HTTP ${response.status}). The profile/posts were not collected.`, source: null };
+            return { success: false, reason: `LinkedIn Actor returned 0 usable dataset rows (HTTP ${response.status}). The profile/posts were not collected.`, source: null };
         }
 
         const firstText = (...values) => {
@@ -1732,14 +1766,39 @@ async function fetchLinkedInFromApify(url = "") {
             slug: firstText(targetRow?.slug, targetRow?.universalName) || null
         };
 
+        const experienceText = (Array.isArray(targetRow?.experience) ? targetRow.experience : [])
+            .map(item => [
+                firstText(item?.title, item?.role),
+                firstText(item?.company, item?.companyName),
+                firstText(item?.startDate),
+                firstText(item?.endDate),
+                firstText(item?.description)
+            ].filter(Boolean).join(" | "))
+            .filter(Boolean);
+        const educationText = (Array.isArray(targetRow?.education) ? targetRow.education : [])
+            .map(item => [
+                firstText(item?.school, item?.schoolName),
+                firstText(item?.degree, item?.degreeName),
+                firstText(item?.fieldOfStudy),
+                firstText(item?.startDate),
+                firstText(item?.endDate)
+            ].filter(Boolean).join(" | "))
+            .filter(Boolean);
+
         const visibleText = [
             profile.name ? `Name: ${profile.name}` : "",
             profile.headline ? `Headline: ${profile.headline}` : "",
             profile.about ? `About: ${profile.about}` : "",
-            profile.industry ? `Industry: ${profile.industry}` : "",
-            profile.companySize ? `Company size: ${profile.companySize}` : "",
-            profile.employeeCount != null ? `Employees: ${profile.employeeCount}` : "",
-            profile.headquarters ? `Headquarters: ${profile.headquarters}` : "",
+            profile.currentCompany ? `Current company: ${profile.currentCompany}` : "",
+            targetRow?.title ? `Current title: ${targetRow.title}` : "",
+            profile.location ? `Location: ${profile.location}` : "",
+            profile.followersCount != null ? `Followers: ${profile.followersCount}` : "",
+            profile.connectionsCount != null ? `Connections: ${profile.connectionsCount}` : "",
+            ...experienceText.map(item => `Experience: ${item}`),
+            ...educationText.map(item => `Education: ${item}`),
+            ...(Array.isArray(targetRow?.skills) ? targetRow.skills.map(item =>
+                `Skill: ${typeof item === "string" ? item : firstText(item?.name, item?.skill)}`
+            ) : []),
             ...posts.map(row => textOf(row)),
             ...articles.map(row => [titleOf(row), textOf(row)].filter(Boolean).join("\n"))
         ].filter(Boolean).join("\n");
@@ -1752,7 +1811,7 @@ async function fetchLinkedInFromApify(url = "") {
 
         if (!hasSubstantiveProfile && posts.length === 0 && articles.length === 0) {
             console.error("APIFY_LINKEDIN_NO_USABLE_EVIDENCE", JSON.stringify({
-                actorId: APIFY_ACTOR_ID,
+                actorId,
                 linkedinUrl: normalizedUrl,
                 rawRows: rows.length,
                 profileRowFound: Object.keys(targetRow).length > 0,
@@ -1760,7 +1819,7 @@ async function fetchLinkedInFromApify(url = "") {
                 selectedArticles: articles.length,
                 responseTypes: rows.map(row => typeOf(row)).slice(0, 12)
             }));
-            return { success: false, reason: `API Samurai returned ${rows.length} row(s), but none contained usable profile details or post/article content.`, source: null };
+            return { success: false, reason: `LinkedIn Actor returned ${rows.length} row(s), but none contained usable profile details or post/article content.`, source: null };
         }
 
         const source = {
@@ -1787,7 +1846,7 @@ async function fetchLinkedInFromApify(url = "") {
         SOURCE_CACHE.set(targetUrl, source);
 
         console.log("APIFY_LINKEDIN_RESULT_COUNTS", JSON.stringify({
-            actorId: APIFY_ACTOR_ID,
+            actorId,
             targetType: isCompanyTarget ? "company" : "person",
             targetUrl,
             rawRows: rows.length,
@@ -1803,7 +1862,7 @@ async function fetchLinkedInFromApify(url = "") {
         return { success: true, source };
     } catch (error) {
         console.error("APIFY_LINKEDIN_CALL_FAILED", error?.message || "Unknown error");
-        return { success: false, reason: error?.message || "API Samurai LinkedIn fetch failed.", source: null };
+        return { success: false, reason: error?.message || "LinkedIn Actor fetch failed.", source: null };
     }
 }
 
