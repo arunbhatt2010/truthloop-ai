@@ -2400,7 +2400,6 @@ START NEW PATTERN
   Generate your investigation report completely FREE.
   Review your free finding first. Pay only if you choose to unlock
   the complete 8-section HTML report with clickable sources and HTML download.
-  <strong>No payment required to generate your report. One-time payment, no subscription.</strong>
 </div>
 
 
@@ -3077,32 +3076,44 @@ let investigationSource = "";
 let profileCards = [];
 let evidenceSourceRegistry = [];
 
+const LOOP7_FREE_PREVIEW_TITLES = new Set([
+  "01. Identity & Self-Representation",
+  "02. Claims, Commitments & Intentions",
+  "03. Actions & Demonstrated Track Record",
+  "04. Capability & Execution Evidence",
+  "05. Independent Validation & Relationships",
+  "06. Consistency & Evolution Over Time",
+  "07. Reliability, Accountability & Risk Signals"
+]);
+function isEligibleLoop7FreePreview(item){
+  const title = String(item?.title || item?.section || "").replace(/\s+/g, " ").trim();
+  const text = String(item?.text || item?.finding || "").trim();
+  const hasCitations = Array.isArray(item?.sourceIds) && item.sourceIds.some(value =>
+    /^SOURCE_\d{1,3}$/.test(String(value || "").trim().toUpperCase())
+  );
+  return LOOP7_FREE_PREVIEW_TITLES.has(title) && !!text && text.length <= 420 && hasCitations &&
+    !/confidence\s+(?:score|breakdown)|\b(?:score|points)\s*[:=]?\s*\d{1,3}\s*\/\s*\d{1,3}\b/i.test(text);
+}
 function captureLoop7FreeFindings(payload){
   const candidates = Array.isArray(payload?.freeFindingPreviews)
     ? payload.freeFindingPreviews
     : [];
-  // Free previews are limited to Sections 01–07. Section 08 contains the
-  // overall synthesis and confidence assessment and must remain paid-only.
-  const canonicalTitles = new Set([
-    "01. Identity & Self-Representation",
-    "02. Claims, Commitments & Intentions",
-    "03. Actions & Demonstrated Track Record",
-    "04. Capability & Execution Evidence",
-    "05. Independent Validation & Relationships",
-    "06. Consistency & Evolution Over Time",
-    "07. Reliability, Accountability & Risk Signals"
-  ]);
   const seenTitles = new Set();
-  latestTruthLoopFreeFindings = candidates.slice(0, 4).map(item => {
-    const title = String(item?.title || "").replace(/\s+/g, " ").trim();
-    const text = String(item?.text || "").trim();
-    const sourceIds = [...new Set((Array.isArray(item?.sourceIds) ? item.sourceIds : [])
-      .map(value => String(value || "").trim().toUpperCase())
-      .filter(value => /^SOURCE_\d{1,3}$/.test(value)))];
-    if(!canonicalTitles.has(title) || !text || text.length > 420 || !sourceIds.length || seenTitles.has(title)) return null;
-    seenTitles.add(title);
-    return {title, text, sourceIds};
-  }).filter(Boolean);
+  // Filter first, then take four. A stale/invalid Section 08 item must not
+  // occupy a slot and crowd a valid Section 01–07 finding out of the preview.
+  latestTruthLoopFreeFindings = candidates
+    .filter(isEligibleLoop7FreePreview)
+    .slice(0, 4)
+    .map(item => {
+      const title = String(item?.title || "").replace(/\s+/g, " ").trim();
+      const text = String(item?.text || "").trim();
+      const sourceIds = [...new Set((Array.isArray(item?.sourceIds) ? item.sourceIds : [])
+        .map(value => String(value || "").trim().toUpperCase())
+        .filter(value => /^SOURCE_\d{1,3}$/.test(value)))];
+      if(!text || !sourceIds.length || seenTitles.has(title)) return null;
+      seenTitles.add(title);
+      return {title, text, sourceIds};
+    }).filter(Boolean);
   return latestTruthLoopFreeFindings;
 }
 
@@ -4822,7 +4833,6 @@ return `
   Generate your investigation report completely FREE.
   Review your free finding first. Pay only if you choose to unlock
   the complete 8-section HTML report with clickable sources and HTML download.
-  <strong>No payment required to generate your report. One-time payment, no subscription.</strong>
 </div>
     <div class="tl-direct-preview tl-direct-preview-compact" aria-label="What your investigation report includes">
       <div class="tl-direct-preview-title">WHAT YOUR INVESTIGATION CAN REVEAL</div>
@@ -5673,7 +5683,12 @@ function parseLoop7ReportSections(reportText, sections){
 
 
 function renderPaywallFreeFindings(findings){
-  const items = (Array.isArray(findings) ? findings : []).slice(0, 4);
+  // Re-validate at render time as well: localStorage may contain a preview
+  // created by an older deployment that still allowed Section 08.
+  const items = (Array.isArray(findings) ? findings : [])
+    .filter(item => isEligibleLoop7FreePreview(item) &&
+      item.sourceIds.some(sourceId => !!getLoop7EvidenceSource(String(sourceId || "").trim().toUpperCase())))
+    .slice(0, 4);
   const previewSections = [
     {heading:"01. Identity & Self-Representation"},
     {heading:"02. Claims, Commitments & Intentions"},
@@ -5683,7 +5698,10 @@ function renderPaywallFreeFindings(findings){
     {heading:"06. Consistency & Evolution Over Time"},
     {heading:"07. Reliability, Accountability & Risk Signals"}
   ];
-  const parsedFullReport = parseLoop7ReportSections(latestTruthLoopReport, previewSections);
+  // Parse all eight headings to make Section 08 a hard boundary for Section 07,
+  // but only the seven eligible section bodies are ever used by a free card.
+  const reportSectionBoundaries = [...previewSections, {heading:"08. Overall Pattern & Future Readiness"}];
+  const parsedFullReport = parseLoop7ReportSections(latestTruthLoopReport, reportSectionBoundaries);
   if(!items.length){
     return `<section class="tl-strategic-free-findings" aria-label="Free investigation preview">
       <div class="tl-strategic-free-findings-label">INVESTIGATION PREVIEW</div>
@@ -7547,7 +7565,7 @@ profileCards = Array.isArray(restored.profileCards)
   : [];
 latestTruthLoopReport = restored.latestTruthLoopReport || "";
 latestTruthLoopFreeFindings = Array.isArray(restored.latestTruthLoopFreeFindings)
-  ? restored.latestTruthLoopFreeFindings.slice(0, 4)
+  ? restored.latestTruthLoopFreeFindings.filter(isEligibleLoop7FreePreview).slice(0, 4)
   : [];
 investigationSource = restored.investigationSource || "";
 evidenceSourceRegistry = Array.isArray(restored.evidenceSourceRegistry)
