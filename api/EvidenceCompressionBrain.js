@@ -493,6 +493,9 @@ const extractEvidenceText = (source, maxChars = 700, maxSentences = 5) =>
   meaningfulText(
     firstText(
       source?.visibleText,
+      source?.reviewText,
+      source?.pros,
+      source?.cons,
       source?.fullText,
       source?.full_text,
       source?.selftext,
@@ -1123,6 +1126,10 @@ async function loadEvidenceCompressionBrain({
   const xPostsInput = (Array.isArray(xInput?.posts) ? xInput.posts : Array.isArray(xInput?.recentPosts) ? xInput.recentPosts : []);
   const redditPostsInput = [];
 
+  const capterraInput = universalPackage?.capterraEvidence && typeof universalPackage.capterraEvidence === "object" ? universalPackage.capterraEvidence : {};
+  const capterraProducts = Array.isArray(capterraInput.products) ? capterraInput.products.slice(0, 3) : [];
+  const capterraReviews = Array.isArray(capterraInput.reviews) ? capterraInput.reviews.slice(0, 27) : [];
+
   const linkedinPostsInput = selectLinkedInItems(
     postsInput,
     MAX_LINKEDIN_POSTS
@@ -1676,6 +1683,12 @@ async function loadEvidenceCompressionBrain({
       discoveryQuery: source.discoveryQuery || source.searchQuery || null,
       discoveryUrl: source.discoveryUrl || source.searchResultUrl || null,
       independenceStatus: source.independenceStatus || null,
+      productName: source.productName || null,
+      productUrl: source.productUrl || null,
+      reviewId: source.reviewId || null,
+      originalSite: source.originalSite || null,
+      reviewSource: source.reviewSource || null,
+      isIncentivized: source.isIncentivized ?? null,
       duplicateCheck: source.duplicateCheck || null
     });
   }
@@ -1735,6 +1748,42 @@ async function loadEvidenceCompressionBrain({
     sourceRegistry.push({ sourceId: socialPost.sourceId, sourceType: socialPost.sourceType, title: socialPost.title || `${socialPost.platform} post`, url: socialPost.url, date: socialPost.date || null, publishedDate: socialPost.publishedDate || getPublishedDate(socialPost) || socialPost.date || null, collectedAt: socialPost.collectedAt || null });
   }
 
+  for (const product of capterraProducts) {
+    sourceRegistry.push({
+      sourceId: product.id || `capterra-product:${product.productUrl || product.url}`,
+      sourceType: "capterra_product_summary",
+      evidenceStream: "capterra_reviews",
+      title: `${product.productName || "Capterra product"} — product summary`,
+      url: product.productUrl || product.url || null,
+      date: null,
+      publishedDate: null,
+      collectedAt: product.scrapedAt || capterraInput.collectedAt || null,
+      sourceDomain: "capterra.com",
+      sourceRole: "third_party_product_review_summary",
+      originalSite: null
+    });
+  }
+  for (const review of capterraReviews) {
+    sourceRegistry.push({
+      sourceId: review.sourceId || `capterra:${review.reviewId || review.id}`,
+      sourceType: "capterra_review",
+      evidenceStream: "capterra_reviews",
+      title: review.title || `${review.productName || "Product"} customer review`,
+      url: review.reviewUrl || review.url || review.productUrl || null,
+      date: review.reviewDate || null,
+      publishedDate: review.reviewDate || null,
+      collectedAt: review.scrapedAt || review.collectedAt || capterraInput.collectedAt || null,
+      sourceDomain: "capterra.com",
+      sourceRole: "independent_customer_review",
+      productName: review.productName || null,
+      productUrl: review.productUrl || null,
+      reviewId: review.reviewId || review.id || null,
+      originalSite: review.originalSite || null,
+      reviewSource: review.reviewSource || null,
+      isIncentivized: review.isIncentivized ?? null
+    });
+  }
+
   const sourceLinks = [
     ...new Set(
       sourceRegistry
@@ -1765,6 +1814,8 @@ async function loadEvidenceCompressionBrain({
       ) || null,
 
     sourceRegistry,
+    capterraProducts,
+    capterraReviews,
 
     evidenceUniverse: {
       sourceLinks,
@@ -1772,6 +1823,8 @@ async function loadEvidenceCompressionBrain({
 
       websiteSources,
       websiteScraperSources,
+      capterraProducts,
+      capterraReviews,
       websiteTopicCollectionStatus,
 
       linkedinProfile: profile,
@@ -1883,6 +1936,12 @@ async function loadEvidenceCompressionBrain({
       discoveryQuery: source.discoveryQuery || null,
       discoveryUrl: source.discoveryUrl || null,
       independenceStatus: source.independenceStatus || null,
+      productName: source.productName || null,
+      productUrl: source.productUrl || null,
+      reviewId: source.reviewId || null,
+      originalSite: source.originalSite || null,
+      reviewSource: source.reviewSource || null,
+      isIncentivized: source.isIncentivized ?? null,
       duplicateCheck: source.duplicateCheck || null
     }));
 
@@ -2118,12 +2177,16 @@ const redditPostsCompact = buildSocialPostCompact(redditPosts, "reddit", MAX_RED
         ) || null,
       sourceRegistry: compactSourceRegistry,
       sourceLinks: compactSourceLinks,
+      capterraProducts,
+      capterraReviews,
       evidenceUniverse: {
   sourceLinks: compactSourceLinks,
   sourceRegistry: compactSourceRegistry,
 
   websiteSources: website,
   websiteScraperSources: websiteScraper,
+  capterraProducts,
+  capterraReviews,
   websiteTopicCollectionStatus,
   linkedinProfile,
   linkedinPosts: posts,
@@ -2158,6 +2221,8 @@ const redditPostsCompact = buildSocialPostCompact(redditPosts, "reddit", MAX_RED
         linkedinProfileRetained: linkedinProfile ? 1 : 0,
         linkedinPostsRetained: posts.length,
         linkedinArticlesRetained: articles.length,
+        capterraProductsRetained: capterraProducts.length,
+        capterraReviewsRetained: capterraReviews.length,
         githubSourcesRetained: github ? 1 : 0,
         xProfileRetained: xProfileCompact ? 1 : 0, xPostsRetained: xPostsCompact.length,
         redditProfileRetained: redditProfileCompact ? 1 : 0, redditPostsRetained: redditPostsCompact.length,
@@ -2190,6 +2255,7 @@ const redditPostsCompact = buildSocialPostCompact(redditPosts, "reddit", MAX_RED
     linkedinPosts,
     linkedinArticles,
     github: githubEvidence ? [githubEvidence] : [],
+    capterraReviews,
     xPosts
   };
   const familyTextChars = Object.fromEntries(Object.entries(evidenceFamilies).map(([key, items]) => [
@@ -2320,6 +2386,8 @@ if (finalSize > ECB_TRANSPORT_LIMIT || additionalPlatformContentChars > MAX_ADDI
         sourceStreamCounts: {
           pcfWebsite: finalPackage?.evidenceUniverse?.websiteSources?.length || 0,
           cebWebsiteScraper: finalPackage?.evidenceUniverse?.websiteScraperSources?.length || 0,
+          capterraProducts: finalPackage?.evidenceUniverse?.capterraProducts?.length || 0,
+          capterraReviews: finalPackage?.evidenceUniverse?.capterraReviews?.length || 0,
           githubPCF: finalPackage?.evidenceUniverse?.githubEvidence ? 1 : 0,
           linkedinProfile: finalPackage?.evidenceUniverse?.linkedinProfile ? 1 : 0,
           linkedinPosts: finalPackage?.evidenceUniverse?.linkedinPosts?.length || 0,
