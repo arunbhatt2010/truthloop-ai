@@ -3137,28 +3137,26 @@ if (loopLevel === 7) {
     for (const title of canonicalPreviewTitles) {
       const block = String(sectionBlocks.get(title) || "").trim();
       if (!block) continue;
-      const paragraphs = block.split(/\n\s*\n/).map(value => value.trim()).filter(Boolean);
-      const selected = [];
-      const usedIds = new Set();
-      for (const paragraph of paragraphs) {
-        const paragraphIds = [...paragraph.matchAll(/\bSOURCE_\d{1,3}\b/gi)]
+
+      // The report commonly places its SOURCE IDs at the end of a section,
+      // rather than inside each paragraph. Validate citations at section scope
+      // first, then excerpt two existing sentences from that same section.
+      const usedIds = [...new Set(
+        [...block.matchAll(/\bSOURCE_\d{1,3}\b/gi)]
           .map(match => String(match[0] || "").toUpperCase())
-          .filter(id => knownPreviewSourceIds.has(id) && (sectionSourceIds.get(title) || new Set()).has(id));
-        if (!paragraphIds.length) continue;
-        paragraphIds.forEach(id => usedIds.add(id));
-        const cleaned = normalizePreviewText(paragraph).replace(/\s+/g, " ").trim();
-        const sentences = (cleaned.match(/[^.!?।]+[.!?।]?/g) || [])
-          .map(sentence => sentence.trim()).filter(sentence => sentence.length > 20);
-        for (const sentence of sentences) {
-          selected.push(sentence);
-          if (selected.length >= 2) break;
-        }
-        if (selected.length >= 2) break;
-      }
-      if (selected.length < 2 || !usedIds.size) continue;
-      const text = normalizeTwoLinePreview(selected.slice(0, 2).join("\n"));
+          .filter(id => knownPreviewSourceIds.has(id) && (sectionSourceIds.get(title) || new Set()).has(id))
+      )].slice(0, 6);
+      if (!usedIds.length) continue;
+
+      const cleanedBlock = normalizePreviewText(block);
+      const sentences = (cleanedBlock.match(/[^.!?।]+[.!?।]?/g) || [])
+        .map(sentence => sentence.trim())
+        .filter(sentence => sentence.length > 20 && !/^SOURCE_\d{1,3}$/i.test(sentence));
+      if (sentences.length < 2) continue;
+
+      const text = normalizeTwoLinePreview(sentences.slice(0, 2).join("\n"));
       if (!text) continue;
-      fallback.push({title, text, sourceIds:[...usedIds].slice(0, 6)});
+      fallback.push({title, text, sourceIds:usedIds});
       if (fallback.length >= 4) break;
     }
     return fallback;
