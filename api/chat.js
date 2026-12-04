@@ -1005,6 +1005,8 @@ let investigationState = {
           String(loop7Package?.evidenceUniverse?.githubEvidence?.description || "").length +
           String(loop7Package?.evidenceUniverse?.githubEvidence?.content || "").length +
           (Array.isArray(loop7Package?.evidenceUniverse?.xPosts) ? loop7Package.evidenceUniverse.xPosts : []).reduce((sum, source) => sum + String(source?.content || "").length, 0) +
+          (Array.isArray(loop7Package?.evidenceUniverse?.capterraReviews) ? loop7Package.evidenceUniverse.capterraReviews : []).reduce((sum, review) => sum + [review?.title, review?.reviewText, review?.pros, review?.cons, review?.problemsSolved].map(value => String(value || "")).join("\n").length, 0) +
+          (Array.isArray(loop7Package?.evidenceUniverse?.capterraProducts) ? loop7Package.evidenceUniverse.capterraProducts : []).reduce((sum, product) => sum + [product?.productName, product?.description, product?.summary].map(value => String(value || "")).join("\n").length, 0) +
           String(loop7Package?.evidenceUniverse?.linkedinProfile?.headline || "").length +
           String(loop7Package?.evidenceUniverse?.linkedinProfile?.about || "").length +
           String(loop7Package?.evidenceUniverse?.xProfile?.headline || "").length +
@@ -1216,6 +1218,12 @@ let investigationState = {
           xProfilePresent: !!originalEvidenceUniverse.xProfile,
           xPostCount: Array.isArray(originalEvidenceUniverse.xPosts)
             ? originalEvidenceUniverse.xPosts.length : 0,
+          capterraProductCount: Array.isArray(originalEvidenceUniverse.capterraProducts)
+            ? originalEvidenceUniverse.capterraProducts.length : 0,
+          capterraReviewCount: Array.isArray(originalEvidenceUniverse.capterraReviews)
+            ? originalEvidenceUniverse.capterraReviews.length : 0,
+          capterraReviewsWithPermalinks: Array.isArray(originalEvidenceUniverse.capterraReviews)
+            ? originalEvidenceUniverse.capterraReviews.filter(review => !!(review?.reviewUrl || review?.url)).length : 0,
           retainedCanonicalFields: [
             "loop7Package.sourceRegistry",
             "loop7Package.behavioralClusters",
@@ -1224,7 +1232,9 @@ let investigationState = {
             "loop7Package.evidenceUniverse.websiteSources",
             "loop7Package.evidenceUniverse.githubEvidence",
             "loop7Package.evidenceUniverse.xProfile",
-            "loop7Package.evidenceUniverse.xPosts"
+            "loop7Package.evidenceUniverse.xPosts",
+            "loop7Package.evidenceUniverse.capterraProducts",
+            "loop7Package.evidenceUniverse.capterraReviews"
           ],
           omittedDuplicateOrTransportFields: [
             "loop7Package.evidenceUniverse.sourceRegistry",
@@ -1260,8 +1270,15 @@ PRIMARY EVIDENCE BASE: THE SUBJECT'S OFFICIAL WEBSITE
 - First examine the available official-website evidence relevant to each section. Build the core company narrative from what the official website actually states, documents, publishes, or links to.
 - Treat official-website statements as company-published claims or disclosures. A statement on the company's own website is traceable primary evidence of what the company represents publicly; it is not, by itself, independent proof that the claimed outcome occurred.
 
-SUPPORTING PUBLIC SOURCES: LINKEDIN, X, GITHUB AND OTHER EXTERNAL RECORDS
+SUPPORTING PUBLIC SOURCES: LINKEDIN, X, GITHUB, CAPTERRA REVIEWS AND OTHER EXTERNAL RECORDS
 - LinkedIn, X, GitHub and other public-platform records are supporting sources. Use them to corroborate, qualify, challenge or add dated context to website-based claims. They must not silently replace missing official-website evidence or be presented as content found on the website.
+- Capterra customer-review records, when present under compressedEvidencePackage.loop7Package.evidenceUniverse.capterraReviews, are third-party review evidence about the specifically matched product. Examine the actual reviewText, pros, cons, problemsSolved, rating, reviewDate, reviewerRole, usageDuration and incentive fields when present; do not infer missing details.
+- Use Capterra reviews primarily in Section 05, Independent Validation & Relationships, and in other existing sections only when a review directly supports a material product capability, operational issue or dated change. Do not create a ninth section or force reviews into unrelated findings.
+- Attribute each review accurately as a review published on Capterra. If originalSite identifies G2 or another originating platform, disclose that it is a syndicated/originating-site attribution where relevant; do not count the Capterra copy and its stated originating record as two independent reviews or two independent confirmations.
+- Treat review text as an individual reviewer's reported experience, not an audited fact or representative customer survey. Distinguish a single anecdote from repeated themes across distinct review records. Do not extrapolate market-wide satisfaction, retention, adoption, product quality or customer outcomes from a small sample.
+- Preserve the review's product identity boundary. Use reviews only for the exact product matched by the evidence pipeline; do not transfer feedback to another product, the whole company, or a founder personally without direct evidence.
+- Review dates are publication dates only when supplied in the explicit reviewDate field. scrapedAt/collectedAt records collection time, not review publication time. Identify incentivized reviews when the supplied fields say they are incentivized; do not assume incentive status when it is unknown.
+- Capterra product summary/metadata rows establish only the product-page identity and metadata they actually contain. They are not themselves customer testimonials or independent proof of product performance.
 - Supporting sources may directly establish facts about their own records (for example, a dated post, public profile statement, repository, release or contribution). Clearly identify the platform and the exact fact it supports. Do not treat a profile description, post, repository count, star count or platform association alone as proof of company performance or an individual's responsibility.
 - A supporting source may reveal a genuine contradiction with an official-website claim. When it does, show both sides and cite both records. Do not suppress an adverse or positive supporting source because the website is primary.
 - In Section 05, Independent Validation & Relationships, use external records to assess whether a website-published customer, partner, investor, certification or achievement claim is independently corroborated. A company website cannot independently validate its own claim.
@@ -2798,6 +2815,37 @@ if (loopLevel === 7 && String(reply || "").trim()) {
     ]);
     addCitationList(evidenceUniverseForCitation.redditPosts);
 
+    // Capterra review records carry their substantive text in reviewText/pros/cons,
+    // not in the generic content field used by website and social evidence.
+    // Map each review back to its exact canonical sourceRegistry ID.
+    const capterraReviewRecords = Array.isArray(evidenceUniverseForCitation.capterraReviews)
+      ? evidenceUniverseForCitation.capterraReviews : [];
+    for (const review of capterraReviewRecords) {
+      addCitationEvidence(review, [
+        review?.title,
+        review?.reviewText,
+        review?.pros,
+        review?.cons,
+        review?.problemsSolved,
+        review?.rating == null ? "" : `Rating: ${review.rating}`,
+        review?.reviewerRole,
+        review?.usageDuration,
+        review?.isIncentivized == null ? "" : `Incentivized: ${review.isIncentivized}`,
+        review?.originalSite ? `Original site: ${review.originalSite}` : "",
+        review?.reviewSource
+      ]);
+    }
+    const capterraProductRecords = Array.isArray(evidenceUniverseForCitation.capterraProducts)
+      ? evidenceUniverseForCitation.capterraProducts : [];
+    for (const product of capterraProductRecords) {
+      addCitationEvidence(product, [
+        product?.productName,
+        product?.description,
+        product?.summary,
+        product?.category
+      ]);
+    }
+
     const citationEvidence = [...citationEvidenceById.values()];
     const citationProviderSettings =
       LOOP7_PROVIDER_SETTINGS[selectedLoop7Provider] || LOOP7_PROVIDER_SETTINGS.qwen_flash;
@@ -2807,6 +2855,8 @@ if (loopLevel === 7 && String(reply || "").trim()) {
       missingSections: missingCitationSections.length,
       registryIds: citationKnownIds.size,
       sourceRecordsWithContent: citationEvidence.length,
+      capterraReviewRecords: capterraReviewRecords.length,
+      capterraReviewRecordsWithText: capterraReviewRecords.filter(review => !!String(review?.reviewText || review?.pros || review?.cons || "").trim()).length,
       reportChars: String(reply || "").length
     }));
 
@@ -2963,10 +3013,7 @@ if (loopLevel === 7 && String(reply || "").trim()) {
 ========================================== */
 let loop7FreeFindingPreviews = [];
 if (loopLevel === 7) {
-  // The free preview may draw only from Sections 01–07.
-  // Section 08 contains the overall synthesis and confidence assessment,
-  // which must remain exclusively in the paid full report.
-  const allCanonicalReportTitles = [
+  const canonicalPreviewTitles = [
     "01. Identity & Self-Representation",
     "02. Claims, Commitments & Intentions",
     "03. Actions & Demonstrated Track Record",
@@ -2976,11 +3023,7 @@ if (loopLevel === 7) {
     "07. Reliability, Accountability & Risk Signals",
     "08. Overall Pattern & Future Readiness"
   ];
-  // Section 08 is recognized as a hard parsing boundary, but is never eligible
-  // for a free-preview card. This keeps its confidence breakdown out of Section 07.
-  const canonicalPreviewTitles = allCanonicalReportTitles.slice(0, 7);
   const canonicalTitleSet = new Set(canonicalPreviewTitles);
-  const allReportTitleSet = new Set(allCanonicalReportTitles);
   const knownPreviewSourceIds = new Set(
     (Array.isArray(loop7EvidenceSourceIndexCompact) ? loop7EvidenceSourceIndexCompact : [])
       .map(source => String(source?.sourceId || "").trim().toUpperCase())
@@ -2992,26 +3035,16 @@ if (loopLevel === 7) {
   const sectionBlocks = new Map(canonicalPreviewTitles.map(title => [title, ""]));
   let currentSectionTitle = "";
   const normalizeHeadingLine = line => String(line || "")
-    .replace(/<[^>]*>/g, " ")
     .trim()
-    .replace(/^>\s*/, "")
     .replace(/^#{1,6}\s*/, "")
     .replace(/^\*{1,2}/, "")
     .replace(/\*{1,2}\s*$/, "")
-    .replace(/^\s*(?:section|part)\s+/i, "")
-    .replace(/^0?([1-8])\s*[.)\-:|–—]\s*/, "0$1. ")
     .replace(/\s*:\s*$/, "")
-    .replace(/\s+/g, " ")
     .trim();
   for (const line of String(reply || "").split(/\r?\n/)) {
     const normalizedHeading = normalizeHeadingLine(line);
-    const matchedReportTitle = allCanonicalReportTitles.find(title => {
-      const normalized = normalizedHeading.toLocaleLowerCase();
-      const canonical = title.toLocaleLowerCase();
-      return normalized === canonical || normalized.startsWith(canonical + " ") || normalized.startsWith(canonical + ":");
-    });
-    if (matchedReportTitle) {
-      currentSectionTitle = canonicalTitleSet.has(matchedReportTitle) ? matchedReportTitle : "";
+    if (canonicalTitleSet.has(normalizedHeading)) {
+      currentSectionTitle = normalizedHeading;
       continue;
     }
     if (currentSectionTitle) {
@@ -3029,24 +3062,12 @@ if (loopLevel === 7) {
     const from = String(reply || "").indexOf(title);
     if (from < 0) continue;
     let to = String(reply || "").length;
-    for (let next = index + 1; next < allCanonicalReportTitles.length; next++) {
-      const nextAt = String(reply || "").indexOf(allCanonicalReportTitles[next], from + title.length);
+    for (let next = index + 1; next < canonicalPreviewTitles.length; next++) {
+      const nextAt = String(reply || "").indexOf(canonicalPreviewTitles[next], from + title.length);
       if (nextAt >= 0) { to = Math.min(to, nextAt); break; }
     }
     sectionBlocks.set(title, String(reply || "").slice(from + title.length, to));
   }
-
-  console.log("LOOP7_FREE_PREVIEW_SECTION_AUDIT", JSON.stringify(
-    canonicalPreviewTitles.map(title => ({
-      title,
-      reportChars:String(sectionBlocks.get(title) || "").length,
-      citedSourceCount:new Set(
-        [...String(sectionBlocks.get(title) || "").matchAll(/\bSOURCE_\d{1,3}\b/gi)]
-          .map(match => String(match[0] || "").toUpperCase())
-          .filter(id => knownPreviewSourceIds.has(id))
-      ).size
-    }))
-  ));
 
   const sectionSourceIds = new Map();
   for (const title of canonicalPreviewTitles) {
@@ -3069,28 +3090,22 @@ if (loopLevel === 7) {
     .replace(/[ \t]*\n[ \t]*/g, "\n")
     .trim();
 
-  const normalizePreviewCardText = value => {
-    const text = normalizePreviewText(value)
-      .replace(/\bconfidence\s+(?:score|breakdown)\b[^\n]*/gi, "")
-      .replace(/\b(?:total\s+)?score\s*[:=]?\s*\d{1,3}\s*\/?\s*100\b[^\n]*/gi, "")
-      .replace(/\s+/g, " ")
-      .trim();
-    if (!text) return "";
-    let sentences = (text.match(/[^.!?।]+[.!?।]?/g) || [])
-      .map(sentence => sentence.trim())
-      .filter(sentence => sentence.length > 20);
-    if (!sentences.length && text.length > 35) sentences = [text];
-    if (!sentences.length) return "";
+  const normalizeTwoLinePreview = value => {
+    let text = normalizePreviewText(value);
+    let lines = text.split(/\n+/).map(line => line.trim()).filter(Boolean);
+    if (lines.length < 2) {
+      const sentences = text.match(/[^.!?।]+[.!?।]?/g) || [];
+      const cleanSentences = sentences.map(sentence => sentence.trim()).filter(Boolean);
+      if (cleanSentences.length >= 2) lines = cleanSentences.slice(0, 2);
+    }
+    if (lines.length < 2) return "";
     const shorten = line => {
       if (line.length <= 195) return line;
       const trimmed = line.slice(0, 192);
       const lastSpace = trimmed.lastIndexOf(" ");
       return `${trimmed.slice(0, lastSpace > 120 ? lastSpace : 192).trim()}…`;
     };
-    // Two concise sentences are preferred, but one evidence-backed sentence is
-    // still a valid preview. Never suppress an otherwise usable finding solely
-    // because its source section contains only one supported sentence.
-    return sentences.slice(0, 2).map(shorten).join("\n").slice(0, 420).trim();
+    return lines.slice(0, 2).map(shorten).join("\n").slice(0, 420).trim();
   };
 
   const validatePreviewCandidates = candidates => {
@@ -3099,17 +3114,13 @@ if (loopLevel === 7) {
     for (const item of (Array.isArray(candidates) ? candidates : [])) {
       const title = String(item?.title || item?.section || "").replace(/\s+/g, " ").trim();
       if (!canonicalTitleSet.has(title) || seenTitles.has(title)) continue;
-      const text = normalizePreviewCardText(item?.text || item?.finding || "");
+      const text = normalizeTwoLinePreview(item?.text || item?.finding || "");
       if (!text) continue;
       const idsForSection = sectionSourceIds.get(title) || new Set();
-      let sourceIds = [...new Set((Array.isArray(item?.sourceIds) ? item.sourceIds : [])
+      const sourceIds = [...new Set((Array.isArray(item?.sourceIds) ? item.sourceIds : [])
         .map(value => String(value || "").trim().toUpperCase())
         .filter(id => /^SOURCE_\d{1,3}$/.test(id) && knownPreviewSourceIds.has(id) && idsForSection.has(id)))
       ].slice(0, 6);
-      // Some preview-model responses omit sourceIds even though the exact
-      // report section contains verified citations. Reuse only IDs already
-      // cited in that same section; never invent or borrow IDs across sections.
-      if (!sourceIds.length) sourceIds = [...idsForSection].slice(0, 6);
       if (!sourceIds.length) continue;
       seenTitles.add(title);
       accepted.push({title, text, sourceIds});
@@ -3126,47 +3137,33 @@ if (loopLevel === 7) {
     for (const title of canonicalPreviewTitles) {
       const block = String(sectionBlocks.get(title) || "").trim();
       if (!block) continue;
-      const blockSourceIds = [...new Set(
-        [...block.matchAll(/\bSOURCE_\d{1,3}\b/gi)]
-          .map(match => String(match[0] || "").toUpperCase())
-          .filter(id => knownPreviewSourceIds.has(id) && (sectionSourceIds.get(title) || new Set()).has(id))
-      )];
-      if (!blockSourceIds.length) continue;
-
       const paragraphs = block.split(/\n\s*\n/).map(value => value.trim()).filter(Boolean);
       const selected = [];
       const usedIds = new Set();
       for (const paragraph of paragraphs) {
-        // Do not let confidence/scoring material leak into any preview, even
-        // if a malformed report repeats it before the Section 08 heading.
-        if (/confidence\s+(?:score|breakdown)|(?:overall\s+)?score\s*[:=]?\s*\d{1,3}\s*\/?\s*100|source\s+provenance\s+and\s+traceability|relevance\s+and\s+specificity/i.test(paragraph)) continue;
         const paragraphIds = [...paragraph.matchAll(/\bSOURCE_\d{1,3}\b/gi)]
           .map(match => String(match[0] || "").toUpperCase())
           .filter(id => knownPreviewSourceIds.has(id) && (sectionSourceIds.get(title) || new Set()).has(id));
+        if (!paragraphIds.length) continue;
+        paragraphIds.forEach(id => usedIds.add(id));
         const cleaned = normalizePreviewText(paragraph).replace(/\s+/g, " ").trim();
-        if (!cleaned || /^(?:sources?|citations?)\s*:?$/i.test(cleaned)) continue;
         const sentences = (cleaned.match(/[^.!?।]+[.!?।]?/g) || [])
-          .map(sentence => sentence.trim())
-          .filter(sentence => sentence.length > 25 && !/confidence\s+(?:score|breakdown)/i.test(sentence));
-        if (!sentences.length) continue;
-        // Citations may be attached to the paragraph or listed elsewhere in
-        // the same section. If separate, section-level citations remain the
-        // only permitted fallback; IDs from other sections are never used.
-        (paragraphIds.length ? paragraphIds : blockSourceIds).forEach(id => usedIds.add(id));
+          .map(sentence => sentence.trim()).filter(sentence => sentence.length > 20);
         for (const sentence of sentences) {
           selected.push(sentence);
           if (selected.length >= 2) break;
         }
         if (selected.length >= 2) break;
       }
-      if (!selected.length || !usedIds.size) continue;
-      const text = normalizePreviewCardText(selected.slice(0, 2).join("\n"));
+      if (selected.length < 2 || !usedIds.size) continue;
+      const text = normalizeTwoLinePreview(selected.slice(0, 2).join("\n"));
       if (!text) continue;
       fallback.push({title, text, sourceIds:[...usedIds].slice(0, 6)});
       if (fallback.length >= 4) break;
     }
     return fallback;
   };
+
   // Backward compatibility only: strip a legacy inline marker block if an
   // older/cached model response still emits one. New prompts no longer ask for it.
   const legacyStart = "<<<TRUTHLOOP_FREE_PREVIEWS_START>>>";
@@ -3192,7 +3189,7 @@ if (loopLevel === 7) {
 
   if (loop7FreeFindingPreviews.length < 3 && LOOP7_AUXILIARY_MODEL_CALLS_ENABLED) {
     const providerSettings = LOOP7_PROVIDER_SETTINGS[selectedLoop7Provider] || LOOP7_PROVIDER_SETTINGS.qwen_flash;
-    const previewSystemPrompt = `You are preparing TruthLoop AI's FREE PREVIEW from an already completed public-evidence investigation report.\nReturn ONLY a valid JSON array with 1–4 objects. Each object must contain exactly: title, text, sourceIds.\nUse ONLY the seven exact section titles supplied in allowedSectionTitles (Sections 01–07). NEVER return Section 08, Overall Pattern & Future Readiness, any confidence score, or any confidence breakdown. Select distinct, decision-relevant observations that already appear in the completed report. Prefer four different sections.\nEach text should be one or two concise sentences in a sharp investigative-comment style, 20–36 words when the evidence supports that length. A shorter single sentence is acceptable when that is all the cited evidence supports.\nEach sourceIds array must include EVERY SOURCE ID explicitly cited in that same report section that directly supports either sentence of the preview; do not return just one ID when multiple cited sources support the finding. Include multiple IDs when the report provides multiple direct supporting sources, but never add unrelated, weakly related, invented or borrowed citations.\nPreserve the report's exact level of certainty, attribution and limitations. Do not invent a contradiction, risk, achievement, outcome or missing-evidence claim. Do not infer wrongdoing from absence of evidence.\nDo not copy a whole report paragraph; condense its meaning. If fewer than three distinct findings are supportable, return only those supportable. No Markdown fences or commentary.`;
+    const previewSystemPrompt = `You are preparing TruthLoop AI's FREE PREVIEW from an already completed public-evidence investigation report.\nReturn ONLY a valid JSON array with 3–4 objects. Each object must contain exactly: title, text, sourceIds.\nUse only the eight exact section titles supplied in the instructions. Select distinct, decision-relevant observations that already appear in the completed report. Prefer four different sections.\nEach text must be exactly two concise sentences separated by a newline, in a sharp investigative-comment style. Keep each preview to 20–36 words total.\nEach sourceIds array must include EVERY SOURCE ID explicitly cited in that same report section that directly supports either sentence of the preview; do not return just one ID when multiple cited sources support the finding. Include multiple IDs when the report provides multiple direct supporting sources, but never add unrelated, weakly related, invented or borrowed citations.\nPreserve the report's exact level of certainty, attribution and limitations. Do not invent a contradiction, risk, achievement, outcome or missing-evidence claim. Do not infer wrongdoing from absence of evidence.\nDo not copy a whole report paragraph; condense its meaning. If fewer than three distinct findings are supportable, return only those supportable. No Markdown fences or commentary.`;
     const previewUserPayload = {
       allowedSectionTitles: canonicalPreviewTitles,
       completedInvestigationReport: String(reply || "")
