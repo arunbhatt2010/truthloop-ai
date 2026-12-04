@@ -2884,6 +2884,7 @@ async function discoverIndependentCustomerReviews(rootSource, websiteSources, ro
         submittedProductName: target.submittedProductName || null,
         productDiscoveryStatus: productNames.length ? "products_identified_from_strong_first_party_signals" : "no_strong_first_party_product_identity",
         productNames,
+        vendorNameMaySeedExactCapterraProductMatch: !!vendorName,
         productNameEvidence: target.productNameEvidence,
         targetPerPlatform: INDEPENDENT_REVIEW_TARGET_PER_PLATFORM,
         maxActivePlatforms: MAX_ACTIVE_REVIEW_PLATFORMS,
@@ -2907,12 +2908,40 @@ async function discoverIndependentCustomerReviews(rootSource, websiteSources, ro
     const platformSearches = await mapWithConcurrency(INDEPENDENT_REVIEW_PLATFORMS, 4, async platform => {
         try {
             const result = await searchIndependentReviewPlatform(platform, target);
+            const platformReviewCandidates = platform.id === "capterra"
+                ? (Array.isArray(result.hits) ? result.hits : []).flatMap(hit => {
+                    let parsed;
+                    try { parsed = new URL(String(hit?.url || "")); } catch { return []; }
+                    if (!/(^|\.)capterra\.com$/i.test(parsed.hostname) || !/^\/p\/\d+\/[^/]+\/reviews?\/?$/i.test(parsed.pathname)) return [];
+                    let slug = parsed.pathname.split("/").filter(Boolean)[2] || "";
+                    try { slug = decodeURIComponent(slug); } catch { /* retain the raw URL slug */ }
+                    slug = slug.replace(/[-_]+/g, " ").trim();
+                    const title = String(hit?.title || "").trim();
+                    const normalizedSlug = normalizeProductIdentityText(slug, "");
+                    const normalizedTitle = normalizeProductIdentityText(title, "");
+                    const expectedNames = [...(Array.isArray(target.productNames) ? target.productNames : []), ...(target.vendorName ? [target.vendorName] : [])]
+                        .map(value => normalizeProductIdentityText(value, "")).filter(Boolean);
+                    const matchedName = expectedNames.find(name => name === normalizedSlug || name === normalizedTitle ||
+                        (normalizedTitle && normalizedTitle.includes(name) && name.length >= 3));
+                    if (!matchedName) return [];
+                    const productName = (Array.isArray(target.productNames) ? target.productNames : []).find(value =>
+                        normalizeProductIdentityText(value, "") === matchedName) || target.vendorName || slug;
+                    return [{
+                        url: `https://www.capterra.com${parsed.pathname.replace(/\/$/, "")}/`,
+                        productName,
+                        matchedAgainst: matchedName,
+                        identityMatch: "exact_native_capterra_product_slug_or_title_to_first_party_product_or_vendor_name",
+                        discoveryOrigin: hit?.discoveryOrigin || "capterra_native_search"
+                    }];
+                }).slice(0, 3)
+                : [];
             diagnostics.platforms[platform.id] = {
                 queries: result.queries,
                 discoveryStatus: result.discoveryStatus,
                 discoveryPageCount: Number(result.discoveryPageCount || 0),
                 discoveryPages: Array.isArray(result.discoveryPages) ? result.discoveryPages : [],
                 searchHitCount: result.hits.length,
+                ...(platform.id === "capterra" ? { reviewProductCandidates: platformReviewCandidates } : {}),
                 nativeDiscoveryErrors: result.providerErrors,
                 nativeDiscoveryAttempts: result.providerAttempts,
                 fetchedPageCount: 0,
