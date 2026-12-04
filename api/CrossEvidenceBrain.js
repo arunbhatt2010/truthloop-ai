@@ -35,6 +35,9 @@ import {
 
 const LINKEDIN_COMPANY_ACTOR_ID = "apisamurai~linkedin-scraper";
 const LINKEDIN_PERSON_ACTOR_ID = "constructive_calm~linkedin-profile-pro";
+const CAPTERRA_REVIEWS_ACTOR_ID = process.env.APIFY_CAPTERRA_REVIEWS_ACTOR_ID || "rjmacarthy~software-reviews-scraper";
+const CAPTERRA_MAX_REVIEWS_PER_PRODUCT = 9;
+const CAPTERRA_MAX_TOTAL_CHARGE_USD = "0.03";
 const APIFY_TIMEOUT_SECONDS = 60;
 const APIFY_MAX_TOTAL_CHARGE_USD = "0.05";
 const X_APIFY_ACTOR_ID = process.env.APIFY_X_ACTOR_ID || "simple.actor~x-profile-posts";
@@ -1525,6 +1528,110 @@ async function fetchGitHubDirect(url = "") {
    Accepts public person profile URLs/identifiers through profileUrls.
    Company pages are not supported by this Actor.
    ------------------------------------------------------------ */
+
+function normalizeCapterraIdentity(value = "") {
+    return String(value || "").toLowerCase().replace(/&amp;/g, "&")
+        .replace(/[^a-z0-9]+/g, " ").trim().replace(/\s+/g, " ");
+}
+
+function discoverCapterraProductTargets(pcfSources = [], productNames = []) {
+    const allowedNames = (Array.isArray(productNames) ? productNames : [])
+        .map(value => normalizeCapterraIdentity(value)).filter(Boolean);
+    const candidates = [];
+    const add = (rawUrl, productName, sourceRecord) => {
+        let url = "";
+        try { const parsed = new URL(String(rawUrl || "")); if (!/(^|\.)capterra\.com$/i.test(parsed.hostname)) return; url = parsed.href; }
+        catch { return; }
+        const parsed = new URL(url);
+        if (!/^\/p\/\d+\/[^/]+\/reviews?\/?$/i.test(parsed.pathname)) return;
+        const name = String(productName || sourceRecord?.reviewProductName || sourceRecord?.productName || "").trim();
+        const normalizedName = normalizeCapterraIdentity(name);
+        // Fail closed: only a product explicitly named by PCF's first-party product discovery
+        // or its independently verified Capterra review evidence can be sent to the Actor.
+        const nameMatched = normalizedName && (allowedNames.length
+            ? allowedNames.some(candidate => candidate === normalizedName || candidate.includes(normalizedName) || normalizedName.includes(candidate))
+            : sourceRecord?.reviewProductIdentityStatus === "verified");
+        if (!nameMatched) return;
+        const canonical = `https://www.capterra.com${parsed.pathname.replace(/\/$/, "")}/`;
+        if (!candidates.some(item => item.url === canonical)) candidates.push({
+            url: canonical, productName: name,
+            vendorName: sourceRecord?.reviewVendorName || sourceRecord?.vendor || null,
+            discoveredFrom: sourceRecord?.sourceUrl || sourceRecord?.reviewSourcePageUrl || sourceRecord?.url || null
+        });
+    };
+    for (const source of Array.isArray(pcfSources) ? pcfSources : []) {
+        if (!source || typeof source !== "object") continue;
+        const productName = source.reviewProductName || source.productName || source.title || "";
+        add(source.reviewListPageUrl, productName, source);
+        add(source.productUrl, productName, source);
+        add(source.reviewSourcePageUrl, productName, source);
+        add(source.reviewUrl, productName, source);
+        add(source.sourceUrl, productName, source);
+        add(source.canonicalUrl, productName, source);
+        for (const link of [...(Array.isArray(source.links) ? source.links : []), ...(Array.isArray(source.socialLinks) ? source.socialLinks : [])]) {
+            add(typeof link === "string" ? link : (link?.url || link?.href), productName, source);
+        }
+    }
+    return candidates.slice(0, 1);
+}
+
+async function fetchCapterraReviewsFromApify(productTargets = []) {
+    const targets = Array.isArray(productTargets) ? productTargets.slice(0, 1) : [];
+    if (!targets.length) return { success: false, reason: "No first-party-verified Capterra product review URL was discovered.", products: [], reviews: [], targets: [] };
+    const apiToken = process.env.APIFY_API_TOKEN || process.env.APIFY_TOKEN || "";
+    if (!apiToken) return { success: false, reason: "Missing APIFY_API_TOKEN.", products: [], reviews: [], targets };
+    const actorInput = {
+        productUrls: targets.map(item => item.url),
+        maxReviewsPerProduct: CAPTERRA_MAX_REVIEWS_PER_PRODUCT
+    };
+    const endpoint = `https://api.apify.com/v2/acts/${encodeURIComponent(CAPTERRA_REVIEWS_ACTOR_ID)}/run-sync-get-dataset-items?timeout=60&maxItems=${targets.length * (CAPTERRA_MAX_REVIEWS_PER_PRODUCT + 1)}&maxTotalChargeUsd=${CAPTERRA_MAX_TOTAL_CHARGE_USD}`;
+    console.log("CEB_CAPTERRA_ACTOR_DISPATCH", JSON.stringify({ actorId: CAPTERRA_REVIEWS_ACTOR_ID, productUrls: actorInput.productUrls, maxReviewsPerProduct: actorInput.maxReviewsPerProduct, maxTotalChargeUsd: CAPTERRA_MAX_TOTAL_CHARGE_USD }));
+    try {
+        const response = await fetch(endpoint, { method: "POST", headers: { Authorization: `Bearer ${apiToken}`, "Content-Type": "application/json" }, body: JSON.stringify(actorInput) });
+        const raw = await response.text();
+        if (!response.ok) {
+            let payload = {}; try { payload = JSON.parse(raw); } catch {}
+            const reason = payload?.error?.message || payload?.message || raw.slice(0, 500) || `HTTP ${response.status}`;
+            console.warn("CEB_CAPTERRA_ACTOR_FAILED", JSON.stringify({ status: response.status, reason }));
+            return { success: false, reason: String(reason), products: [], reviews: [], targets };
+        }
+        let rows; try { rows = JSON.parse(raw); } catch { return { success: false, reason: "Capterra Actor returned invalid JSON.", products: [], reviews: [], targets }; }
+        if (!Array.isArray(rows)) rows = Array.isArray(rows?.items) ? rows.items : [];
+        const productByUrl = new Map(targets.map(item => [item.url, item]));
+        const products = rows.filter(row => row?.type === "product").filter(row => productByUrl.has(row.productUrl || row.url)).slice(0, targets.length);
+        const seen = new Set();
+        const reviews = rows.filter(row => row && row.type === "review" && row.source === "capterra").filter(row => {
+            const productUrl = row.productUrl || "";
+            const target = productByUrl.get(productUrl);
+            if (!target) return false;
+            const expected = normalizeCapterraIdentity(target.productName);
+            const actual = normalizeCapterraIdentity(row.productName);
+            if (!expected || !actual || (expected !== actual && !actual.includes(expected) && !expected.includes(actual))) return false;
+            const key = String(row.reviewId || row.id || row.reviewUrl || row.url || "");
+            if (!key || seen.has(key)) return false;
+            seen.add(key);
+            return true;
+        }).slice(0, targets.length * CAPTERRA_MAX_REVIEWS_PER_PRODUCT).map(row => ({
+            ...row,
+            source: "capterra",
+            evidenceStream: "capterra_reviews",
+            sourceId: `capterra:${row.reviewId || row.id}`,
+            sourceType: "capterra_review",
+            url: row.reviewUrl || row.url || row.productUrl,
+            collectedAt: row.scrapedAt || new Date().toISOString(),
+            traceabilityStatus: "actor_dataset_item_with_review_permalink",
+            originalSite: row.originalSite || null,
+            reviewSource: row.reviewSource || null
+        }));
+        const matchedProductUrls = new Set(reviews.map(row => row.productUrl));
+        const validProducts = products.filter(product => matchedProductUrls.has(product.productUrl || product.url));
+        console.log("CEB_CAPTERRA_EVIDENCE_AUDIT", JSON.stringify({ actorRows: rows.length, productMetadataRows: products.length, matchedProducts: validProducts.length, reviewRecords: reviews.length, maxReviewsPerProduct: CAPTERRA_MAX_REVIEWS_PER_PRODUCT, sourceUrlsRetained: reviews.filter(row => !!row.reviewUrl).length, traceabilityPreserved: reviews.every(row => !!row.reviewUrl && !!row.reviewId) }));
+        return { success: reviews.length > 0, products: validProducts, reviews, targets, reason: reviews.length ? null : "Actor returned no product-matched review records." };
+    } catch (error) {
+        console.error("CEB_CAPTERRA_ACTOR_EXCEPTION", error?.message || String(error));
+        return { success: false, reason: error?.message || "Capterra Actor request failed.", products: [], reviews: [], targets };
+    }
+}
 
 async function fetchLinkedInFromApify(url = "") {
     const normalizedUrl = normalizeUrl(url);
@@ -3550,6 +3657,7 @@ function buildUniversalPackage({
     githubEvidence = null,
     xEvidence = null,
     redditEvidence = null,
+    capterraEvidence = null,
     signalResult = null,
     crossEvidenceIntelligence = null
 } = {}) {
@@ -3673,7 +3781,9 @@ function buildUniversalPackage({
         universalXEvidence?.sourceUrl,
         ...(universalXEvidence?.posts || []).map(item => item?.url || item?.sourceUrl),
         universalRedditEvidence?.sourceUrl,
-        ...(universalRedditEvidence?.posts || []).map(item => item?.url || item?.sourceUrl)
+        ...(universalRedditEvidence?.posts || []).map(item => item?.url || item?.sourceUrl),
+        ...(Array.isArray(capterraEvidence?.reviews) ? capterraEvidence.reviews.map(item => item?.reviewUrl || item?.url) : []),
+        ...(Array.isArray(capterraEvidence?.products) ? capterraEvidence.products.map(item => item?.productUrl || item?.url) : [])
     ].filter(Boolean);
 
     console.log(
@@ -3689,6 +3799,8 @@ function buildUniversalPackage({
             xPosts: universalXEvidence?.posts?.length || 0,
             redditProfile: !!universalRedditEvidence,
             redditPosts: universalRedditEvidence?.posts?.length || 0,
+            capterraProducts: capterraEvidence?.products?.length || 0,
+            capterraReviews: capterraEvidence?.reviews?.length || 0,
             signalSignals: Object.keys(universalSignals || {}).length,
             compression: false
         })
@@ -3775,6 +3887,16 @@ function buildUniversalPackage({
 
         xEvidence: universalXEvidence,
         redditEvidence: universalRedditEvidence,
+        capterraEvidence: capterraEvidence && typeof capterraEvidence === "object" ? {
+            source: "apify-capterra-reviews-scraper",
+            actorId: CAPTERRA_REVIEWS_ACTOR_ID,
+            products: Array.isArray(capterraEvidence.products) ? capterraEvidence.products : [],
+            reviews: Array.isArray(capterraEvidence.reviews) ? capterraEvidence.reviews.slice(0, 27) : [],
+            targets: Array.isArray(capterraEvidence.targets) ? capterraEvidence.targets : [],
+            collectedAt: new Date().toISOString(),
+            status: capterraEvidence.success ? "collected" : "unavailable",
+            reason: capterraEvidence.reason || null
+        } : { source: "apify-capterra-reviews-scraper", products: [], reviews: [], targets: [], status: "unavailable", reason: "No Capterra collection result." },
 
         sourceLinks:
             [...new Set(allSourceUrls)],
@@ -3911,6 +4033,8 @@ console.log(
 
     let websiteSources = [];
     let publicWebSearch = {};
+    let pcfReviewDiscovery = {};
+    let capterraEvidence = { success: false, products: [], reviews: [], targets: [], reason: "Not yet collected." };
     let websiteScraperSources = [];
     let websiteTopicCollectionStatus = {};
     let linkedinSource = null;
@@ -3970,6 +4094,7 @@ console.log(
 
         if (linkedinPcfResult?.success) {
             linkedinPcfSources = Array.isArray(linkedinPcfResult.sources) ? linkedinPcfResult.sources : [];
+            pcfReviewDiscovery = linkedinPcfResult.independentReviewDiscovery || {};
             websiteSources = linkedinPcfSources.filter(source =>
                 (source?.sourcePlatform || source?.platform || detectPlatform(source?.sourceUrl || source?.canonicalUrl || "")) === "website"
             );
@@ -4118,6 +4243,7 @@ console.log(
             if (websiteResult?.success) {
                 websiteSources = websiteResult.sources || [];
                 publicWebSearch = websiteResult.publicWebSearch || {};
+                pcfReviewDiscovery = websiteResult.independentReviewDiscovery || {};
             } else {
                 return buildPrimaryInvestigationFailure({
                     url: primaryUrl,
@@ -4273,6 +4399,21 @@ console.log(
     }
 
     /* ------------------------------------------------------------
+       CAPTERRA REVIEWS — PCF-DISCOVERED PRODUCT URLS ONLY
+       The Actor never receives a guessed product URL. It runs only when
+       PCF has already exposed an exact Capterra review page tied to its
+       first-party product-name discovery evidence.
+       ------------------------------------------------------------ */
+    const pcfProductNames = Array.isArray(pcfReviewDiscovery?.productNames) ? pcfReviewDiscovery.productNames : [];
+    const capterraTargets = discoverCapterraProductTargets(websiteSources, pcfProductNames);
+    if (capterraTargets.length) {
+        capterraEvidence = await fetchCapterraReviewsFromApify(capterraTargets);
+    } else {
+        capterraEvidence = { success: false, products: [], reviews: [], targets: [], reason: "PCF did not expose a verified Capterra product review URL for a discovered product." };
+        console.log("CEB_CAPTERRA_ACTOR_SKIPPED", JSON.stringify({ reason: capterraEvidence.reason, pcfProductNames: pcfProductNames.slice(0, 5), pcfCapterraReviewSources: websiteSources.filter(source => /capterra/i.test(String(source?.reviewPlatform || source?.sourcePlatform || source?.platform || ""))).length }));
+    }
+
+    /* ------------------------------------------------------------
        LINKEDIN APIFY COLLECTION
        One API Samurai Actor call supports either a company page or a person profile.
        It normalizes profile/About, posts and articles for the Universal Package.
@@ -4379,6 +4520,7 @@ console.log(
             githubEvidence,
             xEvidence,
             redditEvidence,
+            capterraEvidence,
             signalResult,
             crossEvidenceIntelligence: signalResult?.crossEvidenceIntelligence || null
         });
