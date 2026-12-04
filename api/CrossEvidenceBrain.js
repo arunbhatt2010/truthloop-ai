@@ -4405,12 +4405,28 @@ console.log(
        first-party product-name discovery evidence.
        ------------------------------------------------------------ */
     const pcfProductNames = Array.isArray(pcfReviewDiscovery?.productNames) ? pcfReviewDiscovery.productNames : [];
-    const capterraTargets = discoverCapterraProductTargets(websiteSources, pcfProductNames);
+    const pcfCapterraCandidates = Array.isArray(pcfReviewDiscovery?.platforms?.capterra?.reviewProductCandidates)
+        ? pcfReviewDiscovery.platforms.capterra.reviewProductCandidates : [];
+    const pcfCapterraCandidateSources = pcfCapterraCandidates
+        .filter(candidate => candidate?.identityMatch && candidate?.url && candidate?.productName)
+        .map(candidate => ({
+            reviewListPageUrl: candidate.url,
+            reviewProductName: candidate.productName,
+            reviewProductIdentityStatus: "verified",
+            reviewProductIdentityBasis: candidate.identityMatch,
+            sourceUrl: candidate.url,
+            platform: "capterra",
+            sourcePlatform: "capterra"
+        }));
+    const capterraTargets = discoverCapterraProductTargets(
+        [...websiteSources, ...pcfCapterraCandidateSources],
+        pcfProductNames
+    );
     if (capterraTargets.length) {
         capterraEvidence = await fetchCapterraReviewsFromApify(capterraTargets);
     } else {
         capterraEvidence = { success: false, products: [], reviews: [], targets: [], reason: "PCF did not expose a verified Capterra product review URL for a discovered product." };
-        console.log("CEB_CAPTERRA_ACTOR_SKIPPED", JSON.stringify({ reason: capterraEvidence.reason, pcfProductNames: pcfProductNames.slice(0, 5), pcfCapterraReviewSources: websiteSources.filter(source => /capterra/i.test(String(source?.reviewPlatform || source?.sourcePlatform || source?.platform || ""))).length }));
+        console.log("CEB_CAPTERRA_ACTOR_SKIPPED", JSON.stringify({ reason: capterraEvidence.reason, pcfProductNames: pcfProductNames.slice(0, 5), pcfVendorName: pcfReviewDiscovery?.vendorName || null, pcfCapterraCandidateCount: pcfCapterraCandidates.length, pcfCapterraReviewSources: websiteSources.filter(source => /capterra/i.test(String(source?.reviewPlatform || source?.sourcePlatform || source?.platform || ""))).length }));
     }
 
     /* ------------------------------------------------------------
