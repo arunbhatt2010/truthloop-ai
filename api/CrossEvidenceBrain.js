@@ -589,6 +589,10 @@ async function fetchWebsiteEvidence(primaryUrl) {
         sourceUrl: normalizedUrl,
         publicWebSearch: rawPackage?.webSearchDiscovery || {},
         websiteDiscovery: rawPackage?.websiteDiscovery || {},
+        // Preserve PCF's first-party product identity and native review-platform
+        // discovery diagnostics. CEB needs this exact handoff to validate the
+        // Capterra product URL before dispatching the capped Apify actor.
+        independentReviewDiscovery: rawPackage?.independentReviewDiscovery || {},
         sources
     };
 }
@@ -4407,6 +4411,13 @@ console.log(
     const pcfProductNames = Array.isArray(pcfReviewDiscovery?.productNames) ? pcfReviewDiscovery.productNames : [];
     const pcfCapterraCandidates = Array.isArray(pcfReviewDiscovery?.platforms?.capterra?.reviewProductCandidates)
         ? pcfReviewDiscovery.platforms.capterra.reviewProductCandidates : [];
+    console.log("CEB_PCF_REVIEW_DISCOVERY_HANDOFF", JSON.stringify({
+        available: !!Object.keys(pcfReviewDiscovery || {}).length,
+        vendorName: pcfReviewDiscovery?.vendorName || null,
+        productNames: pcfProductNames.slice(0, 5),
+        capterraCandidateCount: pcfCapterraCandidates.length,
+        capterraDiscoveryStatus: pcfReviewDiscovery?.platforms?.capterra?.discoveryStatus || null
+    }));
     const pcfCapterraCandidateSources = pcfCapterraCandidates
         .filter(candidate => candidate?.identityMatch && candidate?.url && candidate?.productName)
         .map(candidate => ({
