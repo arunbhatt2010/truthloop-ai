@@ -1887,11 +1887,9 @@ async function fetchExternalSearchEvidence(hits, rootUrl) {
 
 // ------------------------------------------------------------
 // INDEPENDENT CUSTOMER REVIEW DISCOVERY
-// Company/product URL -> discover strong first-party product identities ->
-// discover directly on ten review platforms -> fetch original review pages ->
-// validate the submitted website/product identity -> preserve review records.
-// Google/Bing/DuckDuckGo remain reserved for ordinary website evidence search;
-// they are never used to discover independent customer-review pages.
+// Company/product URL -> discover first-party product identities -> find exact
+// product review URLs on platform-native pages (with a bounded three-engine
+// Capterra URL fallback) -> fetch original review pages -> validate identity.
 // ------------------------------------------------------------
 function normalizeReviewName(value = "") {
     return htmlToPlainText(String(value || ""))
@@ -1943,13 +1941,26 @@ function isIndustryCategoryName(value = "") {
 function isIndustryOrUseCaseUrl(value = "") {
     const segments = getPathSegmentsWithoutLocale(value).map(segment => segment.toLowerCase());
     if (!segments.length) return false;
+
+    // Route nouns are not industry labels. Passing "products", "software",
+    // "platform" or "app" into isIndustryCategoryName() normalized them to an
+    // empty string (because that helper strips generic product vocabulary),
+    // which made the empty value look like an industry category and rejected
+    // every otherwise-valid product route. Exclude known route segments before
+    // testing the remaining path labels for actual industry/use-case categories.
+    const routeSegments = /^(?:products?|software|apps?|platforms?|solutions?|features?|services?|resources?)$/;
+
     if (segments.some(segment => /^(?:industr(?:y|ies)|use[-_]?cases?|sectors?|by[-_]?industry|customer[-_]?stories)$/.test(segment))) return true;
+
     const solutionIndex = segments.findIndex(segment => /^(?:solution|solutions)$/.test(segment));
     if (solutionIndex >= 0) {
         const solutionLabel = segments[solutionIndex + 1] || "";
-        if (isIndustryCategoryName(solutionLabel)) return true;
+        if (solutionLabel && !routeSegments.test(solutionLabel) && isIndustryCategoryName(solutionLabel)) return true;
     }
-    return segments.some(segment => isIndustryCategoryName(segment));
+
+    return segments
+        .filter(segment => !routeSegments.test(segment))
+        .some(segment => isIndustryCategoryName(segment));
 }
 
 function isBrandSpecificSolution(url = "", label = "", company = "") {
@@ -2020,6 +2031,19 @@ function discoverWebsiteProductCandidates(sources = [], rootSource = {}, rootUrl
                 const slug = index >= 0 ? segments[index + 1] : "";
                 if (slug) add(slug.replace(/[-_]+/g, " ").replace(/\b\w/g, c => c.toUpperCase()), { ...source, sourceUrl: linkUrl }, 70, "first_party_product_url_slug");
             }
+
+            // Some SaaS sites expose product pages through named navigation routes
+            // such as /platform/<name>, /app/<name>, or /<brand>-<product>, rather
+            // than a literal /products/ route. Accept only concise, non-generic
+            // anchor labels that carry an explicit product cue or map to a
+            // product-like first-party path; generic navigation is rejected by add().
+            const cleanLinkLabel = normalizeReviewName(link.text || "");
+            const pathLooksProductSpecific = /\/(?:platform|app|apps|product|products|software|solutions?)\/[^/?#]+/i.test(linkUrl);
+            const labelHasProductCue = /\b(?:product|platform|app|software|workspace|suite)\b/i.test(String(link.text || ""));
+            if (!explicitProductPath && !brandedSolutionPath && cleanLinkLabel && cleanLinkLabel.length <= 55 &&
+                (pathLooksProductSpecific || labelHasProductCue) && !isIndustryOrUseCaseUrl(linkUrl)) {
+                add(cleanLinkLabel, { ...source, sourceUrl: linkUrl }, 52, "first_party_named_product_navigation_link");
+            }
         }
     }
 
@@ -2053,6 +2077,31 @@ function discoverWebsiteProductCandidates(sources = [], rootSource = {}, rootUrl
             const slug = index >= 0 ? segments[index + 1] : solutionIndex >= 0 ? segments[solutionIndex + 1] : "";
             if (slug && !isGenericProductName(slug.replace(/[-_]+/g, " ")) && !isIndustryCategoryName(slug)) {
                 add(slug.replace(/[-_]+/g, " ").replace(/\b\w/g, c => c.toUpperCase()), source, 70, "first_party_product_url_slug");
+            }
+        }
+    }
+
+    // Capture explicit product declarations from first-party page copy.
+    // These are weaker than product URLs/navigation and therefore receive a
+    // lower score; arbitrary nouns from marketing copy are never promoted.
+    const declarationPatterns = [
+        /\b(?:our|the)\s+(?:flagship\s+)?product\s+(?:is|called|named)\s+([A-Z][A-Za-z0-9&.+ -]{1,48})/g,
+        /\b(?:introducing|meet|discover)\s+([A-Z][A-Za-z0-9&.+ -]{1,48}?)(?=[.!?;,]|\s+(?:for|that|which|with|to)\b)/g,
+        /\b([A-Z][A-Za-z0-9&.+ -]{1,42})\s+is\s+(?:our|the)\s+(?:product|platform|software|app)\b/g
+    ];
+    for (const source of firstParty) {
+        const pageText = [source.title, source.ogTitle, source.description,
+            ...(Array.isArray(source.headings) ? source.headings.slice(0, 12) : []),
+            String(source.visibleText || "").slice(0, 12000)]
+            .filter(Boolean).join("\n");
+        for (const pattern of declarationPatterns) {
+            pattern.lastIndex = 0;
+            let match;
+            let count = 0;
+            while ((match = pattern.exec(pageText)) && count < 8) {
+                const declaredName = String(match[1] || "").replace(/\s+/g, " ").trim();
+                add(declaredName, source, 28, "first_party_explicit_product_declaration");
+                count++;
             }
         }
     }
@@ -2869,14 +2918,129 @@ function buildIndependentReviewTarget(rootSource = {}, websiteSources = [], root
     };
 }
 
+// A Capterra URL is eligible only when its real product ID/review path is
+// present and its product slug/title matches a first-party product identity.
+// Search results are discovery leads; the original Capterra URL is preserved.
+function buildVerifiedCapterraProductCandidate(hit = {}, target = {}, sourceType = "capterra_native_search") {
+    let parsed;
+    try { parsed = new URL(String(hit?.url || "")); } catch { return null; }
+    if (!/(^|\.)capterra\.com$/i.test(parsed.hostname)) return null;
+    if (!/^\/p\/\d+\/[^/]+\/reviews?\/?$/i.test(parsed.pathname)) return null;
+
+    const pathParts = parsed.pathname.split("/").filter(Boolean);
+    let slug = pathParts[2] || "";
+    try { slug = decodeURIComponent(slug); } catch { /* keep raw slug */ }
+    slug = slug.replace(/[-_]+/g, " ").trim();
+    const normalizedSlug = normalizeProductIdentityText(slug, "");
+    const normalizedTitle = normalizeProductIdentityText(hit?.title || "", "");
+    const expectedProducts = [
+        ...(Array.isArray(target?.productNames) ? target.productNames : []),
+        ...(target?.submittedProductName ? [target.submittedProductName] : [])
+    ].map(value => String(value || "").trim()).filter(Boolean);
+
+    for (const productName of expectedProducts) {
+        const expected = normalizeProductIdentityText(productName, "");
+        if (!expected || expected.length < 3) continue;
+        const exactSlug = expected === normalizedSlug;
+        const exactTitle = expected === normalizedTitle;
+        const titleContainsProduct = normalizedTitle.startsWith(`${expected} `) || normalizedTitle.includes(` ${expected} `);
+        const slugContainsProduct = normalizedSlug.startsWith(`${expected} `) || normalizedSlug.includes(` ${expected} `);
+        if (!(exactSlug || exactTitle || titleContainsProduct || slugContainsProduct)) continue;
+        return {
+            url: `https://www.capterra.com${parsed.pathname.replace(/\/$/, "")}/`,
+            productName,
+            matchedAgainst: expected,
+            identityMatch: "first_party_product_name_matches_capterra_product_slug_or_title",
+            discoveryOrigin: hit?.discoveryOrigin || sourceType,
+            discoverySourceType: sourceType,
+            sourceResultTitle: String(hit?.title || "").slice(0, 300) || null
+        };
+    }
+    return null;
+}
+
+function discoverFirstPartyCapterraLinks(websiteSources = [], target = {}) {
+    const candidates = [];
+    for (const source of Array.isArray(websiteSources) ? websiteSources : []) {
+        if (!source || source.fetchFailure) continue;
+        const sourceUrl = source.sourceUrl || source.canonicalUrl || "";
+        if (!sourceUrl || !isSameHost(sourceUrl, target.rootUrl || "")) continue;
+        const links = [
+            ...(Array.isArray(source.linkTexts) ? source.linkTexts : []),
+            ...(Array.isArray(source.links) ? source.links.map(url => ({ url, text: "" })) : [])
+        ];
+        for (const link of links) {
+            const url = typeof link === "string" ? link : link?.url || link?.href || "";
+            if (!url) continue;
+            const candidate = buildVerifiedCapterraProductCandidate({
+                url, title: typeof link === "object" ? link.text || link.title || "" : "",
+                discoveryOrigin: "first_party_website_outbound_link"
+            }, target, "first_party_website_outbound_link");
+            if (candidate) candidates.push(candidate);
+        }
+    }
+    const unique = new Map(candidates.map(item => [item.url, item]));
+    return [...unique.values()].slice(0, 3);
+}
+
+async function discoverCapterraProductsViaSearchEngines(target = {}) {
+    const productNames = [
+        ...(Array.isArray(target.productNames) ? target.productNames : []),
+        ...(target.submittedProductName ? [target.submittedProductName] : [])
+    ].map(value => String(value || "").trim()).filter(Boolean);
+    const diagnostics = { enabled: true, queries: [], providerCounts: {}, providerErrors: {}, candidateCount: 0 };
+    if (!productNames.length) {
+        diagnostics.enabled = false;
+        diagnostics.reason = "NO_FIRST_PARTY_PRODUCT_IDENTITY";
+        return { hits: [], candidates: [], diagnostics };
+    }
+
+    // Keep this fallback bounded: one product query initially; a second product
+    // is searched only if the first query yields no verified Capterra URL.
+    const productQueries = productNames.slice(0, 2);
+    const providers = [
+        ["duckduckgo", searchWithDuckDuckGo],
+        ["bing", searchWithBingHtml],
+        ["google", searchWithGoogleHtml]
+    ];
+    const allHits = [];
+    for (const productName of productQueries) {
+        const query = `site:capterra.com/p/ \"${productName.replace(/[\"\\]/g, " ")}\" reviews`;
+        diagnostics.queries.push(query);
+        const results = await Promise.allSettled(providers.map(([, search]) => search(query)));
+        results.forEach((result, index) => {
+            const provider = providers[index][0];
+            if (result.status === "fulfilled") {
+                diagnostics.providerCounts[provider] = (diagnostics.providerCounts[provider] || 0) + result.value.length;
+                allHits.push(...result.value.map(hit => ({ ...hit, discoveryOrigin: "three_search_engine_capterra_fallback" })));
+            } else {
+                diagnostics.providerErrors[provider] = (diagnostics.providerErrors[provider] || 0) + 1;
+            }
+        });
+        const candidates = allHits
+            .map(hit => buildVerifiedCapterraProductCandidate(hit, target, "three_search_engine_capterra_fallback"))
+            .filter(Boolean);
+        if (candidates.length) break;
+    }
+    const hitMap = new Map();
+    for (const hit of allHits) {
+        const candidate = buildVerifiedCapterraProductCandidate(hit, target, "three_search_engine_capterra_fallback");
+        if (candidate && !hitMap.has(candidate.url)) hitMap.set(candidate.url, { ...hit, url: candidate.url, productCandidate: candidate });
+    }
+    const hits = [...hitMap.values()].slice(0, MAX_REVIEW_SEARCH_HITS_PER_PLATFORM);
+    diagnostics.candidateCount = hits.length;
+    return { hits, candidates: hits.map(hit => hit.productCandidate), diagnostics };
+}
+
 async function discoverIndependentCustomerReviews(rootSource, websiteSources, rootUrl) {
     const target = buildIndependentReviewTarget(rootSource || {}, websiteSources, rootUrl);
     const vendorName = target.vendorName || "";
     const productNames = target.productNames || [];
     const diagnostics = {
         enabled: true,
-        discoveryArchitecture: "platform_native_independent_review_adapters",
-        searchEngineDependency: false,
+        discoveryArchitecture: "platform_native_review_adapters_with_capterra_search_fallback",
+        searchEngineDependency: true,
+        searchEngineScope: "capterra_product_url_fallback_only_after_native_candidate_miss",
         platformsEvaluated: INDEPENDENT_REVIEW_PLATFORMS.map(platform => platform.id),
         targetScope: target.scope,
         submittedWebsiteDomain: target.websiteHost || null,
@@ -2886,6 +3050,15 @@ async function discoverIndependentCustomerReviews(rootSource, websiteSources, ro
         productNames,
         vendorNameMaySeedExactCapterraProductMatch: !!vendorName,
         productNameEvidence: target.productNameEvidence,
+        productIdentityInputAudit: {
+            firstPartyWebsiteSourceCount: (Array.isArray(websiteSources) ? websiteSources : []).filter(source => source && !source.fetchFailure && isSameHost(source.sourceUrl || source.canonicalUrl || "", rootUrl)).length,
+            productCandidateCountReturned: target.productNameEvidence.length,
+            productCandidates: target.productNameEvidence.slice(0, 8),
+            rootPageTitle: cleanText(rootSource?.title || rootSource?.ogTitle || "", 240) || null,
+            rootPageDescriptionPresent: !!String(rootSource?.description || "").trim(),
+            rootPageHeadingCount: Array.isArray(rootSource?.headings) ? rootSource.headings.length : 0,
+            rootPageVisibleTextChars: String(rootSource?.visibleText || rootSource?.content || "").length
+        },
         targetPerPlatform: INDEPENDENT_REVIEW_TARGET_PER_PLATFORM,
         maxActivePlatforms: MAX_ACTIVE_REVIEW_PLATFORMS,
         platforms: {},
@@ -2903,45 +3076,72 @@ async function discoverIndependentCustomerReviews(rootSource, websiteSources, ro
         return { sources: [], diagnostics };
     }
 
-    // Evaluate all ten through their own public discovery routes. No review
-    // query is sent to Google, Bing, DuckDuckGo, or any third-party aggregator.
+    // Capterra product discovery uses three bounded routes in order: an exact
+    // first-party outbound review link, Capterra's native search, then a bounded
+    // Google/Bing/DuckDuckGo fallback for an exact first-party product name.
+    // Search snippets are never evidence; only exact Capterra product review URLs
+    // with a matching first-party product identity are handed to CEB.
     const platformSearches = await mapWithConcurrency(INDEPENDENT_REVIEW_PLATFORMS, 4, async platform => {
         try {
             const result = await searchIndependentReviewPlatform(platform, target);
-            const platformReviewCandidates = platform.id === "capterra"
-                ? (Array.isArray(result.hits) ? result.hits : []).flatMap(hit => {
-                    let parsed;
-                    try { parsed = new URL(String(hit?.url || "")); } catch { return []; }
-                    if (!/(^|\.)capterra\.com$/i.test(parsed.hostname) || !/^\/p\/\d+\/[^/]+\/reviews?\/?$/i.test(parsed.pathname)) return [];
-                    let slug = parsed.pathname.split("/").filter(Boolean)[2] || "";
-                    try { slug = decodeURIComponent(slug); } catch { /* retain the raw URL slug */ }
-                    slug = slug.replace(/[-_]+/g, " ").trim();
-                    const title = String(hit?.title || "").trim();
-                    const normalizedSlug = normalizeProductIdentityText(slug, "");
-                    const normalizedTitle = normalizeProductIdentityText(title, "");
-                    const expectedNames = [...(Array.isArray(target.productNames) ? target.productNames : []), ...(target.vendorName ? [target.vendorName] : [])]
-                        .map(value => normalizeProductIdentityText(value, "")).filter(Boolean);
-                    const matchedName = expectedNames.find(name => name === normalizedSlug || name === normalizedTitle ||
-                        (normalizedTitle && normalizedTitle.includes(name) && name.length >= 3));
-                    if (!matchedName) return [];
-                    const productName = (Array.isArray(target.productNames) ? target.productNames : []).find(value =>
-                        normalizeProductIdentityText(value, "") === matchedName) || target.vendorName || slug;
-                    return [{
-                        url: `https://www.capterra.com${parsed.pathname.replace(/\/$/, "")}/`,
-                        productName,
-                        matchedAgainst: matchedName,
-                        identityMatch: "exact_native_capterra_product_slug_or_title_to_first_party_product_or_vendor_name",
-                        discoveryOrigin: hit?.discoveryOrigin || "capterra_native_search"
-                    }];
-                }).slice(0, 3)
-                : [];
+            let platformReviewCandidates = [];
+            let reviewHits = Array.isArray(result.hits) ? [...result.hits] : [];
+            let searchEngineFallback = null;
+
+            if (platform.id === "capterra") {
+                const firstPartyCandidates = discoverFirstPartyCapterraLinks(websiteSources, target);
+                platformReviewCandidates = reviewHits
+                    .map(hit => buildVerifiedCapterraProductCandidate(hit, target, "capterra_native_search"))
+                    .filter(Boolean);
+
+                if (!platformReviewCandidates.length && !firstPartyCandidates.length) {
+                    searchEngineFallback = await discoverCapterraProductsViaSearchEngines(target);
+                    for (const hit of searchEngineFallback.hits) reviewHits.push(hit);
+                }
+                platformReviewCandidates = [
+                    ...firstPartyCandidates,
+                    ...platformReviewCandidates,
+                    ...(searchEngineFallback?.candidates || [])
+                ];
+
+                // Preserve order and one URL per product. First-party outbound
+                // links take precedence over native/search-engine discoveries.
+                const candidateMap = new Map();
+                for (const candidate of platformReviewCandidates) {
+                    if (candidate?.url && !candidateMap.has(candidate.url)) candidateMap.set(candidate.url, candidate);
+                }
+                platformReviewCandidates = [...candidateMap.values()].slice(0, 3);
+
+                const hitMap = new Map();
+                for (const hit of reviewHits) {
+                    const url = normalizeUrl(hit?.url || "");
+                    if (url && !hitMap.has(url)) hitMap.set(url, hit);
+                }
+                for (const candidate of platformReviewCandidates) {
+                    if (!hitMap.has(candidate.url)) hitMap.set(candidate.url, {
+                        url: candidate.url, title: candidate.productName, snippet: "First-party-linked or identity-matched Capterra product review page",
+                        discoveryOrigin: candidate.discoveryOrigin, productCandidate: candidate
+                    });
+                }
+                reviewHits = [...hitMap.values()];
+            }
+
             diagnostics.platforms[platform.id] = {
                 queries: result.queries,
-                discoveryStatus: result.discoveryStatus,
+                discoveryStatus: platform.id === "capterra" && platformReviewCandidates.length
+                    ? "verified_capterra_product_review_url_found"
+                    : (result.discoveryStatus || "native_discovery_no_candidates"),
                 discoveryPageCount: Number(result.discoveryPageCount || 0),
                 discoveryPages: Array.isArray(result.discoveryPages) ? result.discoveryPages : [],
-                searchHitCount: result.hits.length,
-                ...(platform.id === "capterra" ? { reviewProductCandidates: platformReviewCandidates } : {}),
+                searchHitCount: reviewHits.length,
+                ...(platform.id === "capterra" ? {
+                    reviewProductCandidates: platformReviewCandidates,
+                    firstPartyReviewLinkCandidateCount: discoverFirstPartyCapterraLinks(websiteSources, target).length,
+                    searchEngineFallback: searchEngineFallback?.diagnostics || {
+                        enabled: false,
+                        reason: firstPartyCandidates.length ? "first_party_outbound_review_link_found" : "native_candidate_found"
+                    }
+                } : {}),
                 nativeDiscoveryErrors: result.providerErrors,
                 nativeDiscoveryAttempts: result.providerAttempts,
                 fetchedPageCount: 0,
@@ -2949,9 +3149,11 @@ async function discoverIndependentCustomerReviews(rootSource, websiteSources, ro
                 productMismatchCount: 0,
                 retainedReviewCount: 0,
                 selectedForInvestigation: false,
-                status: result.hits.length ? "native_discovery_candidates_found" : (result.discoveryStatus || "native_discovery_no_candidates")
+                status: platformReviewCandidates.length && platform.id === "capterra"
+                    ? "verified_product_review_candidates_found"
+                    : (reviewHits.length ? "native_discovery_candidates_found" : (result.discoveryStatus || "native_discovery_no_candidates"))
             };
-            return { platform, hits: result.hits };
+            return { platform, hits: reviewHits };
         } catch (error) {
             diagnostics.platforms[platform.id] = {
                 searchHitCount: 0,
@@ -3543,6 +3745,13 @@ export async function acquirePublicContent({
         collectedReviewSources: independentReviewResult?.sources?.length || 0,
         targetPerPlatform: INDEPENDENT_REVIEW_TARGET_PER_PLATFORM,
         platformCounts: independentReviewDiscovery.platforms || {}
+    }));
+    console.log("PCF_CEB_REVIEW_DISCOVERY_EXPORT", JSON.stringify({
+        vendorName: independentReviewDiscovery?.vendorName || null,
+        productNames: Array.isArray(independentReviewDiscovery?.productNames) ? independentReviewDiscovery.productNames : [],
+        capterraCandidateCount: Array.isArray(independentReviewDiscovery?.platforms?.capterra?.reviewProductCandidates)
+            ? independentReviewDiscovery.platforms.capterra.reviewProductCandidates.length : 0,
+        capterraDiscoveryStatus: independentReviewDiscovery?.platforms?.capterra?.discoveryStatus || null
     }));
 
     const finalSources = dedupeSources(sources);
