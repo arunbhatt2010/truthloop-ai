@@ -1718,10 +1718,20 @@ async function resolveCapterraProductTargetsFromWebsite(pcfSources = [], primary
     }
     // If no exact URL exists in the website evidence, use Jina's public SERP
     // endpoint. This avoids the Capterra and DuckDuckGo endpoints that returned
-    // HTTP 403 in the deployed Vercel run. No credentials or paid Actor call is used.
+    // HTTP 403 in the deployed Vercel run. JINA_API_KEY is sent as a Bearer token;
+    // this search is separate from the paid Apify review Actor call.
     if (!resolved.length) {
+        const jinaApiKey = String(process.env.JINA_API_KEY || "").trim();
         const candidatePool = productCandidates.filter(item => (item.signalScore || 0) >= 50).slice(0, 5);
-        for (const candidate of candidatePool) {
+
+        if (!jinaApiKey) {
+            console.warn("CEB_CAPTERRA_JINA_SEARCH_SKIPPED", JSON.stringify({
+                reason: "JINA_API_KEY is not configured in this deployment.",
+                candidateCount: candidatePool.length
+            }));
+        }
+
+        for (const candidate of (jinaApiKey ? candidatePool : [])) {
             const query = `site:capterra.com/p ${candidate.productName} ${candidate.vendorName || ""} software reviews`;
             const searchUrl = `https://s.jina.ai/${encodeURIComponent(query)}`;
             let timer;
@@ -1729,7 +1739,11 @@ async function resolveCapterraProductTargetsFromWebsite(pcfSources = [], primary
                 const controller = new AbortController();
                 timer = setTimeout(() => controller.abort(), 12000);
                 const response = await fetch(searchUrl, {
-                    headers: { "Accept": "text/plain", "User-Agent": "Mozilla/5.0 (compatible; TruthLoopEvidence/1.0)" },
+                    headers: {
+                        "Authorization": `Bearer ${jinaApiKey}`,
+                        "Accept": "text/plain",
+                        "User-Agent": "Mozilla/5.0 (compatible; TruthLoopEvidence/1.0)"
+                    },
                     signal: controller.signal
                 });
                 if (!response.ok) {
