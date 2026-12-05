@@ -4355,9 +4355,9 @@ async function fetchLoop7InvestigationOnce(profileLink, reportMode = "conversati
     return true;
   };
 
-  // Direct reports explicitly select JSON transport in chat.js. Handle that
-  // contract directly instead of routing a normal JSON response through the
-  // generic non-streaming/SSE recovery parser. This keeps the final report
+  // Loop 7 may return SSE when progress was requested, or JSON on compatibility
+  // and non-streaming paths. Handle a JSON response directly; streamed reports
+  // continue through the final-event parser below. This keeps the final report
   // object intact and makes a missing/invalid reply diagnosable.
   if(contentType.includes("application/json")){
     let jsonPayload;
