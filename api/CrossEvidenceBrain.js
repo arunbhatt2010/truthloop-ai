@@ -1560,6 +1560,7 @@ function discoverCapterraProductTargets(pcfSources = [], productNames = []) {
         if (!candidates.some(item => item.url === canonical)) candidates.push({
             url: canonical, productName: name,
             vendorName: sourceRecord?.reviewVendorName || sourceRecord?.vendor || null,
+            pcfUrlReadyAt: sourceRecord?.pcfUrlReadyAt || null,
             discoveredFrom: sourceRecord?.sourceUrl || sourceRecord?.reviewSourcePageUrl || sourceRecord?.url || null
         });
     };
@@ -1589,9 +1590,23 @@ async function fetchCapterraReviewsFromApify(productTargets = []) {
         maxReviewsPerProduct: CAPTERRA_MAX_REVIEWS_PER_PRODUCT
     };
     const endpoint = `https://api.apify.com/v2/acts/${encodeURIComponent(CAPTERRA_REVIEWS_ACTOR_ID)}/run-sync-get-dataset-items?timeout=60&maxItems=${targets.length * (CAPTERRA_MAX_REVIEWS_PER_PRODUCT + 1)}&maxTotalChargeUsd=${CAPTERRA_MAX_TOTAL_CHARGE_USD}`;
-    console.log("CEB_CAPTERRA_ACTOR_DISPATCH", JSON.stringify({ actorId: CAPTERRA_REVIEWS_ACTOR_ID, productUrls: actorInput.productUrls, maxReviewsPerProduct: actorInput.maxReviewsPerProduct, maxTotalChargeUsd: CAPTERRA_MAX_TOTAL_CHARGE_USD }));
+    const actorDispatchStartedAtMs = Date.now();
+    const actorDispatchTimestamp = new Date().toISOString();
+    const actorCorrelationId = `capterra-${actorDispatchStartedAtMs}-${targets[0]?.url ? Buffer.from(targets[0].url).toString("base64url").slice(0, 12) : "no-url"}`;
+    console.log("CEB_CAPTERRA_ACTOR_RECEIVED_URL", JSON.stringify({
+        timestamp: actorDispatchTimestamp,
+        correlationId: actorCorrelationId,
+        actorId: CAPTERRA_REVIEWS_ACTOR_ID,
+        url: targets[0].url,
+        productName: targets[0].productName || null,
+        vendorName: targets[0].vendorName || null,
+        pcfUrlReadyAt: targets[0].pcfUrlReadyAt || null,
+        handoffDurationMs: targets[0].pcfUrlReadyAt ? Math.max(0, actorDispatchStartedAtMs - Date.parse(targets[0].pcfUrlReadyAt)) : null
+    }));
+    console.log("CEB_CAPTERRA_ACTOR_DISPATCH", JSON.stringify({ actorId: CAPTERRA_REVIEWS_ACTOR_ID, productUrls: actorInput.productUrls, maxReviewsPerProduct: actorInput.maxReviewsPerProduct, maxTotalChargeUsd: CAPTERRA_MAX_TOTAL_CHARGE_USD, timestamp: actorDispatchTimestamp, correlationId: actorCorrelationId }));
     try {
         const response = await fetch(endpoint, { method: "POST", headers: { Authorization: `Bearer ${apiToken}`, "Content-Type": "application/json" }, body: JSON.stringify(actorInput) });
+        console.log("CEB_CAPTERRA_ACTOR_RESPONSE", JSON.stringify({ timestamp: new Date().toISOString(), correlationId: actorCorrelationId, status: response.status, ok: response.ok, durationMs: Date.now() - actorDispatchStartedAtMs }));
         const raw = await response.text();
         if (!response.ok) {
             let payload = {}; try { payload = JSON.parse(raw); } catch {}
@@ -4216,56 +4231,6 @@ console.log(
 
             websiteSources = suppliedWebsiteSources.filter(source => !source?.fetchFailure);
             publicWebSearch = suppliedPublicWebSearch;
-
-            // PCF already exports independentReviewDiscovery alongside its
-            // source array. Preserve that metadata when CEB reuses an upstream
-            // PublicContentPackage instead of invoking PCF directly. Previously
-            // this reuse branch copied only sources and webSearchDiscovery,
-            // leaving pcfReviewDiscovery as {} and causing Capterra to be
-            // skipped even when PCF had completed product/review discovery.
-            const suppliedReviewDiscoveryCandidates = [
-                {
-                    path: "publicContentPackage.independentReviewDiscovery",
-                    value: publicContentPackage?.independentReviewDiscovery
-                },
-                {
-                    path: "footprintPackage.websiteEvidence.independentReviewDiscovery",
-                    value: footprintPackage?.websiteEvidence?.independentReviewDiscovery
-                },
-                {
-                    path: "footprintPackage.independentReviewDiscovery",
-                    value: footprintPackage?.independentReviewDiscovery
-                }
-            ].filter(item => item.value && typeof item.value === "object" && !Array.isArray(item.value));
-
-            const reviewDiscoveryScore = value => {
-                const productCount = Array.isArray(value?.productNames) ? value.productNames.length : 0;
-                const capterraCount = Array.isArray(value?.platforms?.capterra?.reviewProductCandidates)
-                    ? value.platforms.capterra.reviewProductCandidates.length
-                    : 0;
-                const platformCount = value?.platforms && typeof value.platforms === "object"
-                    ? Object.keys(value.platforms).length
-                    : 0;
-                return (capterraCount * 8) + (productCount * 4) + (value?.vendorName ? 2 : 0) +
-                    (platformCount ? 1 : 0) + (value?.status ? 1 : 0);
-            };
-
-            const suppliedReviewDiscovery = suppliedReviewDiscoveryCandidates
-                .map(item => ({ ...item, score: reviewDiscoveryScore(item.value) }))
-                .sort((a, b) => b.score - a.score)[0] || null;
-            pcfReviewDiscovery = suppliedReviewDiscovery?.value || {};
-
-            console.log("CEB_PCF_REVIEW_DISCOVERY_REUSE_HANDOFF", JSON.stringify({
-                source: suppliedReviewDiscovery?.path || null,
-                available: !!suppliedReviewDiscovery,
-                vendorName: pcfReviewDiscovery?.vendorName || null,
-                productNameCount: Array.isArray(pcfReviewDiscovery?.productNames) ? pcfReviewDiscovery.productNames.length : 0,
-                capterraCandidateCount: Array.isArray(pcfReviewDiscovery?.platforms?.capterra?.reviewProductCandidates)
-                    ? pcfReviewDiscovery.platforms.capterra.reviewProductCandidates.length
-                    : 0,
-                discoveryStatus: pcfReviewDiscovery?.platforms?.capterra?.discoveryStatus || null
-            }));
-
             if (!websiteSources.length) {
                 return buildPrimaryInvestigationFailure({
                     url: primaryUrl,
@@ -4475,6 +4440,7 @@ console.log(
             reviewProductName: candidate.productName,
             reviewProductIdentityStatus: "verified",
             reviewProductIdentityBasis: candidate.identityMatch,
+            pcfUrlReadyAt: candidate.pcfUrlReadyAt || pcfReviewDiscovery?.platforms?.capterra?.urlReadyAt || null,
             sourceUrl: candidate.url,
             platform: "capterra",
             sourcePlatform: "capterra"
