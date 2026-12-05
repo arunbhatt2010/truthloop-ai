@@ -51,7 +51,7 @@ const UNUSED_SIGNAL_MODEL = "unused";
 const APIFY_SCRAPERS_PAUSED_THROUGH = null;
 const ENABLE_CEB_APIFY_SCRAPERS = true;
 const ENABLE_LINKEDIN_APIFY = ENABLE_CEB_APIFY_SCRAPERS;
-const ENABLE_CEB_WEBSITE_SCRAPER = false; // PCF owns website collection; keep the CEB website crawler disabled.
+const ENABLE_CEB_WEBSITE_SCRAPER = true; // Conditional fallback only: invoked only when PCF cannot provide usable, publicly accessible primary-page content.
 
 const ENABLE_X = ENABLE_CEB_APIFY_SCRAPERS;
 const ENABLE_OTHER_SOCIAL = false;
@@ -597,10 +597,96 @@ async function fetchWebsiteEvidence(primaryUrl) {
 }
 
 /* ------------------------------------------------------------
-   APIFY WEBSITE CONTENT CRAWLER — ADDITIVE WEBSITE EVIDENCE
+   WEBSITE SCRAPER FALLBACK GUARDRAILS
+   PCF remains primary. Apify is called once only when PCF cannot obtain
+   usable public website content because of a fetch/availability/content
+   failure. Explicit access restrictions are never bypassed.
+   ------------------------------------------------------------ */
+function getWebsiteFallbackDecision(failure = {}) {
+    const reasonCode = String(failure?.reasonCode || "PRIMARY_SOURCE_UNAVAILABLE").toUpperCase();
+    const httpStatus = Number(failure?.httpStatus || failure?.status || 0) || null;
+    const finalUrl = normalizeUrl(failure?.finalUrl || failure?.requestedUrl || "");
+    const detail = String(
+        failure?.technicalDetail || failure?.reasonLabel || failure?.userMessage || failure?.reason || ""
+    ).toLowerCase();
+    let finalPath = "";
+    try { finalPath = new URL(finalUrl).pathname.toLowerCase(); } catch {}
+
+    const explicitRestriction =
+        reasonCode === "ACCESS_RESTRICTED" ||
+        reasonCode === "LOGIN_REDIRECT" ||
+        [401, 403, 407, 429].includes(httpStatus) ||
+        /(?:^|\/)(?:login|log-in|signin|sign-in|checkpoint|auth)(?:\/|$)/i.test(finalPath) ||
+        /access denied|access restricted|request blocked|403 forbidden|not authorized|captcha|robot check|verify (?:that )?you(?:'|’)re human|human verification|sign in required|login required|authentication required|unusual traffic|automated access.*blocked|cloudflare.*blocked/.test(detail);
+
+    if (explicitRestriction) {
+        return { eligible: false, reason: "explicit_access_restriction", reasonCode, httpStatus };
+    }
+
+    const retryableTransportOrContentFailure = new Set([
+        "FETCH_REQUEST_FAILED",
+        "FETCH_TIMEOUT",
+        "NO_USABLE_PUBLIC_CONTENT",
+        "PRIMARY_SOURCE_NOT_FETCHED",
+        "PLATFORM_SERVER_ERROR",
+        "PLATFORM_ERROR_PAGE",
+        "GENERIC_ERROR_PAGE"
+    ]);
+    const serverError = !!(httpStatus && httpStatus >= 500 && httpStatus <= 599);
+    const eligible = retryableTransportOrContentFailure.has(reasonCode) || serverError;
+    return {
+        eligible,
+        reason: eligible ? "pcf_primary_content_unavailable" : "failure_not_eligible_for_scraper_fallback",
+        reasonCode,
+        httpStatus
+    };
+}
+
+function isBlockedWebsiteCrawlerSource(source = {}) {
+    const status = Number(source?.httpStatusCode ?? source?.status ?? source?.statusCode ?? 0) || null;
+    if (status && (status < 200 || status >= 400 || [401, 403, 407, 429].includes(status))) return true;
+
+    const url = normalizeUrl(source?.url || source?.sourceUrl || source?.canonicalUrl || "");
+    let pathname = "";
+    try { pathname = new URL(url).pathname.toLowerCase(); } catch {}
+    if (/\/(?:login|log-in|signin|sign-in|checkpoint|auth)(?:\/|$)/i.test(pathname)) return true;
+
+    const title = safeText(source?.title || "");
+    const content = safeText(source?.content || source?.text || source?.markdown || source?.description || "");
+    const probe = `${title} ${content.slice(0, 8000)}`.toLowerCase();
+    const explicitRestriction = /access denied|access restricted|request blocked|403 forbidden|captcha required|robot check|verify (?:that )?you(?:'|’)re human|human verification required|sign in to continue|log in to continue|authentication required|unusual traffic|your request has been blocked|attention required[!: ]+cloudflare|checking your browser before accessing|enable javascript and cookies to continue/;
+    const genericErrorPage = /sorry[, ]+something went wrong|temporarily unavailable|service unavailable|this page isn(?:'|’)t available|content isn(?:'|’)t available/;
+    const errorTitle = /^(error|access denied|request blocked|page unavailable|service unavailable|403 forbidden|404 not found)$/i.test(title.trim());
+    return errorTitle || explicitRestriction.test(probe) || (genericErrorPage.test(probe) && content.length < 2600);
+}
+
+function isUsableFirstPartyWebsiteCrawlerSource(source = {}, primaryUrl = "") {
+    if (!source || typeof source !== "object" || isBlockedWebsiteCrawlerSource(source)) return false;
+    const sourceUrl = normalizeUrl(source.url || source.sourceUrl || source.canonicalUrl || "");
+    const primary = normalizeUrl(primaryUrl);
+    if (!sourceUrl || !primary) return false;
+    try {
+        const sourceHost = new URL(sourceUrl).hostname.replace(/^www\./i, "").toLowerCase();
+        const primaryHost = new URL(primary).hostname.replace(/^www\./i, "").toLowerCase();
+        if (!sourceHost || !primaryHost || (sourceHost !== primaryHost && !sourceHost.endsWith(`.${primaryHost}`))) return false;
+    } catch { return false; }
+    const content = safeText(source.content || source.text || source.markdown || source.description || "");
+    const structuredData = Array.isArray(source.structuredData) ? source.structuredData : [];
+    return content.replace(/\s+/g, " ").trim().length >= 100 || structuredData.length > 0;
+}
+
+function isUsableWebsiteCrawlerEvidenceSource(source = {}) {
+    if (!source || typeof source !== "object" || isBlockedWebsiteCrawlerSource(source)) return false;
+    const content = safeText(source.content || source.text || source.markdown || source.description || "");
+    const structuredData = Array.isArray(source.structuredData) ? source.structuredData : [];
+    return content.replace(/\s+/g, " ").trim().length >= 80 || structuredData.length > 0;
+}
+
+/* ------------------------------------------------------------
+   APIFY WEBSITE CONTENT CRAWLER — CONDITIONAL PCF FALLBACK
    Uses the saved Apify Task and tested Perak input settings.
-   Adds explicit outbound evidence URLs as bounded crawl seeds.
-   Existing PublicContentFetcher route remains unchanged.
+   Runs only after an eligible PCF primary-content failure; never as
+   an additive parallel crawl after PCF succeeds.
    ------------------------------------------------------------ */
 const WEBSITE_CRAWLER_TASK_ID =
     process.env.APIFY_WEBSITE_CRAWLER_TASK_ID ||
@@ -1660,8 +1746,17 @@ function collectCapterraProductCandidatesFromWebsite(pcfSources = [], primaryUrl
     return candidates.sort((a, b) => (b.signalScore || 0) - (a.signalScore || 0)).slice(0, 20);
 }
 
-async function resolveCapterraProductTargetsFromWebsite(pcfSources = [], primaryUrl = "") {
-    const productCandidates = collectCapterraProductCandidatesFromWebsite(pcfSources, primaryUrl);
+async function resolveCapterraProductTargetsFromWebsite(websiteEvidenceSources = [], primaryUrl = "") {
+    const productCandidates = collectCapterraProductCandidatesFromWebsite(websiteEvidenceSources, primaryUrl);
+    const hasWebsiteScraperEvidence = websiteEvidenceSources.some(source =>
+        source?.sourceType === "website_scraper" || String(source?.sourceId || "").startsWith("WEBSITE_CRAWLER_")
+    );
+    const hasPcfEvidence = websiteEvidenceSources.some(source =>
+        source?.sourceType !== "website_scraper" && !String(source?.sourceId || "").startsWith("WEBSITE_CRAWLER_")
+    );
+    const sourceDiscoveryOrigin = hasWebsiteScraperEvidence
+        ? (hasPcfEvidence ? "pcf_plus_website_scraper" : "website_scraper_fallback")
+        : "pcf";
     if (!productCandidates.length) return { targets: [], productCandidates: [], reason: "No product identity could be extracted from the first-party website domain." };
     const resolved = [];
     const allLinks = [];
@@ -1671,7 +1766,7 @@ async function resolveCapterraProductTargetsFromWebsite(pcfSources = [], primary
         for (const match of matches) allLinks.push(match.replace(/[),.;]+$/g, ""));
         if (/^https?:\/\//i.test(value.trim())) allLinks.push(value.trim());
     };
-    for (const source of (Array.isArray(pcfSources) ? pcfSources : [])) {
+    for (const source of (Array.isArray(websiteEvidenceSources) ? websiteEvidenceSources : [])) {
         if (!source || typeof source !== "object") continue;
         addLink(source.sourceUrl); addLink(source.canonicalUrl); addLink(source.url);
         for (const key of ["visibleText", "content", "text", "markdown", "html", "rawHtml"]) addLink(source[key]);
@@ -1680,7 +1775,7 @@ async function resolveCapterraProductTargetsFromWebsite(pcfSources = [], primary
     const normalizeReviewUrl = raw => {
         try {
             const u = new URL(raw);
-            if (!/(^|\.)capterra\.com$/i.test(u.hostname)) return "";
+            if (!/(^|\.)capterra\.(?:com|co\.uk|ca)$/i.test(u.hostname)) return "";
             if (!/^\/p\/\d+\/[^/]+(?:\/reviews?)?\/?$/i.test(u.pathname)) return "";
             const productPath = u.pathname.replace(/\/reviews?\/?$/i, "").replace(/\/$/, "");
             return `https://www.capterra.com${productPath}/reviews/`;
@@ -1711,8 +1806,11 @@ async function resolveCapterraProductTargetsFromWebsite(pcfSources = [], primary
     for (const candidate of productCandidates) {
         const direct = allLinks.map(normalizeReviewUrl).filter(Boolean).find(url => slugMatchesCandidate(url, candidate));
         if (direct) {
-            resolved.push({ ...candidate, url: direct, pcfUrlReadyAt: new Date().toISOString(),
-                resolutionMethod: "pcf_embedded_capterra_link", reviewProductIdentityStatus: "verified" });
+            const evidenceUrlReadyAt = new Date().toISOString();
+            resolved.push({ ...candidate, url: direct, evidenceUrlReadyAt,
+                ...(sourceDiscoveryOrigin === "pcf" ? { pcfUrlReadyAt: evidenceUrlReadyAt } : {}),
+                sourceDiscoveryOrigin,
+                resolutionMethod: "website_evidence_embedded_capterra_link", reviewProductIdentityStatus: "verified" });
             break;
         }
     }
@@ -1757,7 +1855,10 @@ async function resolveCapterraProductTargetsFromWebsite(pcfSources = [], primary
                 console.log("CEB_CAPTERRA_JINA_SEARCH_RESULT", JSON.stringify({ productName: candidate.productName,
                     status: response.status, resultUrlCount: resultUrls.length, matched: !!matched }));
                 if (matched) {
-                    resolved.push({ ...candidate, url: matched, pcfUrlReadyAt: new Date().toISOString(),
+                    const evidenceUrlReadyAt = new Date().toISOString();
+                    resolved.push({ ...candidate, url: matched, evidenceUrlReadyAt,
+                        ...(sourceDiscoveryOrigin === "pcf" ? { pcfUrlReadyAt: evidenceUrlReadyAt } : {}),
+                        sourceDiscoveryOrigin,
                         resolutionMethod: "jina_public_serp_slug_match", reviewProductIdentityStatus: "verified",
                         resolverEvidence: resultText.slice(0, 1200) });
                     break;
@@ -1770,7 +1871,8 @@ async function resolveCapterraProductTargetsFromWebsite(pcfSources = [], primary
     }
     console.log("CEB_CAPTERRA_PRODUCT_RESOLUTION", JSON.stringify({
         websiteDomain: (() => { try { return new URL(primaryUrl).hostname.replace(/^www\./i, ""); } catch { return null; } })(),
-        websiteSourceCount: Array.isArray(pcfSources) ? pcfSources.length : 0,
+        websiteEvidenceSourceCount: Array.isArray(websiteEvidenceSources) ? websiteEvidenceSources.length : 0,
+        sourceDiscoveryOrigin,
         websiteProductCandidates: productCandidates.map(item => ({ productName: item.productName, confidence: item.confidence,
             score: item.signalScore, evidenceCount: item.evidenceCount, identityBasis: item.identityBasis })),
         directCapterraLinkCount: allLinks.map(normalizeReviewUrl).filter(Boolean).length,
@@ -1800,8 +1902,11 @@ async function fetchCapterraReviewsFromApify(productTargets = []) {
         url: targets[0].url,
         productName: targets[0].productName || null,
         vendorName: targets[0].vendorName || null,
-        pcfUrlReadyAt: targets[0].pcfUrlReadyAt || null,
-        handoffDurationMs: targets[0].pcfUrlReadyAt ? Math.max(0, actorDispatchStartedAtMs - Date.parse(targets[0].pcfUrlReadyAt)) : null
+        evidenceUrlReadyAt: targets[0].evidenceUrlReadyAt || targets[0].pcfUrlReadyAt || null,
+        sourceDiscoveryOrigin: targets[0].sourceDiscoveryOrigin || "pcf",
+        handoffDurationMs: (targets[0].evidenceUrlReadyAt || targets[0].pcfUrlReadyAt)
+            ? Math.max(0, actorDispatchStartedAtMs - Date.parse(targets[0].evidenceUrlReadyAt || targets[0].pcfUrlReadyAt))
+            : null
     }));
     console.log("CEB_CAPTERRA_ACTOR_DISPATCH", JSON.stringify({ actorId: CAPTERRA_REVIEWS_ACTOR_ID, productUrls: actorInput.productUrls, maxReviewsPerProduct: actorInput.maxReviewsPerProduct, maxTotalChargeUsd: CAPTERRA_MAX_TOTAL_CHARGE_USD, timestamp: actorDispatchTimestamp, correlationId: actorCorrelationId }));
     try {
@@ -4250,7 +4355,7 @@ console.log(
         linkedin: ENABLE_LINKEDIN_APIFY,
         x: ENABLE_X,
         website: ENABLE_CEB_WEBSITE_SCRAPER,
-        action: "No CEB Apify scraper data will be collected during the pause."
+        action: ENABLE_CEB_WEBSITE_SCRAPER ? "Website Actor is conditional fallback only; LinkedIn/X retain their independent routes." : "Apify collection is disabled for the corresponding routes."
     }));
 
     
@@ -4397,124 +4502,214 @@ console.log(
                     ? footprintPackage.websiteEvidence.publicWebSearch
                     : {};
 
-        if (suppliedWebsiteSources.length > 0) {
+        let websitePcfFailure = null;
+        let pcfWebsiteSourcesForFallback = Array.isArray(suppliedWebsiteSources)
+            ? suppliedWebsiteSources.filter(source => source && typeof source === "object")
+            : [];
 
-            // Reuse upstream website collection without re-scraping, but never
-            // let a failed primary page enter the report as evidence.
+        if (suppliedWebsiteSources.length > 0) {
             const suppliedPrimarySource = findPcfCompatiblePrimaryWebsiteSource(
                 suppliedWebsiteSources,
                 primaryUrl
             );
 
             if (suppliedPrimarySource) {
-                const suppliedText = `${suppliedPrimarySource?.title || ""} ${suppliedPrimarySource?.description || ""} ${suppliedPrimarySource?.visibleText || suppliedPrimarySource?.content || ""}`.replace(/\s+/g, " ").trim();
+                const suppliedText = `${suppliedPrimarySource?.title || ""} ${suppliedPrimarySource?.description || ""} ${suppliedPrimarySource?.visibleText || suppliedPrimarySource?.content || suppliedPrimarySource?.text || ""}`.replace(/\s+/g, " ").trim();
                 const suppliedMeaningfulChars =
                     String(suppliedPrimarySource?.description || "").length +
-                    String(suppliedPrimarySource?.visibleText || suppliedPrimarySource?.content || "").length +
+                    String(suppliedPrimarySource?.visibleText || suppliedPrimarySource?.content || suppliedPrimarySource?.text || "").length +
                     (Array.isArray(suppliedPrimarySource?.headings) ? suppliedPrimarySource.headings.join(" ").length : 0) +
                     (Array.isArray(suppliedPrimarySource?.posts) ? suppliedPrimarySource.posts.reduce((sum, item) => sum + String(item?.text || item?.description || item?.title || "").length, 0) : 0) +
                     (Array.isArray(suppliedPrimarySource?.articles) ? suppliedPrimarySource.articles.reduce((sum, item) => sum + String(item?.text || item?.description || item?.title || "").length, 0) : 0);
                 const suppliedFinalUrl = normalizeUrl(suppliedPrimarySource?.finalUrl || suppliedPrimarySource?.sourceUrl || primaryUrl) || primaryUrl;
+                const suppliedStatus = Number(
+                    suppliedPrimarySource?.fetchFailure?.httpStatus ||
+                    suppliedPrimarySource?.httpStatusCode ||
+                    suppliedPrimarySource?.status ||
+                    suppliedPrimarySource?.statusCode || 0
+                ) || null;
                 let suppliedFinalPath = "";
                 try { suppliedFinalPath = new URL(suppliedFinalUrl).pathname.toLowerCase(); } catch {}
                 const suppliedLoginRedirect = /\/(?:login|log-in|signin|sign-in|checkpoint|auth)(?:\/|$)/i.test(suppliedFinalPath);
-                const suppliedErrorPage = /sorry[, ]+something went wrong|we(?:'|’)re working on getting this fixed|access denied|request blocked|temporarily unavailable|service unavailable|verify (?:that )?you are human|checking your browser|unusual traffic|this page isn(?:'|’)t available|content isn(?:'|’)t available|robot check|to discuss automated access to amazon|automated access to amazon|enter the characters you see below|type the characters you see in this image|we just need to make sure you(?:'|’)re not a robot|verify (?:that )?you(?:'|’)re not a robot|complete the security check|human verification required|your request has been blocked|attention required[!|: ]+cloudflare|checking your browser before accessing|enable javascript and cookies to continue/i.test(suppliedText);
+                const suppliedRestrictedPage = /access denied|access restricted|request blocked|captcha|robot check|verify (?:that )?you(?:'|’)re human|human verification required|sign in to continue|log in to continue|authentication required|unusual traffic|your request has been blocked|attention required[!: ]+cloudflare/i.test(suppliedText.slice(0, 3000));
+                const suppliedErrorPage = /sorry[, ]+something went wrong|we(?:'|’)re working on getting this fixed|temporarily unavailable|service unavailable|this page isn(?:'|’)t available|content isn(?:'|’)t available|enable javascript and cookies to continue/i.test(suppliedText);
                 const suppliedErrorTitle = /^(error|access denied|request blocked|page unavailable|service unavailable)$/i.test(String(suppliedPrimarySource?.title || "").trim());
 
-                if (suppliedPrimarySource?.fetchFailure || suppliedLoginRedirect || ((suppliedErrorPage || suppliedErrorTitle) && suppliedText.length < 2400) || suppliedMeaningfulChars < 35) {
+                if (suppliedPrimarySource?.fetchFailure || suppliedLoginRedirect || suppliedRestrictedPage || [401, 403, 407, 429].includes(suppliedStatus)) {
                     const sourceFailure = suppliedPrimarySource?.fetchFailure || {};
-                    const suppliedReasonCode = suppliedLoginRedirect
-                        ? "LOGIN_REDIRECT"
-                        : (suppliedErrorPage || suppliedErrorTitle)
-                            ? "PLATFORM_ERROR_PAGE"
-                            : "NO_USABLE_PUBLIC_CONTENT";
-                    return buildPrimaryInvestigationFailure({
-                        url: sourceFailure.requestedUrl || suppliedPrimarySource?.requestedUrl || primaryUrl,
+                    websitePcfFailure = {
+                        requestedUrl: sourceFailure.requestedUrl || suppliedPrimarySource?.requestedUrl || primaryUrl,
                         finalUrl: sourceFailure.finalUrl || suppliedFinalUrl,
                         platform: sourceFailure.platform || primaryPlatform,
-                        reasonCode: sourceFailure.reasonCode || suppliedReasonCode,
-                        httpStatus: sourceFailure.httpStatus || suppliedPrimarySource?.status || null,
-                        technicalDetail: sourceFailure.technicalDetail || suppliedText.slice(0, 500) || "The upstream primary source did not contain enough substantive public content to investigate."
-                    });
+                        reasonCode: sourceFailure.reasonCode || (suppliedLoginRedirect || suppliedRestrictedPage || [401, 403, 407, 429].includes(suppliedStatus) ? "ACCESS_RESTRICTED" : "FETCH_REQUEST_FAILED"),
+                        httpStatus: sourceFailure.httpStatus || suppliedStatus,
+                        technicalDetail: sourceFailure.technicalDetail || suppliedText.slice(0, 500) || "The supplied primary website source could not be accessed."
+                    };
+                } else if (suppliedErrorPage || suppliedErrorTitle || suppliedMeaningfulChars < 35) {
+                    websitePcfFailure = {
+                        requestedUrl: suppliedPrimarySource?.requestedUrl || primaryUrl,
+                        finalUrl: suppliedFinalUrl,
+                        platform: primaryPlatform,
+                        reasonCode: (suppliedErrorPage || suppliedErrorTitle) ? "PLATFORM_ERROR_PAGE" : "NO_USABLE_PUBLIC_CONTENT",
+                        httpStatus: suppliedStatus,
+                        technicalDetail: suppliedText.slice(0, 500) || "The upstream primary source did not contain enough substantive public content."
+                    };
+                }
+            } else {
+                websitePcfFailure = {
+                    requestedUrl: primaryUrl,
+                    finalUrl: primaryUrl,
+                    platform: primaryPlatform,
+                    reasonCode: "PRIMARY_SOURCE_NOT_FETCHED",
+                    httpStatus: null,
+                    technicalDetail: "The upstream website package did not contain the submitted primary URL as a usable collected source."
+                };
+            }
+
+            publicWebSearch = suppliedPublicWebSearch;
+            websiteSources = suppliedWebsiteSources.filter(source =>
+                !source?.fetchFailure && !isBlockedWebsiteCrawlerSource(source)
+            );
+        } else {
+            // If an upstream PCF failure is already attached to the package,
+            // reuse it rather than issuing a duplicate PCF request.
+            const upstreamFailure =
+                publicContentPackage?.failure ||
+                footprintPackage?.websiteEvidence?.failure ||
+                footprintPackage?.failure ||
+                null;
+
+            if (upstreamFailure && (publicContentPackage?.investigationFailure || footprintPackage?.websiteEvidence?.investigationFailure || upstreamFailure?.reasonCode)) {
+                websitePcfFailure = {
+                    requestedUrl: upstreamFailure.requestedUrl || primaryUrl,
+                    finalUrl: upstreamFailure.finalUrl || "",
+                    platform: upstreamFailure.platform || primaryPlatform,
+                    reasonCode: upstreamFailure.reasonCode || "PRIMARY_SOURCE_UNAVAILABLE",
+                    httpStatus: upstreamFailure.httpStatus || null,
+                    technicalDetail: upstreamFailure.technicalDetail || upstreamFailure.reason || upstreamFailure.userMessage || "Upstream PCF collection failed."
+                };
+            } else {
+                const websiteResult = await fetchWebsiteEvidence(primaryUrl);
+                if (websiteResult?.investigationFailure || websiteResult?.success === false) {
+                    const failure = websiteResult?.failure || {};
+                    websitePcfFailure = {
+                        requestedUrl: failure.requestedUrl || primaryUrl,
+                        finalUrl: failure.finalUrl || "",
+                        platform: failure.platform || primaryPlatform,
+                        reasonCode: failure.reasonCode || "PRIMARY_SOURCE_UNAVAILABLE",
+                        httpStatus: failure.httpStatus || null,
+                        technicalDetail: failure.technicalDetail || failure.userMessage || "PCF could not collect usable primary website content."
+                    };
+                } else if (websiteResult?.success) {
+                    websiteSources = Array.isArray(websiteResult.sources) ? websiteResult.sources : [];
+                    publicWebSearch = websiteResult.publicWebSearch || {};
+                } else {
+                    websitePcfFailure = {
+                        requestedUrl: primaryUrl,
+                        finalUrl: primaryUrl,
+                        platform: primaryPlatform,
+                        reasonCode: "PRIMARY_SOURCE_NOT_FETCHED",
+                        httpStatus: null,
+                        technicalDetail: websiteResult?.reason || "PCF returned no usable primary website source."
+                    };
                 }
             }
-
-            websiteSources = suppliedWebsiteSources.filter(source => !source?.fetchFailure);
-            publicWebSearch = suppliedPublicWebSearch;
-            if (!websiteSources.length) {
-                return buildPrimaryInvestigationFailure({
-                    url: primaryUrl,
-                    platform: primaryPlatform,
-                    reasonCode: "PRIMARY_SOURCE_NOT_FETCHED",
-                    technicalDetail: "The upstream website package contained no usable primary website sources."
-                });
-            }
-
-        } else {
-
-            const websiteResult =
-                await fetchWebsiteEvidence(
-                    primaryUrl
-                );
-
-            if (websiteResult?.investigationFailure || websiteResult?.success === false) {
-                const failure = websiteResult?.failure || {};
-                return buildPrimaryInvestigationFailure({
-                    url: failure.requestedUrl || primaryUrl,
-                    finalUrl: failure.finalUrl || "",
-                    platform: failure.platform || primaryPlatform,
-                    reasonCode: failure.reasonCode || "PRIMARY_SOURCE_UNAVAILABLE",
-                    httpStatus: failure.httpStatus || null,
-                    technicalDetail: failure.technicalDetail || failure.userMessage || "PCF could not collect usable primary website content."
-                });
-            }
-
-            if (websiteResult?.success) {
-                websiteSources = websiteResult.sources || [];
-                publicWebSearch = websiteResult.publicWebSearch || {};
-            } else {
-                return buildPrimaryInvestigationFailure({
-                    url: primaryUrl,
-                    platform: primaryPlatform,
-                    reasonCode: "PRIMARY_SOURCE_NOT_FETCHED",
-                    technicalDetail: websiteResult?.reason || "PCF returned no usable primary website source."
-                });
-            }
         }
 
-        /*
-         * ADDITIVE WEBSITE INTELLIGENCE COLLECTION.
-         * PCF remains untouched. Apify Task adds non-article website pages.
-         */
-        if (ENABLE_CEB_WEBSITE_SCRAPER) {
-            const externalEvidenceSeeds = collectExternalEvidenceSeeds(websiteSources, primaryUrl);
-            console.log("CEB_EXTERNAL_EVIDENCE_SEEDS", JSON.stringify({ count: externalEvidenceSeeds.length, hosts: externalEvidenceSeeds.map(url => { try { return new URL(url).hostname; } catch { return ""; } }) }));
+        if (websitePcfFailure) {
+            const fallbackDecision = getWebsiteFallbackDecision(websitePcfFailure);
+            console.log("CEB_WEBSITE_FALLBACK_DECISION", JSON.stringify({
+                eligible: fallbackDecision.eligible,
+                decisionReason: fallbackDecision.reason,
+                pcfReasonCode: fallbackDecision.reasonCode,
+                httpStatus: fallbackDecision.httpStatus,
+                suppliedPcfSources: pcfWebsiteSourcesForFallback.length
+            }));
+
+            if (!ENABLE_CEB_WEBSITE_SCRAPER || !ENABLE_CEB_APIFY_SCRAPERS || !fallbackDecision.eligible) {
+                return buildPrimaryInvestigationFailure({
+                    url: websitePcfFailure.requestedUrl || primaryUrl,
+                    finalUrl: websitePcfFailure.finalUrl || "",
+                    platform: websitePcfFailure.platform || primaryPlatform,
+                    reasonCode: websitePcfFailure.reasonCode || "PRIMARY_SOURCE_UNAVAILABLE",
+                    httpStatus: websitePcfFailure.httpStatus || null,
+                    technicalDetail: websitePcfFailure.technicalDetail || "PCF could not collect usable primary website content."
+                });
+            }
+
+            const externalEvidenceSeeds = collectExternalEvidenceSeeds(pcfWebsiteSourcesForFallback, primaryUrl);
+            console.log("CEB_WEBSITE_FALLBACK_START", JSON.stringify({
+                taskId: WEBSITE_CRAWLER_TASK_ID,
+                primaryUrl,
+                pcfReasonCode: websitePcfFailure.reasonCode,
+                externalSeedCount: externalEvidenceSeeds.length,
+                maxPages: 24,
+                maxTotalChargeUsd: "0.05",
+                attempts: 1
+            }));
+
             const websiteScraperResult = await fetchWebsiteEvidenceFromApifyTask(primaryUrl, externalEvidenceSeeds);
-            if (websiteScraperResult?.success) {
-                const existingWebsiteUrls = new Set(websiteSources
-                    .map(source => normalizeUrl(source?.url || source?.sourceUrl || source?.permalink || ""))
-                    .filter(Boolean));
-                websiteScraperSources = (websiteScraperResult.sources || [])
-                    .filter(source => {
-                        const url = normalizeUrl(source?.url || source?.sourceUrl || "");
-                        if (!url || existingWebsiteUrls.has(url)) return false;
-                        existingWebsiteUrls.add(url);
-                        return true;
-                    });
+            const returnedCrawlerSources = Array.isArray(websiteScraperResult?.sources)
+                ? websiteScraperResult.sources.filter(isUsableWebsiteCrawlerEvidenceSource)
+                : [];
+            const usableFirstPartySources = returnedCrawlerSources.filter(source =>
+                isUsableFirstPartyWebsiteCrawlerSource(source, primaryUrl)
+            );
+
+            if (websiteScraperResult?.success && usableFirstPartySources.length > 0) {
+                const seenCrawlerUrls = new Set();
+                websiteScraperSources = returnedCrawlerSources.filter(source => {
+                    const url = normalizeUrl(source?.url || source?.sourceUrl || "");
+                    if (!url || seenCrawlerUrls.has(url)) return false;
+                    seenCrawlerUrls.add(url);
+                    return true;
+                });
                 websiteTopicCollectionStatus = websiteScraperResult.topicCollectionStatus || {};
+                console.log("CEB_WEBSITE_FALLBACK_RECOVERED", JSON.stringify({
+                    pcfReasonCode: websitePcfFailure.reasonCode,
+                    crawlerPagesReturned: (websiteScraperResult.sources || []).length,
+                    usableCrawlerPages: websiteScraperSources.length,
+                    usableFirstPartyPages: usableFirstPartySources.length,
+                    primarySourceUrl: usableFirstPartySources[0]?.url || null,
+                    capterraDiscoveryWillUseCrawlerEvidence: true,
+                    durationMs: websiteScraperResult.durationMs || null
+                }));
             } else {
-                console.warn("CEB_WEBSITE_APIFY_SKIPPED_OR_FAILED", websiteScraperResult?.reason || "No additional website pages returned.");
+                console.warn("CEB_WEBSITE_FALLBACK_FAILED", JSON.stringify({
+                    pcfReasonCode: websitePcfFailure.reasonCode,
+                    scraperSuccess: !!websiteScraperResult?.success,
+                    crawlerPagesReturned: (websiteScraperResult?.sources || []).length,
+                    usableCrawlerPages: returnedCrawlerSources.length,
+                    usableFirstPartyPages: usableFirstPartySources.length,
+                    reason: websiteScraperResult?.reason || "No usable first-party public website content was returned by the fallback crawler."
+                }));
+                return buildPrimaryInvestigationFailure({
+                    url: websitePcfFailure.requestedUrl || primaryUrl,
+                    finalUrl: websitePcfFailure.finalUrl || "",
+                    platform: websitePcfFailure.platform || primaryPlatform,
+                    reasonCode: websitePcfFailure.reasonCode || "PRIMARY_SOURCE_UNAVAILABLE",
+                    httpStatus: websitePcfFailure.httpStatus || null,
+                    technicalDetail: `${websitePcfFailure.technicalDetail || "PCF could not collect usable primary website content."} Website Scraper fallback did not return usable, publicly accessible first-party page content. ${websiteScraperResult?.reason || ""}`.trim()
+                });
             }
         } else {
-            console.log("CEB_WEBSITE_APIFY_DISABLED", "PCF owns website collection; no independent Apify website crawl will run.");
+            console.log("CEB_WEBSITE_PCF_PRIMARY_SUCCESS", JSON.stringify({
+                primaryUrl,
+                websiteSources: websiteSources.length,
+                websiteContentChars: websiteSources.reduce((sum, source) => sum + String(source?.visibleText || source?.content || source?.text || "").length, 0),
+                websiteScraperInvoked: false,
+                reason: "PCF supplied usable primary website content; Apify Website Scraper remains dormant."
+            }));
         }
+
+        const websiteDiscoverySources = [...websiteSources, ...websiteScraperSources];
 
         /*
          * Discover LinkedIn URL only.
          * Discovery itself performs NO API call.
          */
         const nestedLinkedInUrls = collectLinkedInUrls(footprintPackage);
-        const sourceLinkedInUrls = collectLinkedInUrls(websiteSources);
+        const sourceLinkedInUrls = collectLinkedInUrls(websiteDiscoverySources);
 
         const discoveredLinks = [
             ...(Array.isArray(footprintPackage?.discoveredLinks)
@@ -4538,7 +4733,7 @@ console.log(
         linkedinUrl =
             findLinkedInUrl({
                 requestedLinks,
-                websiteSources,
+                websiteSources: websiteDiscoverySources,
                 discoveredLinks,
                 discoveredSocialLinks
             });
@@ -4546,17 +4741,19 @@ console.log(
         githubUrl =
             findGitHubUrl({
                 requestedLinks,
-                websiteSources,
+                websiteSources: websiteDiscoverySources,
                 discoveredLinks,
                 discoveredSocialLinks
             });
-        xUrl = findPlatformProfileUrl("x", { requestedLinks, websiteSources, discoveredLinks, discoveredSocialLinks });
+        xUrl = findPlatformProfileUrl("x", { requestedLinks, websiteSources: websiteDiscoverySources, discoveredLinks, discoveredSocialLinks });
 
         console.log(
             "CEB_PUBLIC_LINK_DISCOVERY",
             JSON.stringify({
                 requestedLinks: requestedLinks.length,
                 websiteSources: websiteSources.length,
+                websiteScraperSources: websiteScraperSources.length,
+                websiteDiscoverySources: websiteDiscoverySources.length,
                 discoveredLinks: discoveredLinks.length,
                 discoveredSocialLinks: discoveredSocialLinks.length,
                 nestedLinkedInUrls: nestedLinkedInUrls.length,
@@ -4628,11 +4825,20 @@ console.log(
 
     /* ------------------------------------------------------------
        CAPTERRA REVIEWS — CEB-OWNED PRODUCT IDENTIFICATION
-       Product identity is extracted from PCF website evidence. PCF does not
-       perform or own review-platform discovery. Only an exact Capterra
-       product/review URL is passed to the Actor.
+       Product identity is extracted from PCF website evidence or, when PCF
+       fails, validated Apify Website Scraper fallback evidence. Only an exact
+       product-matched Capterra review URL is passed to the Actor.
        ------------------------------------------------------------ */
-    const capterraResolution = await resolveCapterraProductTargetsFromWebsite(websiteSources, primaryUrl);
+    const capterraDiscoverySources = [...websiteSources, ...websiteScraperSources];
+    console.log("CEB_CAPTERRA_DISCOVERY_INPUT", JSON.stringify({
+        primaryUrl,
+        pcfWebsiteSources: websiteSources.length,
+        websiteScraperSources: websiteScraperSources.length,
+        totalDiscoverySources: capterraDiscoverySources.length,
+        evidenceOrigin: websiteScraperSources.length && !websiteSources.length ? "website_scraper_fallback" :
+            (websiteScraperSources.length ? "pcf_plus_website_scraper" : "pcf")
+    }));
+    const capterraResolution = await resolveCapterraProductTargetsFromWebsite(capterraDiscoverySources, primaryUrl);
     const capterraTargets = capterraResolution.targets;
     if (capterraTargets.length) {
         capterraEvidence = await fetchCapterraReviewsFromApify(capterraTargets);
