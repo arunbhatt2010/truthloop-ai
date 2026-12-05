@@ -693,27 +693,24 @@ let investigationState = {
 
     /* ==========================================
        LOOP 7 RESPONSE TRANSPORT
-       Direct and guided reports both use the same heartbeat-enabled SSE
-       transport when the client requests progress. Direct mode previously
-       waited silently for one large JSON response; on mobile networks and
-       proxies that idle interval could outlive the connection while the
-       server continued generating the report. The final SSE event is written
-       with the backpressure/drain handling below, and the frontend persists
-       it as soon as it is received. Requests without progress retain JSON.
+       Direct public-profile reports return one complete JSON payload.
+       The frontend already supports JSON and SSE responses. Keeping the
+       large Direct Report payload out of the SSE stream avoids the final-frame
+       backpressure/handoff failure observed on mobile/Vercel.
+       Guided conversation reports retain their existing progress SSE stream.
     ========================================== */
     wantsLoop7Progress =
       loopLevel === 7 &&
-      progress === true;
+      progress === true &&
+      reportMode !== "direct";
 
     console.log("LOOP7_RESPONSE_TRANSPORT", JSON.stringify({
       reportMode,
       progressRequested: progress === true,
       selectedTransport: wantsLoop7Progress ? "sse" : "json",
-      reason: wantsLoop7Progress
-        ? (reportMode === "direct"
-            ? "direct_report_uses_heartbeat_sse_to_prevent_idle_client_timeout"
-            : "guided_report_uses_heartbeat_sse")
-        : "progress_not_requested_json_response"
+      reason: loopLevel === 7 && reportMode === "direct"
+        ? "direct_report_uses_single_json_response_for_reliable_final_handoff"
+        : "existing_transport_policy"
     }));
 
     sendLoop7Progress = (payload = {}) => {
