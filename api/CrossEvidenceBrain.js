@@ -4216,6 +4216,56 @@ console.log(
 
             websiteSources = suppliedWebsiteSources.filter(source => !source?.fetchFailure);
             publicWebSearch = suppliedPublicWebSearch;
+
+            // PCF already exports independentReviewDiscovery alongside its
+            // source array. Preserve that metadata when CEB reuses an upstream
+            // PublicContentPackage instead of invoking PCF directly. Previously
+            // this reuse branch copied only sources and webSearchDiscovery,
+            // leaving pcfReviewDiscovery as {} and causing Capterra to be
+            // skipped even when PCF had completed product/review discovery.
+            const suppliedReviewDiscoveryCandidates = [
+                {
+                    path: "publicContentPackage.independentReviewDiscovery",
+                    value: publicContentPackage?.independentReviewDiscovery
+                },
+                {
+                    path: "footprintPackage.websiteEvidence.independentReviewDiscovery",
+                    value: footprintPackage?.websiteEvidence?.independentReviewDiscovery
+                },
+                {
+                    path: "footprintPackage.independentReviewDiscovery",
+                    value: footprintPackage?.independentReviewDiscovery
+                }
+            ].filter(item => item.value && typeof item.value === "object" && !Array.isArray(item.value));
+
+            const reviewDiscoveryScore = value => {
+                const productCount = Array.isArray(value?.productNames) ? value.productNames.length : 0;
+                const capterraCount = Array.isArray(value?.platforms?.capterra?.reviewProductCandidates)
+                    ? value.platforms.capterra.reviewProductCandidates.length
+                    : 0;
+                const platformCount = value?.platforms && typeof value.platforms === "object"
+                    ? Object.keys(value.platforms).length
+                    : 0;
+                return (capterraCount * 8) + (productCount * 4) + (value?.vendorName ? 2 : 0) +
+                    (platformCount ? 1 : 0) + (value?.status ? 1 : 0);
+            };
+
+            const suppliedReviewDiscovery = suppliedReviewDiscoveryCandidates
+                .map(item => ({ ...item, score: reviewDiscoveryScore(item.value) }))
+                .sort((a, b) => b.score - a.score)[0] || null;
+            pcfReviewDiscovery = suppliedReviewDiscovery?.value || {};
+
+            console.log("CEB_PCF_REVIEW_DISCOVERY_REUSE_HANDOFF", JSON.stringify({
+                source: suppliedReviewDiscovery?.path || null,
+                available: !!suppliedReviewDiscovery,
+                vendorName: pcfReviewDiscovery?.vendorName || null,
+                productNameCount: Array.isArray(pcfReviewDiscovery?.productNames) ? pcfReviewDiscovery.productNames.length : 0,
+                capterraCandidateCount: Array.isArray(pcfReviewDiscovery?.platforms?.capterra?.reviewProductCandidates)
+                    ? pcfReviewDiscovery.platforms.capterra.reviewProductCandidates.length
+                    : 0,
+                discoveryStatus: pcfReviewDiscovery?.platforms?.capterra?.discoveryStatus || null
+            }));
+
             if (!websiteSources.length) {
                 return buildPrimaryInvestigationFailure({
                     url: primaryUrl,
