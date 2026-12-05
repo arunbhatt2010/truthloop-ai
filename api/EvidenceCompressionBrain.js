@@ -1,5 +1,5 @@
 /* =========================================================
-   EVIDENCE COMPRESSION BRAIN v28.2 — PUBLIC-WEB PROVENANCE PRESERVATION
+   EVIDENCE COMPRESSION BRAIN v28.3 — CAPTERRA CANONICAL SOURCE REGISTRY
    TruthLoop AI
 
    CONTRACT — downstream names intentionally preserved:
@@ -46,7 +46,9 @@ const MAX_LINKEDIN_ARTICLES = 1; // Retain the latest collected LinkedIn article
 const MAX_X_POSTS = Number.POSITIVE_INFINITY;
 const MAX_REDDIT_POSTS = 0;
 
-const PACKAGE_VERSION = "28.1";
+const PACKAGE_VERSION = "28.3";
+const MAX_CAPTERRA_REVIEW_RECORDS = 30;
+const MAX_CAPTERRA_REVIEW_CONTENT_CHARS = 2800;
 
 // Apify evidence pause lifted on 28 Nov 2026. Accept the existing CEB
 // LinkedIn, X and legacy website-scraper evidence streams as before.
@@ -493,9 +495,6 @@ const extractEvidenceText = (source, maxChars = 700, maxSentences = 5) =>
   meaningfulText(
     firstText(
       source?.visibleText,
-      source?.reviewText,
-      source?.pros,
-      source?.cons,
       source?.fullText,
       source?.full_text,
       source?.selftext,
@@ -883,6 +882,7 @@ const validateUniversalPackage = universalPackage => {
     !!universalPackage.githubEvidence ||
     !!universalPackage.xEvidence ||
     !!universalPackage.redditEvidence ||
+    !!universalPackage.capterraEvidence ||
     !!universalPackage.signalSignals ||
     !!universalPackage.geminiSignals ||
     !!universalPackage.signalMaster;
@@ -1125,10 +1125,15 @@ async function loadEvidenceCompressionBrain({
   const redditInput = null;
   const xPostsInput = (Array.isArray(xInput?.posts) ? xInput.posts : Array.isArray(xInput?.recentPosts) ? xInput.recentPosts : []);
   const redditPostsInput = [];
-
-  const capterraInput = universalPackage?.capterraEvidence && typeof universalPackage.capterraEvidence === "object" ? universalPackage.capterraEvidence : {};
-  const capterraProducts = Array.isArray(capterraInput.products) ? capterraInput.products.slice(0, 3) : [];
-  const capterraReviews = Array.isArray(capterraInput.reviews) ? capterraInput.reviews.slice(0, 27) : [];
+  const capterraEvidenceInput = universalPackage?.capterraEvidence && typeof universalPackage.capterraEvidence === "object"
+    ? universalPackage.capterraEvidence
+    : {};
+  const capterraProductsInput = Array.isArray(capterraEvidenceInput.products)
+    ? capterraEvidenceInput.products.slice(0, 5)
+    : [];
+  const capterraReviewsInput = Array.isArray(capterraEvidenceInput.reviews)
+    ? capterraEvidenceInput.reviews.slice(0, MAX_CAPTERRA_REVIEW_RECORDS)
+    : [];
 
   const linkedinPostsInput = selectLinkedInItems(
     postsInput,
@@ -1154,6 +1159,7 @@ async function loadEvidenceCompressionBrain({
     githubPCF: { available: !!universalPackage?.githubEvidence, selected: !!universalPackage?.githubEvidence },
     linkedin: { profileAvailable: !!profileInput, postsAvailable: postsInput.length, articlesAvailable: articlesInput.length },
     x: { profileAvailable: !!xInput, postsAvailable: xPostsInput.length },
+    capterra: { status: capterraEvidenceInput.status || "unavailable", productsAvailable: capterraProductsInput.length, reviewsAvailable: capterraReviewsInput.length },
     reddit: { enabled: false, accepted: false }
   }));
 
@@ -1456,6 +1462,158 @@ async function loadEvidenceCompressionBrain({
   const xPosts = buildSocialPosts(xPostsInput, "x");
   const redditPosts = buildSocialPosts(redditPostsInput, "reddit");
 
+  /* -------------------------------------------------------
+     CAPTERRA REVIEWS — CANONICAL SOURCE ID NORMALIZATION
+     CEB transports Actor-native review identifiers (capterra:UUID).
+     ECB owns the canonical SOURCE_XX registry used by Loop 7, the
+     citation index, clickable report chips and downloaded source list.
+     Never expose Actor-native IDs as report citation IDs.
+  ------------------------------------------------------- */
+  const capterraAliasMap = new Map();
+  const registerCapterraAlias = (alias, sourceId) => {
+    const key = cleanText(alias).toLowerCase();
+    if (key && /^SOURCE_\d{2,3}$/.test(String(sourceId || ""))) capterraAliasMap.set(key, sourceId);
+  };
+
+  const capterraProducts = capterraProductsInput.map(product => {
+    const productName = firstText(product?.productName, product?.name, product?.title, product?.productTitle).slice(0, 180) || "Capterra product";
+    const productUrl = normalizeUrl(firstText(product?.productUrl, product?.url, product?.canonicalUrl, capterraEvidenceInput?.targets?.[0]?.url));
+    if (!productUrl) return null;
+    const vendorName = firstText(product?.vendorName, product?.vendor, product?.companyName).slice(0, 140) || null;
+    const averageRating = product?.averageRating ?? product?.ratingAverage ?? product?.rating ?? product?.overallRating ?? null;
+    const aggregateReviewCount = product?.reviewCount ?? product?.reviewsCount ?? product?.numberOfReviews ?? product?.totalReviews ?? product?.ratingsCount ?? null;
+    const description = firstText(product?.description, product?.summary, product?.overview).slice(0, 1600) || null;
+    const content = [
+      `Product: ${productName}`,
+      vendorName ? `Vendor: ${vendorName}` : "",
+      averageRating != null ? `Capterra aggregate rating: ${averageRating}` : "",
+      aggregateReviewCount != null ? `Capterra aggregate review count: ${aggregateReviewCount}` : "",
+      description ? `Description: ${description}` : ""
+    ].filter(Boolean).join("\n");
+    const sourceId = nextSourceId();
+    const productIdMatch = productUrl.match(/\/p\/(\d+)(?:\/|$)/i);
+    registerCapterraAlias(product?.sourceId, sourceId);
+    registerCapterraAlias(product?.id, sourceId);
+    registerCapterraAlias(product?.productId, sourceId);
+    if (productIdMatch) registerCapterraAlias(`capterra-product-${productIdMatch[1]}`, sourceId);
+    return {
+      sourceId,
+      sourceType: "capterra_product_summary",
+      evidenceStream: "capterra_reviews",
+      productName,
+      vendorName,
+      title: `${productName} — Capterra product summary`,
+      url: productUrl,
+      publishedDate: null,
+      collectedAt: product?.collectedAt || capterraEvidenceInput?.collectedAt || null,
+      averageRating,
+      aggregateReviewCount,
+      content
+    };
+  }).filter(Boolean);
+
+  const capterraReviewRecords = capterraReviewsInput.map(review => {
+    const reviewUrl = normalizeUrl(firstText(review?.reviewUrl, review?.permalink, review?.permalinkUrl, review?.url, review?.canonicalUrl));
+    // Product-level /reviews/ pages are not individual review permalinks.
+    // Only create a source record when the Actor supplied a review-specific URL.
+    const hasReviewPermalink = !!reviewUrl && (
+      /#review[-/]/i.test(reviewUrl) ||
+      /\/reviews\/[^/?#]+(?:[/?#]|$)/i.test(reviewUrl) ||
+      review?.traceabilityStatus === "actor_dataset_item_with_review_permalink"
+    );
+    if (!hasReviewPermalink) return null;
+
+    const productName = firstText(review?.productName, capterraProductsInput?.[0]?.productName, capterraProductsInput?.[0]?.name).slice(0, 180) || null;
+    const reviewerName = firstText(
+      review?.reviewerName,
+      review?.authorName,
+      review?.reviewer,
+      review?.author,
+      review?.userName,
+      review?.user?.name
+    ).slice(0, 160) || null;
+    const reviewTitle = firstText(review?.title, review?.reviewTitle, review?.headline, review?.summary).slice(0, 220) || "Capterra customer review";
+    const publishedDate = firstText(
+      review?.publishedAt,
+      review?.publishedDate,
+      review?.datePublished,
+      review?.reviewDate,
+      review?.date
+    ) || null;
+    const reviewBody = firstText(
+      review?.reviewText,
+      typeof review?.review === "string" ? review.review : "",
+      review?.review?.text,
+      review?.review?.content,
+      review?.text,
+      review?.content,
+      review?.description,
+      review?.body,
+      review?.feedback,
+      review?.comment,
+      review?.summary
+    );
+    const pros = firstText(review?.pros, review?.positive, review?.positiveExperience, review?.whatTheyLike);
+    const cons = firstText(review?.cons, review?.negative, review?.negativeExperience, review?.whatTheyDislike);
+    const advice = firstText(review?.adviceToOthers, review?.advice, review?.recommendations);
+    const reviewContent = [
+      reviewBody,
+      pros ? `Pros: ${pros}` : "",
+      cons ? `Cons: ${cons}` : "",
+      advice ? `Advice to others: ${advice}` : ""
+    ].filter(Boolean).join("\n");
+    const rating = review?.rating ?? review?.overallRating ?? review?.stars ?? review?.ratingValue ?? null;
+    const originalSite = firstText(review?.originalSite, review?.reviewSourcePlatform).slice(0, 80) || null;
+    const reviewSource = firstText(review?.reviewSource, review?.sourceLabel).slice(0, 100) || null;
+    const collectedAt = review?.collectedAt || review?.scrapedAt || capterraEvidenceInput?.collectedAt || null;
+    const displayReviewTitle = reviewerName
+      ? `${reviewerName} — ${reviewTitle}${originalSite && !/^(capterra)$/i.test(originalSite) ? ` (originally ${originalSite})` : ""}`.slice(0, 260)
+      : reviewTitle;
+
+    const sourceId = nextSourceId();
+    const reviewId = firstText(review?.reviewId, review?.id, review?._id);
+    const reviewIdMatch = reviewUrl.match(/#review[-/]([0-9a-f-]{20,})/i);
+    registerCapterraAlias(review?.sourceId, sourceId);
+    if (reviewId) {
+      registerCapterraAlias(reviewId, sourceId);
+      registerCapterraAlias(`capterra:${reviewId}`, sourceId);
+    }
+    if (reviewIdMatch) {
+      registerCapterraAlias(reviewIdMatch[1], sourceId);
+      registerCapterraAlias(`capterra:${reviewIdMatch[1]}`, sourceId);
+    }
+    return {
+      sourceId,
+      sourceType: "capterra_review",
+      evidenceStream: "capterra_reviews",
+      productName,
+      reviewerName,
+      title: displayReviewTitle,
+      url: reviewUrl,
+      date: publishedDate,
+      publishedDate,
+      collectedAt,
+      rating,
+      originalSite,
+      reviewSource,
+      content: meaningfulText(reviewContent || reviewTitle, MAX_CAPTERRA_REVIEW_CONTENT_CHARS, 45)
+    };
+  }).filter(Boolean);
+
+  const capterraInternalSourceAliases = [...capterraAliasMap.entries()].map(([alias, sourceId]) => ({ alias, sourceId }));
+
+  console.log("ECB_CAPTERRA_SOURCE_NORMALIZATION_AUDIT", JSON.stringify({
+    inputProductRows: capterraProductsInput.length,
+    canonicalProductSources: capterraProducts.length,
+    inputReviewRows: capterraReviewsInput.length,
+    canonicalReviewSources: capterraReviewRecords.length,
+    reviewsWithReviewerName: capterraReviewRecords.filter(item => !!item.reviewerName).length,
+    reviewsWithPublishedDate: capterraReviewRecords.filter(item => !!item.publishedDate).length,
+    reviewsWithPermalink: capterraReviewRecords.filter(item => !!item.url).length,
+    canonicalIdsOnly: [...capterraProducts, ...capterraReviewRecords].every(item => /^SOURCE_\d{2,3}$/.test(item.sourceId)),
+    rawActorIdsExposedToModel: false
+  }));
+
   console.log(
     "ECB_GITHUB_SOURCE_AUDIT",
     JSON.stringify(
@@ -1683,12 +1841,6 @@ async function loadEvidenceCompressionBrain({
       discoveryQuery: source.discoveryQuery || source.searchQuery || null,
       discoveryUrl: source.discoveryUrl || source.searchResultUrl || null,
       independenceStatus: source.independenceStatus || null,
-      productName: source.productName || null,
-      productUrl: source.productUrl || null,
-      reviewId: source.reviewId || null,
-      originalSite: source.originalSite || null,
-      reviewSource: source.reviewSource || null,
-      isIncentivized: source.isIncentivized ?? null,
       duplicateCheck: source.duplicateCheck || null
     });
   }
@@ -1748,41 +1900,52 @@ async function loadEvidenceCompressionBrain({
     sourceRegistry.push({ sourceId: socialPost.sourceId, sourceType: socialPost.sourceType, title: socialPost.title || `${socialPost.platform} post`, url: socialPost.url, date: socialPost.date || null, publishedDate: socialPost.publishedDate || getPublishedDate(socialPost) || socialPost.date || null, collectedAt: socialPost.collectedAt || null });
   }
 
+  // Capterra records receive the same canonical SOURCE_XX identity as every
+  // other evidence stream. Actor-native capterra:UUID values are deliberately
+  // excluded from the public source registry and the Loop 7 model payload.
   for (const product of capterraProducts) {
     sourceRegistry.push({
-      sourceId: product.id || `capterra-product:${product.productUrl || product.url}`,
-      sourceType: "capterra_product_summary",
-      evidenceStream: "capterra_reviews",
-      title: `${product.productName || "Capterra product"} — product summary`,
-      url: product.productUrl || product.url || null,
+      sourceId: product.sourceId,
+      sourceType: product.sourceType,
+      evidenceStream: product.evidenceStream,
+      title: product.title,
+      url: product.url,
       date: null,
       publishedDate: null,
-      collectedAt: product.scrapedAt || capterraInput.collectedAt || null,
-      sourceDomain: "capterra.com",
-      sourceRole: "third_party_product_review_summary",
-      originalSite: null
+      collectedAt: product.collectedAt || null,
+      productName: product.productName || null,
+      vendorName: product.vendorName || null,
+      averageRating: product.averageRating ?? null,
+      aggregateReviewCount: product.aggregateReviewCount ?? null
     });
   }
-  for (const review of capterraReviews) {
+
+  for (const review of capterraReviewRecords) {
     sourceRegistry.push({
-      sourceId: review.sourceId || `capterra:${review.reviewId || review.id}`,
-      sourceType: "capterra_review",
-      evidenceStream: "capterra_reviews",
-      title: review.title || `${review.productName || "Product"} customer review`,
-      url: review.reviewUrl || review.url || review.productUrl || null,
-      date: review.reviewDate || null,
-      publishedDate: review.reviewDate || null,
-      collectedAt: review.scrapedAt || review.collectedAt || capterraInput.collectedAt || null,
-      sourceDomain: "capterra.com",
-      sourceRole: "independent_customer_review",
+      sourceId: review.sourceId,
+      sourceType: review.sourceType,
+      evidenceStream: review.evidenceStream,
+      title: review.title,
+      url: review.url,
+      date: review.date || null,
+      publishedDate: review.publishedDate || null,
+      collectedAt: review.collectedAt || null,
       productName: review.productName || null,
-      productUrl: review.productUrl || null,
-      reviewId: review.reviewId || review.id || null,
+      reviewerName: review.reviewerName || null,
+      rating: review.rating ?? null,
       originalSite: review.originalSite || null,
-      reviewSource: review.reviewSource || null,
-      isIncentivized: review.isIncentivized ?? null
+      reviewSource: review.reviewSource || null
     });
   }
+
+  console.log("ECB_CANONICAL_SOURCE_REGISTRY_AUDIT", JSON.stringify({
+    totalSources: sourceRegistry.length,
+    capterraProducts: sourceRegistry.filter(source => source.sourceType === "capterra_product_summary").length,
+    capterraReviews: sourceRegistry.filter(source => source.sourceType === "capterra_review").length,
+    capterraWithPermalink: sourceRegistry.filter(source => source.sourceType === "capterra_review" && !!source.url).length,
+    rawActorIdsInRegistry: sourceRegistry.filter(source => /^capterra:/i.test(String(source.sourceId || ""))).length,
+    uniqueCanonicalIds: new Set(sourceRegistry.map(source => source.sourceId).filter(Boolean)).size
+  }));
 
   const sourceLinks = [
     ...new Set(
@@ -1813,9 +1976,10 @@ async function loadEvidenceCompressionBrain({
         ""
       ) || null,
 
+    // Server-only alias map used to repair legacy Actor-native citations in
+    // the generated report. chat.js removes this field before model dispatch.
+    internalSourceAliases: capterraInternalSourceAliases,
     sourceRegistry,
-    capterraProducts,
-    capterraReviews,
 
     evidenceUniverse: {
       sourceLinks,
@@ -1823,8 +1987,6 @@ async function loadEvidenceCompressionBrain({
 
       websiteSources,
       websiteScraperSources,
-      capterraProducts,
-      capterraReviews,
       websiteTopicCollectionStatus,
 
       linkedinProfile: profile,
@@ -1838,6 +2000,19 @@ async function loadEvidenceCompressionBrain({
       xPosts,
       redditProfile,
       redditPosts,
+      capterraProducts,
+      capterraReviews: capterraReviewRecords,
+      capterraEvidenceStatus: {
+        status: capterraEvidenceInput.status || (capterraReviewRecords.length ? "collected" : "unavailable"),
+        reason: capterraEvidenceInput.reason || null,
+        minimumReviews: capterraEvidenceInput.minimumReviews ?? 3,
+        maximumReviews: capterraEvidenceInput.maximumReviews ?? MAX_CAPTERRA_REVIEW_RECORDS,
+        maximumChargeUsd: capterraEvidenceInput.maximumChargeUsd || "0.03",
+        productCount: capterraProducts.length,
+        inputReviewCount: capterraReviewsInput.length,
+        retainedReviewCount: capterraReviewRecords.length,
+        minimumMet: capterraEvidenceInput.minimumMet ?? (capterraReviewRecords.length >= 3)
+      },
 
       signalMaster,
       behavioralClusters,
@@ -1867,7 +2042,13 @@ async function loadEvidenceCompressionBrain({
       xPostsRetained: xPosts.length,
       redditProfileRetained: redditProfile ? 1 : 0,
       redditPostsRetained: redditPosts.length,
-      additionalEvidenceItemsRetained: (githubEvidence ? 1 : 0) + (xProfile ? 1 : 0) + xPosts.length + (redditProfile ? 1 : 0) + redditPosts.length,
+      capterraProductsRetained: capterraProducts.length,
+      capterraReviewsInput: capterraReviewsInput.length,
+      capterraReviewsRetained: capterraReviewRecords.length,
+      capterraReviewsWithReviewerName: capterraReviewRecords.filter(item => !!item.reviewerName).length,
+      capterraReviewsWithPublishedDate: capterraReviewRecords.filter(item => !!item.publishedDate).length,
+      capterraReviewsWithPermalink: capterraReviewRecords.filter(item => !!item.url).length,
+      additionalEvidenceItemsRetained: (githubEvidence ? 1 : 0) + (xProfile ? 1 : 0) + xPosts.length + (redditProfile ? 1 : 0) + redditPosts.length + capterraProducts.length + capterraReviewRecords.length,
       linkedInPostLimitApplied: MAX_LINKEDIN_POSTS,
       xPostLimitApplied: MAX_X_POSTS,
       redditPostLimitApplied: MAX_REDDIT_POSTS,
@@ -1917,6 +2098,14 @@ async function loadEvidenceCompressionBrain({
       date: source.date || null,
       publishedDate: source.publishedDate || null,
       collectedAt: source.collectedAt || null,
+      productName: source.productName || null,
+      vendorName: source.vendorName || null,
+      reviewerName: source.reviewerName || null,
+      rating: source.rating ?? null,
+      averageRating: source.averageRating ?? null,
+      aggregateReviewCount: source.aggregateReviewCount ?? null,
+      originalSite: source.originalSite || null,
+      reviewSource: source.reviewSource || null,
       pageCategory: source.pageCategory || null,
       pageCategories: Array.isArray(source.pageCategories) ? source.pageCategories : [],
       investigationSections: Array.isArray(source.investigationSections) ? source.investigationSections : [],
@@ -1936,12 +2125,6 @@ async function loadEvidenceCompressionBrain({
       discoveryQuery: source.discoveryQuery || null,
       discoveryUrl: source.discoveryUrl || null,
       independenceStatus: source.independenceStatus || null,
-      productName: source.productName || null,
-      productUrl: source.productUrl || null,
-      reviewId: source.reviewId || null,
-      originalSite: source.originalSite || null,
-      reviewSource: source.reviewSource || null,
-      isIncentivized: source.isIncentivized ?? null,
       duplicateCheck: source.duplicateCheck || null
     }));
 
@@ -2114,6 +2297,37 @@ const buildSocialPostCompact = (posts, platform, limit) =>
 const xPostsCompact = buildSocialPostCompact(xPosts, "x", MAX_X_POSTS);
 const redditPostsCompact = buildSocialPostCompact(redditPosts, "reddit", MAX_REDDIT_POSTS);
 
+const capterraProductsCompact = capterraProducts.map(product => ({
+  sourceId: product.sourceId,
+  sourceType: product.sourceType,
+  evidenceStream: product.evidenceStream,
+  productName: product.productName,
+  vendorName: product.vendorName,
+  title: product.title,
+  url: product.url,
+  averageRating: product.averageRating ?? null,
+  aggregateReviewCount: product.aggregateReviewCount ?? null,
+  collectedAt: product.collectedAt || null,
+  content: meaningfulText(product.content, Math.min(1800, budgetFor("capterraProducts")), 18)
+}));
+
+const capterraReviewsCompact = capterraReviewRecords.map(review => ({
+  sourceId: review.sourceId,
+  sourceType: review.sourceType,
+  evidenceStream: review.evidenceStream,
+  productName: review.productName || null,
+  reviewerName: review.reviewerName || null,
+  title: review.title,
+  url: review.url,
+  date: review.publishedDate || null,
+  publishedDate: review.publishedDate || null,
+  collectedAt: review.collectedAt || null,
+  rating: review.rating ?? null,
+  originalSite: review.originalSite || null,
+  reviewSource: review.reviewSource || null,
+  content: meaningfulText(review.content, budgetFor("capterraReviews"), 45)
+}));
+
     const signals = {};
     const preserveCompactArrayKeys = new Set([
       "behavioralSignals",
@@ -2175,18 +2389,16 @@ const redditPostsCompact = buildSocialPostCompact(redditPosts, "reddit", MAX_RED
           linkedinSource?.sourceUrl ||
           ""
         ) || null,
+      // Private server-side alias map; never include it in the model-facing payload.
+      internalSourceAliases: capterraInternalSourceAliases,
       sourceRegistry: compactSourceRegistry,
       sourceLinks: compactSourceLinks,
-      capterraProducts,
-      capterraReviews,
       evidenceUniverse: {
   sourceLinks: compactSourceLinks,
   sourceRegistry: compactSourceRegistry,
 
   websiteSources: website,
   websiteScraperSources: websiteScraper,
-  capterraProducts,
-  capterraReviews,
   websiteTopicCollectionStatus,
   linkedinProfile,
   linkedinPosts: posts,
@@ -2196,6 +2408,19 @@ const redditPostsCompact = buildSocialPostCompact(redditPosts, "reddit", MAX_RED
   xPosts: xPostsCompact,
   redditProfile: redditProfileCompact,
   redditPosts: redditPostsCompact,
+  capterraProducts: capterraProductsCompact,
+  capterraReviews: capterraReviewsCompact,
+  capterraEvidenceStatus: {
+    status: capterraEvidenceInput.status || (capterraReviewsCompact.length ? "collected" : "unavailable"),
+    reason: capterraEvidenceInput.reason || null,
+    minimumReviews: capterraEvidenceInput.minimumReviews ?? 3,
+    maximumReviews: capterraEvidenceInput.maximumReviews ?? MAX_CAPTERRA_REVIEW_RECORDS,
+    maximumChargeUsd: capterraEvidenceInput.maximumChargeUsd || "0.03",
+    productCount: capterraProductsCompact.length,
+    inputReviewCount: capterraReviewsInput.length,
+    retainedReviewCount: capterraReviewsCompact.length,
+    minimumMet: capterraEvidenceInput.minimumMet ?? (capterraReviewsCompact.length >= 3)
+  },
 
   signalMaster: signals,
   behavioralClusters,
@@ -2221,12 +2446,16 @@ const redditPostsCompact = buildSocialPostCompact(redditPosts, "reddit", MAX_RED
         linkedinProfileRetained: linkedinProfile ? 1 : 0,
         linkedinPostsRetained: posts.length,
         linkedinArticlesRetained: articles.length,
-        capterraProductsRetained: capterraProducts.length,
-        capterraReviewsRetained: capterraReviews.length,
         githubSourcesRetained: github ? 1 : 0,
         xProfileRetained: xProfileCompact ? 1 : 0, xPostsRetained: xPostsCompact.length,
         redditProfileRetained: redditProfileCompact ? 1 : 0, redditPostsRetained: redditPostsCompact.length,
-        additionalEvidenceItemsRetained: (github ? 1 : 0) + (xProfileCompact ? 1 : 0) + xPostsCompact.length + (redditProfileCompact ? 1 : 0) + redditPostsCompact.length,
+        capterraProductsRetained: capterraProductsCompact.length,
+        capterraReviewsInput: capterraReviewsInput.length,
+        capterraReviewsRetained: capterraReviewsCompact.length,
+        capterraReviewsWithReviewerName: capterraReviewsCompact.filter(item => !!item.reviewerName).length,
+        capterraReviewsWithPublishedDate: capterraReviewsCompact.filter(item => !!item.publishedDate).length,
+        capterraReviewsWithPermalink: capterraReviewsCompact.filter(item => !!item.url).length,
+        additionalEvidenceItemsRetained: (github ? 1 : 0) + (xProfileCompact ? 1 : 0) + xPostsCompact.length + (redditProfileCompact ? 1 : 0) + redditPostsCompact.length + capterraProductsCompact.length + capterraReviewsCompact.length,
         linkedInPostLimitApplied: MAX_LINKEDIN_POSTS,
         xPostLimitApplied: MAX_X_POSTS,
         redditPostLimitApplied: MAX_REDDIT_POSTS,
@@ -2255,8 +2484,9 @@ const redditPostsCompact = buildSocialPostCompact(redditPosts, "reddit", MAX_RED
     linkedinPosts,
     linkedinArticles,
     github: githubEvidence ? [githubEvidence] : [],
-    capterraReviews,
-    xPosts
+    xPosts,
+    capterraProducts,
+    capterraReviews: capterraReviewRecords
   };
   const familyTextChars = Object.fromEntries(Object.entries(evidenceFamilies).map(([key, items]) => [
     key,
@@ -2341,6 +2571,8 @@ const redditPostsCompact = buildSocialPostCompact(redditPosts, "reddit", MAX_RED
     String(finalEvidenceUniverse.githubEvidence?.description || "").length +
     String(finalEvidenceUniverse.githubEvidence?.content || "").length +
     (Array.isArray(finalEvidenceUniverse.xPosts) ? finalEvidenceUniverse.xPosts : []).reduce((sum, item) => sum + String(item.content || "").length, 0) +
+    (Array.isArray(finalEvidenceUniverse.capterraProducts) ? finalEvidenceUniverse.capterraProducts : []).reduce((sum, item) => sum + String(item.content || "").length, 0) +
+    (Array.isArray(finalEvidenceUniverse.capterraReviews) ? finalEvidenceUniverse.capterraReviews : []).reduce((sum, item) => sum + String(item.content || "").length, 0) +
     String(finalEvidenceUniverse.linkedinProfile?.headline || "").length +
     String(finalEvidenceUniverse.linkedinProfile?.about || "").length +
     String(finalEvidenceUniverse.xProfile?.headline || "").length +
@@ -2386,14 +2618,17 @@ if (finalSize > ECB_TRANSPORT_LIMIT || additionalPlatformContentChars > MAX_ADDI
         sourceStreamCounts: {
           pcfWebsite: finalPackage?.evidenceUniverse?.websiteSources?.length || 0,
           cebWebsiteScraper: finalPackage?.evidenceUniverse?.websiteScraperSources?.length || 0,
-          capterraProducts: finalPackage?.evidenceUniverse?.capterraProducts?.length || 0,
-          capterraReviews: finalPackage?.evidenceUniverse?.capterraReviews?.length || 0,
           githubPCF: finalPackage?.evidenceUniverse?.githubEvidence ? 1 : 0,
           linkedinProfile: finalPackage?.evidenceUniverse?.linkedinProfile ? 1 : 0,
           linkedinPosts: finalPackage?.evidenceUniverse?.linkedinPosts?.length || 0,
           linkedinArticles: finalPackage?.evidenceUniverse?.linkedinArticles?.length || 0,
           xProfile: finalPackage?.evidenceUniverse?.xProfile ? 1 : 0,
           xPosts: finalPackage?.evidenceUniverse?.xPosts?.length || 0,
+          capterraProducts: finalPackage?.evidenceUniverse?.capterraProducts?.length || 0,
+          capterraReviews: finalPackage?.evidenceUniverse?.capterraReviews?.length || 0,
+          capterraReviewsWithReviewerName: (finalPackage?.evidenceUniverse?.capterraReviews || []).filter(item => !!item.reviewerName).length,
+          capterraReviewsWithPublishedDate: (finalPackage?.evidenceUniverse?.capterraReviews || []).filter(item => !!item.publishedDate).length,
+          capterraReviewsWithPermalink: (finalPackage?.evidenceUniverse?.capterraReviews || []).filter(item => !!item.url).length,
           reddit: 0
         },
         websiteScraperSources: Array.isArray(finalPackage?.evidenceUniverse?.websiteScraperSources)
