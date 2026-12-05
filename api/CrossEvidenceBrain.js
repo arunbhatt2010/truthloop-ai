@@ -1,5 +1,5 @@
 /* ============================================================
-   CROSS EVIDENCE BRAIN v30 — UNCOMPRESSED UNIVERSAL PACKAGE + PCF WEBSITE OWNERSHIP
+   CROSS EVIDENCE BRAIN v31 — CEB-OWNED CAPTERRA DISCOVERY + 3–30 REVIEWS
    TruthLoop AI
 
    RESPONSIBILITY
@@ -7,10 +7,12 @@
    1. Get website evidence from PublicContentFetcher.
    2. Fetch LinkedIn when a person-profile URL is available.
    3. Fetch X when its public profile URL is found. Reddit collection is disabled.
-   4. Preserve all collected evidence in one Universal Public
-      Evidence Package with canonical URLs and timestamps.
-   5. Build deterministic cross-source intelligence using the
-      retained PCF website, additive website-scraper, LinkedIn, PCF GitHub and X evidence.
+   4. Identify software products from PCF website evidence, resolve an exact
+      Capterra review URL in CEB, and collect 3–30 reviews within a $0.03 cap.
+   5. Preserve all collected evidence in one Universal Public Evidence Package
+      with canonical URLs, reviewer names, publication dates and timestamps.
+   6. Build deterministic cross-source intelligence using the retained PCF
+      website, additive website-scraper, LinkedIn, PCF GitHub and X evidence.
 
    Universal Package is a POSTMASTER:
    - delivers evidence
@@ -36,7 +38,8 @@ import {
 const LINKEDIN_COMPANY_ACTOR_ID = "apisamurai~linkedin-scraper";
 const LINKEDIN_PERSON_ACTOR_ID = "constructive_calm~linkedin-profile-pro";
 const CAPTERRA_REVIEWS_ACTOR_ID = process.env.APIFY_CAPTERRA_REVIEWS_ACTOR_ID || "rjmacarthy~software-reviews-scraper";
-const CAPTERRA_MAX_REVIEWS_PER_PRODUCT = 9;
+const CAPTERRA_MIN_REVIEWS_PER_PRODUCT = 3;
+const CAPTERRA_MAX_REVIEWS_PER_PRODUCT = 30;
 const CAPTERRA_MAX_TOTAL_CHARGE_USD = "0.03";
 const APIFY_TIMEOUT_SECONDS = 60;
 const APIFY_MAX_TOTAL_CHARGE_USD = "0.05";
@@ -589,10 +592,6 @@ async function fetchWebsiteEvidence(primaryUrl) {
         sourceUrl: normalizedUrl,
         publicWebSearch: rawPackage?.webSearchDiscovery || {},
         websiteDiscovery: rawPackage?.websiteDiscovery || {},
-        // Preserve PCF's first-party product identity and native review-platform
-        // discovery diagnostics. CEB needs this exact handoff to validate the
-        // Capterra product URL before dispatching the capped Apify actor.
-        independentReviewDiscovery: rawPackage?.independentReviewDiscovery || {},
         sources
     };
 }
@@ -1538,46 +1537,113 @@ function normalizeCapterraIdentity(value = "") {
         .replace(/[^a-z0-9]+/g, " ").trim().replace(/\s+/g, " ");
 }
 
-function discoverCapterraProductTargets(pcfSources = [], productNames = []) {
-    const allowedNames = (Array.isArray(productNames) ? productNames : [])
-        .map(value => normalizeCapterraIdentity(value)).filter(Boolean);
+function collectCapterraProductCandidatesFromWebsite(pcfSources = [], primaryUrl = "") {
     const candidates = [];
-    const add = (rawUrl, productName, sourceRecord) => {
-        let url = "";
-        try { const parsed = new URL(String(rawUrl || "")); if (!/(^|\.)capterra\.com$/i.test(parsed.hostname)) return; url = parsed.href; }
-        catch { return; }
-        const parsed = new URL(url);
-        if (!/^\/p\/\d+\/[^/]+\/reviews?\/?$/i.test(parsed.pathname)) return;
-        const name = String(productName || sourceRecord?.reviewProductName || sourceRecord?.productName || "").trim();
-        const normalizedName = normalizeCapterraIdentity(name);
-        // Fail closed: only a product explicitly named by PCF's first-party product discovery
-        // or its independently verified Capterra review evidence can be sent to the Actor.
-        const nameMatched = normalizedName && (allowedNames.length
-            ? allowedNames.some(candidate => candidate === normalizedName || candidate.includes(normalizedName) || normalizedName.includes(candidate))
-            : sourceRecord?.reviewProductIdentityStatus === "verified");
-        if (!nameMatched) return;
-        const canonical = `https://www.capterra.com${parsed.pathname.replace(/\/$/, "")}/`;
-        if (!candidates.some(item => item.url === canonical)) candidates.push({
-            url: canonical, productName: name,
-            vendorName: sourceRecord?.reviewVendorName || sourceRecord?.vendor || null,
-            pcfUrlReadyAt: sourceRecord?.pcfUrlReadyAt || null,
-            discoveredFrom: sourceRecord?.sourceUrl || sourceRecord?.reviewSourcePageUrl || sourceRecord?.url || null
-        });
+    const seen = new Set();
+    const primaryHost = (() => { try { return new URL(primaryUrl).hostname.replace(/^www\./i, "").toLowerCase(); } catch { return ""; } })();
+    const add = (name, source, basis) => {
+        const cleanName = safeText(String(name || "")).replace(/\s+/g, " ").slice(0, 140);
+        const normalized = normalizeCapterraIdentity(cleanName);
+        if (!normalized || normalized.length < 2 || normalized.length > 90) return;
+        if (/^(home|about|contact|pricing|features|solutions|products|services|blog|careers|login|sign up|our product|our products|our platform|our software|product overview|platform overview)$/i.test(cleanName)) return;
+        const key = normalized;
+        if (seen.has(key)) return;
+        seen.add(key);
+        candidates.push({ productName: cleanName, vendorName: source?.vendor || source?.brand || null,
+            discoveredFrom: normalizeUrl(source?.sourceUrl || source?.canonicalUrl || source?.url || "") || null,
+            sourceTitle: source?.title || null, identityBasis: basis });
+    };
+    const walkStructured = (node, source, depth = 0) => {
+        if (!node || depth > 7) return;
+        if (Array.isArray(node)) { for (const item of node) walkStructured(item, source, depth + 1); return; }
+        if (typeof node !== "object") return;
+        const types = Array.isArray(node["@type"]) ? node["@type"] : [node["@type"]];
+        const typeText = types.filter(Boolean).join(" ").toLowerCase();
+        if (/product|softwareapplication|application/.test(typeText)) {
+            add(node.name || node.headline, source, `jsonld:${typeText}`);
+        }
+        for (const value of Object.values(node)) walkStructured(value, source, depth + 1);
     };
     for (const source of Array.isArray(pcfSources) ? pcfSources : []) {
         if (!source || typeof source !== "object") continue;
-        const productName = source.reviewProductName || source.productName || source.title || "";
-        add(source.reviewListPageUrl, productName, source);
-        add(source.productUrl, productName, source);
-        add(source.reviewSourcePageUrl, productName, source);
-        add(source.reviewUrl, productName, source);
-        add(source.sourceUrl, productName, source);
-        add(source.canonicalUrl, productName, source);
-        for (const link of [...(Array.isArray(source.links) ? source.links : []), ...(Array.isArray(source.socialLinks) ? source.socialLinks : [])]) {
-            add(typeof link === "string" ? link : (link?.url || link?.href), productName, source);
+        const sourceUrl = normalizeUrl(source.sourceUrl || source.canonicalUrl || source.url || "");
+        let host = ""; try { host = new URL(sourceUrl).hostname.replace(/^www\./i, "").toLowerCase(); } catch {}
+        if (primaryHost && host && host !== primaryHost && !host.endsWith(`.${primaryHost}`)) continue;
+        walkStructured(source.structuredData || source.jsonLd || source.schema || [], source);
+        const title = safeText(source.title || source.metadata?.title || "");
+        const path = (() => { try { return new URL(sourceUrl).pathname.toLowerCase(); } catch { return ""; } })();
+        if (title && /product|platform|software|solution|app|service/i.test(`${path} ${title}`)) {
+            add(title.replace(/\s*[|–—-]\s*.*$/, "").trim(), source, "first-party-product-page-title");
+        }
+        // Preserve explicit first-party product labels embedded in visible website copy.
+        const body = String(source.visibleText || source.content || source.text || "");
+        const patterns = [/(?:our|the) products?\s*[:\-]\s*([^\n|.;]{2,100})/gi, /(?:product|platform|software) name\s*[:\-]\s*([^\n|.;]{2,100})/gi];
+        for (const pattern of patterns) {
+            let match; let count = 0;
+            while ((match = pattern.exec(body)) && count++ < 5) add(match[1], source, "first-party-website-copy");
         }
     }
-    return candidates.slice(0, 1);
+    return candidates.slice(0, 8);
+}
+
+async function resolveCapterraProductTargetsFromWebsite(pcfSources = [], primaryUrl = "") {
+    const productCandidates = collectCapterraProductCandidatesFromWebsite(pcfSources, primaryUrl);
+    if (!productCandidates.length) return { targets: [], productCandidates: [], reason: "No explicit first-party product name was found in PCF website evidence." };
+    const token = process.env.APIFY_API_TOKEN || process.env.APIFY_TOKEN || "";
+    const resolved = [];
+    for (const candidate of productCandidates) {
+        // First use a Capterra URL explicitly linked from the collected first-party page.
+        const linked = (Array.isArray(pcfSources) ? pcfSources : []).flatMap(source => {
+            const values = [source?.sourceUrl, source?.canonicalUrl, ...(Array.isArray(source?.links) ? source.links.map(x => typeof x === "string" ? x : x?.url || x?.href) : [])];
+            return values;
+        }).filter(Boolean);
+        let directUrl = "";
+        for (const raw of linked) {
+            try {
+                const u = new URL(raw);
+                if (/(^|\.)capterra\.com$/i.test(u.hostname) && /^\/p\/\d+\/[^/]+\/reviews?\/?$/i.test(u.pathname)) {
+                    const slug = normalizeCapterraIdentity(decodeURIComponent(u.pathname.split("/").filter(Boolean)[2] || "").replace(/-/g, " "));
+                    const expected = normalizeCapterraIdentity(candidate.productName);
+                    if (slug && (slug === expected || slug.includes(expected) || expected.includes(slug))) {
+                        directUrl = `https://www.capterra.com${u.pathname.replace(/\/$/, "")}/`; break;
+                    }
+                }
+            } catch {}
+        }
+        let resolvedUrl = directUrl;
+        let resolutionMethod = directUrl ? "first_party_outbound_capterra_link" : "capterra_search";
+        if (!resolvedUrl) {
+            const searchUrl = `https://www.capterra.com/search/?query=${encodeURIComponent(candidate.productName)}`;
+            try {
+                const controller = new AbortController();
+                const timer = setTimeout(() => controller.abort(), 9000);
+                const response = await fetch(searchUrl, { headers: { "User-Agent": "Mozilla/5.0 (compatible; TruthLoopEvidence/1.0)", "Accept": "text/html,application/xhtml+xml" }, signal: controller.signal });
+                clearTimeout(timer);
+                if (response.ok) {
+                    const html = await response.text();
+                    const links = [...html.matchAll(/href=["']([^"']*\/p\/\d+\/[^"']*?\/?)["']/gi)].map(match => {
+                        try { const u = new URL(match[1], "https://www.capterra.com"); return { url: `https://www.capterra.com${u.pathname.replace(/\/$/, "")}/`, slug: decodeURIComponent(u.pathname.split("/").filter(Boolean)[2] || "").replace(/-/g, " ") }; } catch { return null; }
+                    }).filter(Boolean);
+                    const expected = normalizeCapterraIdentity(candidate.productName);
+                    const match = links.find(item => {
+                        const slug = normalizeCapterraIdentity(item.slug);
+                        return slug && (slug === expected || slug.includes(expected) || expected.includes(slug));
+                    });
+                    if (match) resolvedUrl = match.url;
+                } else {
+                    console.warn("CEB_CAPTERRA_SEARCH_HTTP", JSON.stringify({ productName: candidate.productName, status: response.status }));
+                }
+            } catch (error) {
+                console.warn("CEB_CAPTERRA_SEARCH_FAILED", JSON.stringify({ productName: candidate.productName, reason: error?.name === "AbortError" ? "timeout" : error?.message || String(error) }));
+            }
+        }
+        if (resolvedUrl) {
+            resolved.push({ ...candidate, url: resolvedUrl, pcfUrlReadyAt: new Date().toISOString(), resolutionMethod });
+            break; // One best-matched product per investigation; one bounded Actor run.
+        }
+    }
+    console.log("CEB_CAPTERRA_PRODUCT_RESOLUTION", JSON.stringify({ websiteProductCandidates: productCandidates.map(item => item.productName), resolvedTargets: resolved.map(item => ({ productName: item.productName, url: item.url, resolutionMethod: item.resolutionMethod })), actorTokenAvailable: !!token }));
+    return { targets: resolved, productCandidates, reason: resolved.length ? null : "No exact Capterra product review URL could be verified for the first-party product candidates." };
 }
 
 async function fetchCapterraReviewsFromApify(productTargets = []) {
@@ -1634,18 +1700,24 @@ async function fetchCapterraReviewsFromApify(productTargets = []) {
             ...row,
             source: "capterra",
             evidenceStream: "capterra_reviews",
-            sourceId: `capterra:${row.reviewId || row.id}`,
+            sourceId: `capterra:${row.reviewId || row.id || Buffer.from(String(row.reviewUrl || row.url)).toString("base64url").slice(0, 32)}`,
             sourceType: "capterra_review",
             url: row.reviewUrl || row.url || row.productUrl,
             collectedAt: row.scrapedAt || new Date().toISOString(),
-            traceabilityStatus: "actor_dataset_item_with_review_permalink",
+            traceabilityStatus: row.reviewUrl || row.url ? "actor_dataset_item_with_review_permalink" : "actor_dataset_item_without_review_permalink",
+            reviewerName: row.reviewerName || row.authorName || row.reviewer || row.author || row.userName || row.user?.name || null,
+            publishedAt: row.publishedAt || row.datePublished || row.reviewDate || row.date || row.createdAt || null,
             originalSite: row.originalSite || null,
-            reviewSource: row.reviewSource || null
+            reviewSource: row.reviewSource || null,
+            actorCorrelationId
         }));
         const matchedProductUrls = new Set(reviews.map(row => row.productUrl));
         const validProducts = products.filter(product => matchedProductUrls.has(product.productUrl || product.url));
         console.log("CEB_CAPTERRA_EVIDENCE_AUDIT", JSON.stringify({ actorRows: rows.length, productMetadataRows: products.length, matchedProducts: validProducts.length, reviewRecords: reviews.length, maxReviewsPerProduct: CAPTERRA_MAX_REVIEWS_PER_PRODUCT, sourceUrlsRetained: reviews.filter(row => !!row.reviewUrl).length, traceabilityPreserved: reviews.every(row => !!row.reviewUrl && !!row.reviewId) }));
-        return { success: reviews.length > 0, products: validProducts, reviews, targets, reason: reviews.length ? null : "Actor returned no product-matched review records." };
+        const minimumMet = reviews.length >= CAPTERRA_MIN_REVIEWS_PER_PRODUCT;
+        return { success: minimumMet, minimumMet, minimumReviews: CAPTERRA_MIN_REVIEWS_PER_PRODUCT, products: validProducts, reviews, targets,
+            reason: minimumMet ? null : `Only ${reviews.length} verified review(s) returned; minimum required is ${CAPTERRA_MIN_REVIEWS_PER_PRODUCT}.`,
+            status: minimumMet ? "collected" : (reviews.length ? "below_minimum" : "unavailable") };
     } catch (error) {
         console.error("CEB_CAPTERRA_ACTOR_EXCEPTION", error?.message || String(error));
         return { success: false, reason: error?.message || "Capterra Actor request failed.", products: [], reviews: [], targets };
@@ -3910,10 +3982,16 @@ function buildUniversalPackage({
             source: "apify-capterra-reviews-scraper",
             actorId: CAPTERRA_REVIEWS_ACTOR_ID,
             products: Array.isArray(capterraEvidence.products) ? capterraEvidence.products : [],
-            reviews: Array.isArray(capterraEvidence.reviews) ? capterraEvidence.reviews.slice(0, 27) : [],
+            reviews: Array.isArray(capterraEvidence.reviews) ? capterraEvidence.reviews.slice(0, CAPTERRA_MAX_REVIEWS_PER_PRODUCT) : [],
             targets: Array.isArray(capterraEvidence.targets) ? capterraEvidence.targets : [],
+            productCandidates: Array.isArray(capterraEvidence.productCandidates) ? capterraEvidence.productCandidates : [],
+            minimumReviews: CAPTERRA_MIN_REVIEWS_PER_PRODUCT,
+            maximumReviews: CAPTERRA_MAX_REVIEWS_PER_PRODUCT,
+            maxTotalChargeUsd: CAPTERRA_MAX_TOTAL_CHARGE_USD,
+            reviewCount: Array.isArray(capterraEvidence.reviews) ? capterraEvidence.reviews.length : 0,
+            minimumMet: !!capterraEvidence.minimumMet,
             collectedAt: new Date().toISOString(),
-            status: capterraEvidence.success ? "collected" : "unavailable",
+            status: capterraEvidence.status || (capterraEvidence.success ? "collected" : "unavailable"),
             reason: capterraEvidence.reason || null
         } : { source: "apify-capterra-reviews-scraper", products: [], reviews: [], targets: [], status: "unavailable", reason: "No Capterra collection result." },
 
@@ -4052,7 +4130,6 @@ console.log(
 
     let websiteSources = [];
     let publicWebSearch = {};
-    let pcfReviewDiscovery = {};
     let capterraEvidence = { success: false, products: [], reviews: [], targets: [], reason: "Not yet collected." };
     let websiteScraperSources = [];
     let websiteTopicCollectionStatus = {};
@@ -4113,7 +4190,6 @@ console.log(
 
         if (linkedinPcfResult?.success) {
             linkedinPcfSources = Array.isArray(linkedinPcfResult.sources) ? linkedinPcfResult.sources : [];
-            pcfReviewDiscovery = linkedinPcfResult.independentReviewDiscovery || {};
             websiteSources = linkedinPcfSources.filter(source =>
                 (source?.sourcePlatform || source?.platform || detectPlatform(source?.sourceUrl || source?.canonicalUrl || "")) === "website"
             );
@@ -4262,7 +4338,6 @@ console.log(
             if (websiteResult?.success) {
                 websiteSources = websiteResult.sources || [];
                 publicWebSearch = websiteResult.publicWebSearch || {};
-                pcfReviewDiscovery = websiteResult.independentReviewDiscovery || {};
             } else {
                 return buildPrimaryInvestigationFailure({
                     url: primaryUrl,
@@ -4418,42 +4493,20 @@ console.log(
     }
 
     /* ------------------------------------------------------------
-       CAPTERRA REVIEWS — PCF-DISCOVERED PRODUCT URLS ONLY
-       The Actor never receives a guessed product URL. It runs only when
-       PCF has already exposed an exact Capterra review page tied to its
-       first-party product-name discovery evidence.
+       CAPTERRA REVIEWS — CEB-OWNED PRODUCT IDENTIFICATION
+       Product identity is extracted from PCF website evidence. PCF does not
+       perform or own review-platform discovery. Only an exact Capterra
+       product/review URL is passed to the Actor.
        ------------------------------------------------------------ */
-    const pcfProductNames = Array.isArray(pcfReviewDiscovery?.productNames) ? pcfReviewDiscovery.productNames : [];
-    const pcfCapterraCandidates = Array.isArray(pcfReviewDiscovery?.platforms?.capterra?.reviewProductCandidates)
-        ? pcfReviewDiscovery.platforms.capterra.reviewProductCandidates : [];
-    console.log("CEB_PCF_REVIEW_DISCOVERY_HANDOFF", JSON.stringify({
-        available: !!Object.keys(pcfReviewDiscovery || {}).length,
-        vendorName: pcfReviewDiscovery?.vendorName || null,
-        productNames: pcfProductNames.slice(0, 5),
-        capterraCandidateCount: pcfCapterraCandidates.length,
-        capterraDiscoveryStatus: pcfReviewDiscovery?.platforms?.capterra?.discoveryStatus || null
-    }));
-    const pcfCapterraCandidateSources = pcfCapterraCandidates
-        .filter(candidate => candidate?.identityMatch && candidate?.url && candidate?.productName)
-        .map(candidate => ({
-            reviewListPageUrl: candidate.url,
-            reviewProductName: candidate.productName,
-            reviewProductIdentityStatus: "verified",
-            reviewProductIdentityBasis: candidate.identityMatch,
-            pcfUrlReadyAt: candidate.pcfUrlReadyAt || pcfReviewDiscovery?.platforms?.capterra?.urlReadyAt || null,
-            sourceUrl: candidate.url,
-            platform: "capterra",
-            sourcePlatform: "capterra"
-        }));
-    const capterraTargets = discoverCapterraProductTargets(
-        [...websiteSources, ...pcfCapterraCandidateSources],
-        pcfProductNames
-    );
+    const capterraResolution = await resolveCapterraProductTargetsFromWebsite(websiteSources, primaryUrl);
+    const capterraTargets = capterraResolution.targets;
     if (capterraTargets.length) {
         capterraEvidence = await fetchCapterraReviewsFromApify(capterraTargets);
+        capterraEvidence.productCandidates = capterraResolution.productCandidates;
     } else {
-        capterraEvidence = { success: false, products: [], reviews: [], targets: [], reason: "PCF did not expose a verified Capterra product review URL for a discovered product." };
-        console.log("CEB_CAPTERRA_ACTOR_SKIPPED", JSON.stringify({ reason: capterraEvidence.reason, pcfProductNames: pcfProductNames.slice(0, 5), pcfVendorName: pcfReviewDiscovery?.vendorName || null, pcfCapterraCandidateCount: pcfCapterraCandidates.length, pcfCapterraReviewSources: websiteSources.filter(source => /capterra/i.test(String(source?.reviewPlatform || source?.sourcePlatform || source?.platform || ""))).length }));
+        capterraEvidence = { success: false, minimumMet: false, products: [], reviews: [], targets: [],
+            productCandidates: capterraResolution.productCandidates, status: "unavailable", reason: capterraResolution.reason };
+        console.log("CEB_CAPTERRA_ACTOR_SKIPPED", JSON.stringify({ reason: capterraEvidence.reason, websiteSources: websiteSources.length, productCandidates: capterraResolution.productCandidates.map(item => item.productName) }));
     }
 
     /* ------------------------------------------------------------
