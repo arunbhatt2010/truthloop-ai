@@ -2326,6 +2326,136 @@ body.tl-report-not-ready #starterPatterns {
 }
 </style>
 
+
+<style id="tl-first-screen-context-ui">
+  #loop7EntryBridge .tl-investigation-context{
+    margin:14px 0 15px!important;
+    border:1px solid rgba(148,163,184,.22)!important;
+    border-radius:13px!important;
+    overflow:hidden!important;
+    background:rgba(7,13,27,.72)!important;
+  }
+  #loop7EntryBridge .tl-investigation-context>summary{
+    display:flex!important;
+    align-items:center!important;
+    justify-content:space-between!important;
+    gap:12px!important;
+    padding:13px 14px!important;
+    color:#f1eaff!important;
+    font-size:13px!important;
+    font-weight:800!important;
+    line-height:1.4!important;
+    cursor:pointer!important;
+    list-style:none!important;
+    user-select:none!important;
+  }
+  #loop7EntryBridge .tl-investigation-context>summary::-webkit-details-marker{display:none!important}
+  #loop7EntryBridge .tl-investigation-context>summary:after{
+    content:"＋";
+    flex:0 0 auto;
+    color:#c4a5fd;
+    font-size:18px;
+    line-height:1;
+  }
+  #loop7EntryBridge .tl-investigation-context[open]>summary:after{content:"−"}
+  #loop7EntryBridge .tl-investigation-context[open]>summary{
+    border-bottom:1px solid rgba(168,85,247,.18)!important;
+    background:rgba(168,85,247,.07)!important;
+  }
+  #loop7EntryBridge .tl-context-optional{
+    margin-left:auto;
+    padding:4px 7px;
+    border:1px solid rgba(168,85,247,.24);
+    border-radius:999px;
+    color:#c4b5fd;
+    font-size:9px;
+    font-weight:850;
+    letter-spacing:.8px;
+    white-space:nowrap;
+  }
+  #loop7EntryBridge .tl-context-body{padding:13px 13px 11px!important}
+  #loop7EntryBridge .tl-context-question{
+    min-width:0;
+    margin:0 0 14px!important;
+    padding:0!important;
+    border:0!important;
+  }
+  #loop7EntryBridge .tl-context-question legend{
+    display:block;
+    width:100%;
+    margin:0 0 9px;
+    padding:0;
+    color:#e8eaf2;
+    font-size:12px;
+    font-weight:800;
+    line-height:1.5;
+  }
+  #loop7EntryBridge .tl-context-choices{
+    display:grid;
+    grid-template-columns:repeat(2,minmax(0,1fr));
+    gap:8px;
+  }
+  #loop7EntryBridge .tl-context-choice{
+    display:flex!important;
+    align-items:center!important;
+    justify-content:flex-start!important;
+    gap:9px!important;
+    min-width:0!important;
+    min-height:42px!important;
+    margin:0!important;
+    padding:9px 10px!important;
+    border:1px solid rgba(148,163,184,.18)!important;
+    border-radius:10px!important;
+    background:rgba(255,255,255,.025)!important;
+    color:#dbe3f0!important;
+    font-size:12px!important;
+    font-weight:650!important;
+    line-height:1.35!important;
+    cursor:pointer!important;
+  }
+  #loop7EntryBridge .tl-context-choice:has(input:checked){
+    border-color:rgba(168,85,247,.62)!important;
+    background:rgba(168,85,247,.12)!important;
+    color:#fff!important;
+  }
+  #loop7EntryBridge .tl-context-choice input[type="radio"]{
+    appearance:auto!important;
+    -webkit-appearance:radio!important;
+    flex:0 0 16px!important;
+    width:16px!important;
+    height:16px!important;
+    min-height:16px!important;
+    margin:0!important;
+    padding:0!important;
+    accent-color:#a855f7!important;
+    cursor:pointer!important;
+  }
+  #loop7EntryBridge .tl-context-choice span{min-width:0;overflow-wrap:anywhere}
+  #loop7EntryBridge .tl-context-confirmation{
+    margin:2px 0 9px!important;
+    padding:10px 11px!important;
+    border:1px solid rgba(34,197,94,.27)!important;
+    border-radius:10px!important;
+    background:rgba(20,83,45,.18)!important;
+    color:#bbf7d0!important;
+    font-size:11px!important;
+    font-weight:700!important;
+    line-height:1.5!important;
+  }
+  #loop7EntryBridge .tl-context-confirmation[hidden]{display:none!important}
+  #loop7EntryBridge .tl-context-skip-note{
+    margin:3px 0 0!important;
+    color:#8996ab!important;
+    font-size:10px!important;
+    line-height:1.45!important;
+  }
+  @media(max-width:390px){
+    #loop7EntryBridge .tl-context-body{padding:11px 10px 10px!important}
+    #loop7EntryBridge .tl-context-choices{gap:6px}
+    #loop7EntryBridge .tl-context-choice{padding:8px!important;font-size:11px!important;gap:7px!important}
+  }
+</style>
+
 </head>    
     
 <body>    
@@ -2391,9 +2521,36 @@ START NEW PATTERN
           </div>
         </section>
         <div class="tl-direct-action-intro"><strong>Investigate with a Public Link.</strong></div>
-        <label class="tl-loop7-link-label" for="loop7ProfileLink">PUBLIC PROFILE OR WEBSITE URL</label>
-        <input id="loop7ProfileLink" type="text" inputmode="url" autocomplete="url" placeholder="https://example.com" aria-label="Public profile or website URL">
-        <div class="tl-loop7-link-note">Enter the public website or profile URL of a founder, company, executive, or anyone you want to investigate. Only publicly accessible information can be examined.</div>
+
+        <details class="tl-investigation-context">
+          <summary>
+            <span>Set your investigation context</span>
+            <span class="tl-context-optional">OPTIONAL</span>
+          </summary>
+          <div class="tl-context-body">
+            <fieldset class="tl-context-question">
+              <legend>1. Whom do you want to investigate?</legend>
+              <div class="tl-context-choices">
+                <label class="tl-context-choice"><input type="radio" name="tl_investigation_target" value="Investor"><span>Investor</span></label>
+                <label class="tl-context-choice"><input type="radio" name="tl_investigation_target" value="Founder"><span>Founder</span></label>
+                <label class="tl-context-choice"><input type="radio" name="tl_investigation_target" value="Company"><span>Company</span></label>
+                <label class="tl-context-choice"><input type="radio" name="tl_investigation_target" value="Founder &amp; Company"><span>Founder &amp; Company</span></label>
+              </div>
+            </fieldset>
+            <fieldset class="tl-context-question">
+              <legend>2. Who are you?</legend>
+              <div class="tl-context-choices tl-context-choices-two">
+                <label class="tl-context-choice"><input type="radio" name="tl_investigation_role" value="Investor"><span>Investor</span></label>
+                <label class="tl-context-choice"><input type="radio" name="tl_investigation_role" value="Founder"><span>Founder</span></label>
+              </div>
+            </fieldset>
+            <div class="tl-context-confirmation" role="status" aria-live="polite" hidden>Your investigation context is set. You’re ready to enter the website URL below.</div>
+            <p class="tl-context-skip-note">You can skip these questions and start your investigation directly.</p>
+          </div>
+        </details>
+        <label class="tl-loop7-link-label" for="loop7ProfileLink">WEBSITE URL</label>
+        <input id="loop7ProfileLink" type="text" inputmode="url" autocomplete="url" placeholder="https://example.com" aria-label="Website URL">
+        <div class="tl-loop7-link-note">Enter the website URL of the founder, company, or organization you want to investigate. Only publicly accessible information can be examined.</div>
         <button id="tlDirectReportBtn" type="button" disabled>GENERATE INVESTIGATION REPORT →</button>
 
         <div class="tl-direct-cost-note" role="note">
@@ -4863,6 +5020,33 @@ return `
           </div>
         </section>
     <div class="tl-direct-action-intro"><strong>Investigate with a Public Link.</strong></div>
+
+    <details class="tl-investigation-context">
+      <summary>
+        <span>Set your investigation context</span>
+        <span class="tl-context-optional">OPTIONAL</span>
+      </summary>
+      <div class="tl-context-body">
+        <fieldset class="tl-context-question">
+          <legend>1. Whom do you want to investigate?</legend>
+          <div class="tl-context-choices">
+        <label class="tl-context-choice"><input type="radio" name="tl_investigation_target" value="Investor"><span>Investor</span></label>
+        <label class="tl-context-choice"><input type="radio" name="tl_investigation_target" value="Founder"><span>Founder</span></label>
+        <label class="tl-context-choice"><input type="radio" name="tl_investigation_target" value="Company"><span>Company</span></label>
+        <label class="tl-context-choice"><input type="radio" name="tl_investigation_target" value="Founder &amp; Company"><span>Founder &amp; Company</span></label>
+          </div>
+        </fieldset>
+        <fieldset class="tl-context-question">
+          <legend>2. Who are you?</legend>
+          <div class="tl-context-choices tl-context-choices-two">
+        <label class="tl-context-choice"><input type="radio" name="tl_investigation_role" value="Investor"><span>Investor</span></label>
+        <label class="tl-context-choice"><input type="radio" name="tl_investigation_role" value="Founder"><span>Founder</span></label>
+          </div>
+        </fieldset>
+        <div class="tl-context-confirmation" role="status" aria-live="polite" hidden>Your investigation context is set. You’re ready to enter the website URL below.</div>
+        <p class="tl-context-skip-note">You can skip these questions and start your investigation directly.</p>
+      </div>
+    </details>
   ` : `
     <div style="font-size:22px;font-weight:700;color:#ffb347;margin-bottom:14px;">🔗 Loop 7 Evidence Bridge</div>
     <div style="font-size:14px;line-height:1.8;color:#ddd;">
@@ -4874,9 +5058,9 @@ return `
       <b>The report reflects the public evidence TruthLoop can actually retrieve. No source or publication is guaranteed to be found.</b>
     </div>
   `}
-  <label class="tl-loop7-link-label" for="loop7ProfileLink">${directMode ? "PUBLIC PROFILE OR WEBSITE URL" : "Public profile or website link"}</label>
-  <input id="loop7ProfileLink" type="text" inputmode="url" autocomplete="url" placeholder="${directMode ? "https://example.com" : "https://linkedin.com/in/your-profile"}" value="${safeProfileLink}" aria-label="${directMode ? "Public profile or website URL" : "Public profile or website link"}">
-  <div class="tl-loop7-link-note">${directMode ? "Enter the public website or profile URL of a founder, company, executive, or anyone you want to investigate. Only publicly accessible information can be examined." : "Paste a public profile or website URL. The next action appears after a valid link is entered."}</div>
+  <label class="tl-loop7-link-label" for="loop7ProfileLink">${directMode ? "WEBSITE URL" : "Public profile or website link"}</label>
+  <input id="loop7ProfileLink" type="text" inputmode="url" autocomplete="url" placeholder="${directMode ? "https://example.com" : "https://linkedin.com/in/your-profile"}" value="${safeProfileLink}" aria-label="${directMode ? "Website URL" : "Public profile or website link"}">
+  <div class="tl-loop7-link-note">${directMode ? "Enter the website URL of the founder, company, or organization you want to investigate. Only publicly accessible information can be examined." : "Paste a public profile or website URL. The next action appears after a valid link is entered."}</div>
   ${directMode ? `
     <button id="tlDirectReportBtn" type="button" disabled style="display:block;width:100%;margin-top:11px;padding:13px 16px;border:0;border-radius:11px;background:linear-gradient(100deg,#ff7b14,#ffa31a);color:#101014;font-weight:900;cursor:pointer;">GENERATE INVESTIGATION REPORT →</button>
 
@@ -8217,6 +8401,29 @@ TRUTHLOOP_TEMP_ERUDA_DEBUGGER_END
       }
       message.textContent="Sorry, feedback could not be sent. Please try again.";
       console.warn("TRUTHLOOP_FEEDBACK_EMAIL_FAILED");
+    }
+  });
+})();
+</script>
+
+
+<script id="tl-first-screen-context-ui-handler">
+(function(){
+  if(window.__tlFirstScreenContextUIBound) return;
+  window.__tlFirstScreenContextUIBound = true;
+  document.addEventListener("change", function(event){
+    const control = event.target;
+    if(!control || !control.matches || !control.matches('#loop7EntryBridge .tl-context-choice input[type="radio"]')) return;
+    const bridge = control.closest("#loop7EntryBridge");
+    if(!bridge) return;
+    const investigationTarget = bridge.querySelector('input[name="tl_investigation_target"]:checked');
+    const userRole = bridge.querySelector('input[name="tl_investigation_role"]:checked');
+    const confirmation = bridge.querySelector(".tl-context-confirmation");
+    if(!confirmation) return;
+    const ready = Boolean(investigationTarget && userRole);
+    confirmation.hidden = !ready;
+    if(ready){
+      confirmation.textContent = "Your investigation context is set. You’re ready to enter the website URL below.";
     }
   });
 })();
