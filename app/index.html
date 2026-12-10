@@ -631,6 +631,13 @@ box-shadow:
 #paywallBox .tl-strategic-free-finding-body,
 #paywallBox .tl-strategic-free-finding-body *{user-select:text!important;-webkit-user-select:text!important;-webkit-touch-callout:default;}
 #paywallBox .tl-strategic-free-finding-note{margin-top:10px;padding-top:9px;border-top:1px solid rgba(255,255,255,.09);color:#a7f3d0;font-size:10px;line-height:1.5;}
+#paywallBox .tl-strategic-locked-sections{margin-top:12px;padding:11px 12px;border:1px solid rgba(148,163,184,.20);border-radius:12px;background:rgba(2,6,23,.30);}
+#paywallBox .tl-strategic-locked-sections-label{margin:0 0 5px;color:#aeb8ca;font-size:9px;font-weight:900;letter-spacing:.09em;}
+#paywallBox .tl-strategic-locked-section{display:flex;align-items:center;gap:8px;padding:8px 0;border-top:1px solid rgba(255,255,255,.055);color:#cbd5e1;font-size:11px;line-height:1.35;}
+#paywallBox .tl-strategic-locked-icon{flex:0 0 auto;font-size:12px;}
+#paywallBox .tl-strategic-locked-title{flex:1 1 auto;min-width:0;}
+#paywallBox .tl-strategic-locked-status{flex:0 0 auto;color:#94a3b8;font-size:9px;font-weight:850;letter-spacing:.04em;}
+@media(max-width:520px){#paywallBox .tl-strategic-locked-section{font-size:10px;gap:6px;}#paywallBox .tl-strategic-locked-sections{padding:10px;}}
 /* Evidence IDs stay on one horizontal row; swipe sideways on narrow screens when needed. */
 #paywallBox .tl-paywall-finding-sources{display:flex;flex-direction:row;flex-wrap:nowrap;align-items:center;gap:5px;margin:10px 0 4px;padding:9px 0 3px;border-top:1px solid rgba(148,163,184,.18);text-align:left;white-space:nowrap;overflow-x:auto;overflow-y:hidden;max-width:100%;-webkit-overflow-scrolling:touch;scrollbar-width:thin;}
 #paywallBox .tl-paywall-finding-sources .tlr-citation{display:inline-flex!important;align-items:center;justify-content:center;flex:0 0 auto;width:auto!important;min-width:max-content;margin:0!important;padding:4px 7px!important;border:1px solid rgba(125,211,252,.3);border-radius:5px;background:rgba(14,165,233,.1);color:#7dd3fc;font-size:9px!important;font-weight:800;line-height:1.2;white-space:nowrap;cursor:pointer;}
@@ -5923,7 +5930,7 @@ function renderPaywallFreeFindings(findings){
   const items = (Array.isArray(findings) ? findings : [])
     .filter(item => isEligibleLoop7FreePreview(item) &&
       item.sourceIds.some(sourceId => !!getLoop7EvidenceSource(String(sourceId || "").trim().toUpperCase())))
-    .slice(0, 4);
+    .slice(0, 1);
   const previewSections = [
     {heading:"01. Identity & Self-Representation"},
     {heading:"02. Claims, Commitments & Intentions"},
@@ -5992,10 +5999,25 @@ function renderPaywallFreeFindings(findings){
     </article>`;
   }).join('');
 
-  return `<section class="tl-strategic-free-findings" aria-label="Short evidence-led findings preview">
-    <div class="tl-strategic-free-findings-label">${items.length} SHORT EVIDENCE-LED FINDINGS · FREE PREVIEW</div>
+  const lockedSections = [
+    "02. Claims, Commitments & Intentions",
+    "03. Actions & Demonstrated Track Record",
+    "04. Capability & Execution Evidence",
+    "05. Independent Validation & Relationships",
+    "06. Consistency & Evolution Over Time",
+    "07. Reliability, Accountability & Risk Signals",
+    "08. Overall Pattern & Future Readiness"
+  ];
+  const lockedSectionsHtml = `<div class="tl-strategic-locked-sections" aria-label="Seven remaining investigation sections locked">
+    <div class="tl-strategic-locked-sections-label">THE REMAINING 7 INVESTIGATION SECTIONS</div>
+    ${lockedSections.map(title => `<div class="tl-strategic-locked-section"><span class="tl-strategic-locked-icon" aria-hidden="true">🔒</span><span class="tl-strategic-locked-title">${escapeHtml(title)}</span><strong class="tl-strategic-locked-status">LOCKED</strong></div>`).join("")}
+  </div>`;
+
+  return `<section class="tl-strategic-free-findings" aria-label="One evidence-led finding and seven locked investigation sections">
+    <div class="tl-strategic-free-findings-label">1 EVIDENCE-LED FINDING · FREE PREVIEW</div>
     ${cards}
-    <div class="tl-strategic-free-finding-note">These are selected highlights from the completed investigation. The full report connects all eight sections, supporting evidence, confidence and unresolved questions.</div>
+    ${lockedSectionsHtml}
+    <div class="tl-strategic-free-finding-note">One finding is available to review free. Unlock the complete investigation to access all eight sections, connected evidence, confidence and unresolved questions.</div>
   </section>`;
 }
 
