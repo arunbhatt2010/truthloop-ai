@@ -6666,29 +6666,74 @@ async function showPaywall(){
 
   tlReportPaywallDiagnostic("15 ABOUT_TO_RENDER_PAYWALL_MESSAGE_CARD", {reportChars:String(latestTruthLoopReport || "").length, freeFindingCount, totalEvidenceSourceCount});
   paySub.innerHTML = `
-    <div class="tl-approved-paywall-wrap">
-      ${renderPaywallFreeFindings(latestTruthLoopFreeFindings)}
-      <section class="tl-approved-paywall-card" aria-label="Complete investigation report paywall">
-        <div class="tl-paywall-kicker">TRUTHLOOP AI · COMPLETE INVESTIGATION</div>
-        <h2 class="tl-paywall-title">The full picture is still locked.</h2>
-        <p class="tl-paywall-intro">Your evidence-led findings are free. Unlock the complete report to see how the evidence connects.</p>
+    
+<div class="tl-approved-paywall-wrap">
+  ${renderPaywallFreeFindings(latestTruthLoopFreeFindings)}
 
-        <div class="tl-approved-verdict-box">
-          <div class="tl-approved-verdict-heading">Complete investigation verdict</div>
-          <div class="tl-approved-verdict-row"><span>Confidence score</span><strong>🔒 Locked</strong></div>
-          <div class="tl-approved-verdict-row"><span>Risk level</span><strong>🔒 Locked</strong></div>
-          <div class="tl-approved-verdict-row"><span>Recommended next action</span><strong>🔒 Locked</strong></div>
-        </div>
+  <section class="tl-approved-paywall-card" aria-label="Complete investigation report paywall">
+    <div class="tl-paywall-kicker">TRUTHLOOP AI · COMPLETE INVESTIGATION</div>
 
-        <div class="tl-approved-unlock-title">Unlock the complete 8-section report</div>
-        <p class="tl-approved-unlock-copy">Connected evidence · Confidence score · Risk assessment · One Next Action · Source references · Download</p>
+    <h2 class="tl-paywall-title">The full picture is still locked.</h2>
 
-        <div class="tl-strategic-paywall-price">${priceLabel}</div>
-        <div class="tl-strategic-paywall-meta">${currencyMeta}</div>
-        <div class="tl-strategic-paywall-checkout">Secure checkout via Razorpay. Payment is verified before your report is unlocked.</div>
-      </section>
-      <div class="tl-approved-evidence-source-count" role="note" aria-label="Total registered evidence sources"><strong>${totalEvidenceSourceCount}</strong><span>Registered source IDs in this investigation. The complete report includes the available source details and clickable references.</span></div>
+    <p class="tl-paywall-intro">
+      Your evidence-led findings are free. Unlock the complete report to see how the evidence connects.
+    </p>
+
+    <div class="tl-approved-verdict-box">
+      <div class="tl-approved-verdict-heading">Complete investigation verdict</div>
+
+      <div class="tl-approved-verdict-row">
+        <span>Confidence score</span>
+        <strong>🔒 Locked</strong>
+      </div>
+
+      <div class="tl-approved-verdict-row">
+        <span>Risk level</span>
+        <strong>🔒 Locked</strong>
+      </div>
+
+      <div class="tl-approved-verdict-row">
+        <span>Recommended next action</span>
+        <strong>🔒 Locked</strong>
+      </div>
+
+      <div class="tl-approved-verdict-row">
+        <span>Overall investigation verdict</span>
+        <strong>🔒 Locked</strong>
+      </div>
+
+      <div class="tl-approved-verdict-row">
+        <span>Evidence gaps &amp; unverified claims</span>
+        <strong>🔒 Locked</strong>
+      </div>
     </div>
+
+    <div class="tl-approved-unlock-title">
+      Unlock the complete 8-section report
+    </div>
+
+    <p class="tl-approved-unlock-copy">
+      Connected evidence · Confidence score · Risk assessment ·
+      One Next Action · Investigation verdict · Evidence gaps ·
+      Source references · Download
+    </p>
+
+    <div class="tl-strategic-paywall-price">${priceLabel}</div>
+    <div class="tl-strategic-paywall-meta">${currencyMeta}</div>
+
+    <div class="tl-strategic-paywall-checkout">
+      Secure checkout via Razorpay. Payment is verified before your report is unlocked.
+    </div>
+  </section>
+
+  <div class="tl-approved-evidence-source-count"
+       role="note"
+       aria-label="Total registered evidence sources">
+    <strong>${totalEvidenceSourceCount}</strong>
+    <span>Registered source IDs in this investigation. The complete report includes the available source details and clickable references.</span>
+  </div>
+</div>
+
   `;
 
   // Each visitor receives one dedicated country-specific payment button.
