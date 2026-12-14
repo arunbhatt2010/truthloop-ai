@@ -2463,6 +2463,56 @@ body.tl-report-not-ready #starterPatterns {
   }
 </style>
 
+
+<style id="tl-inline-menu-preview-styles">
+  /* Read informational pages inside TruthLoop without navigating away from the app. */
+  #tlInlinePagePreview[hidden]{display:none!important}
+  #tlInlinePagePreview{
+    position:fixed;inset:0;z-index:250000;display:flex;align-items:center;justify-content:center;
+    padding:clamp(8px,2.5vw,24px);box-sizing:border-box;
+    background:rgba(2,5,14,.82);backdrop-filter:blur(10px);-webkit-backdrop-filter:blur(10px);
+  }
+  #tlInlinePagePreview .tl-preview-shell{
+    display:flex;flex-direction:column;width:min(1120px,100%);height:min(92dvh,940px);min-height:0;
+    overflow:hidden;border:1px solid rgba(168,85,247,.34);border-radius:20px;
+    background:#080e1d;box-shadow:0 28px 100px rgba(0,0,0,.68);
+  }
+  #tlInlinePagePreview .tl-preview-header{
+    display:flex;align-items:center;justify-content:space-between;gap:14px;flex:0 0 auto;
+    padding:12px 15px;border-bottom:1px solid rgba(255,255,255,.09);
+    background:linear-gradient(110deg,rgba(168,85,247,.12),rgba(255,140,0,.055));
+  }
+  #tlInlinePagePreview .tl-preview-heading{min-width:0}
+  #tlInlinePagePreview .tl-preview-title{margin:0;color:#f8fafc;font:800 15px/1.35 Arial,Helvetica,sans-serif;overflow-wrap:anywhere}
+  #tlInlinePagePreview .tl-preview-subtitle{margin:3px 0 0;color:#9aa6bb;font:11px/1.4 Arial,Helvetica,sans-serif}
+  #tlInlinePagePreview .tl-preview-close{
+    flex:0 0 auto;width:auto!important;min-width:42px;margin:0!important;padding:9px 12px!important;
+    border:1px solid rgba(255,255,255,.14)!important;border-radius:10px!important;
+    background:rgba(255,255,255,.07)!important;color:#fff!important;
+    font:800 13px/1 Arial,Helvetica,sans-serif!important;cursor:pointer;
+  }
+  #tlInlinePagePreview .tl-preview-close:hover{background:rgba(168,85,247,.18)!important;border-color:rgba(168,85,247,.5)!important}
+  #tlInlinePagePreview .tl-preview-frame-wrap{position:relative;display:flex;flex:1 1 auto;min-height:0;background:#fff}
+  #tlInlinePagePreview .tl-preview-frame{display:block;width:100%;height:100%;min-height:0;flex:1 1 auto;border:0;background:#fff}
+  #tlInlinePagePreview .tl-preview-loading{
+    position:absolute;inset:0;display:flex;align-items:center;justify-content:center;padding:20px;
+    background:#080e1d;color:#cbd5e1;text-align:center;font:600 13px/1.5 Arial,Helvetica,sans-serif;
+  }
+  #tlInlinePagePreview .tl-preview-loading[hidden]{display:none!important}
+  @media(max-width:600px){
+    #tlInlinePagePreview{padding:0}
+    #tlInlinePagePreview .tl-preview-shell{width:100%;height:100dvh;max-height:100dvh;border-radius:0;border:0}
+    #tlInlinePagePreview .tl-preview-header{padding:11px 12px}
+    #tlInlinePagePreview .tl-preview-title{font-size:14px}
+    #tlInlinePagePreview .tl-preview-subtitle{font-size:10px}
+    #tlInlinePagePreview .tl-preview-close{min-width:40px;padding:10px!important}
+  }
+  @media(prefers-reduced-motion:no-preference){
+    #tlInlinePagePreview .tl-preview-shell{animation:tlPreviewEnter .18s ease-out}
+    @keyframes tlPreviewEnter{from{opacity:.75;transform:translateY(8px) scale(.995)}to{opacity:1;transform:none}}
+  }
+</style>
+
 </head>    
     
 <body>    
@@ -8493,6 +8543,98 @@ TRUTHLOOP_TEMP_ERUDA_DEBUGGER_END
       confirmation.textContent = "Your investigation context is set. You’re ready to enter the website URL below.";
     }
   });
+})();
+</script>
+
+
+<script id="tl-inline-menu-preview-controller">
+(function(){
+  if(window.__tlInlineMenuPreviewBound) return;
+  window.__tlInlineMenuPreviewBound = true;
+
+  var overlay = document.createElement('div');
+  overlay.id = 'tlInlinePagePreview';
+  overlay.hidden = true;
+  overlay.setAttribute('role','dialog');
+  overlay.setAttribute('aria-modal','true');
+  overlay.setAttribute('aria-labelledby','tlInlinePagePreviewTitle');
+  overlay.innerHTML =
+    '<div class="tl-preview-shell">' +
+      '<div class="tl-preview-header">' +
+        '<div class="tl-preview-heading">' +
+          '<h2 class="tl-preview-title" id="tlInlinePagePreviewTitle">TruthLoop AI</h2>' +
+          '<p class="tl-preview-subtitle">Complete page preview · You are still on TruthLoop AI</p>' +
+        '</div>' +
+        '<button class="tl-preview-close" type="button" aria-label="Close preview">CLOSE ×</button>' +
+      '</div>' +
+      '<div class="tl-preview-frame-wrap">' +
+        '<div class="tl-preview-loading" role="status">Loading complete page preview…</div>' +
+        '<iframe class="tl-preview-frame" title="TruthLoop information page" loading="eager" referrerpolicy="same-origin"></iframe>' +
+      '</div>' +
+    '</div>';
+  document.body.appendChild(overlay);
+
+  var frame = overlay.querySelector('iframe');
+  var title = overlay.querySelector('#tlInlinePagePreviewTitle');
+  var loading = overlay.querySelector('.tl-preview-loading');
+  var closeButton = overlay.querySelector('.tl-preview-close');
+  var previousFocus = null;
+  var previousOverflow = '';
+
+  frame.addEventListener('load', function(){ loading.hidden = true; });
+
+  function closePreview(){
+    if(overlay.hidden) return;
+    overlay.hidden = true;
+    frame.src = 'about:blank';
+    loading.hidden = false;
+    document.body.style.overflow = previousOverflow;
+    if(previousFocus && typeof previousFocus.focus === 'function'){
+      try{ previousFocus.focus({preventScroll:true}); }catch(_e){ previousFocus.focus(); }
+    }
+    previousFocus = null;
+  }
+
+  function openPreview(link, url){
+    previousFocus = link;
+    previousOverflow = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+    title.textContent = (link.textContent || 'TruthLoop Information').trim().replace(/\s+/g,' ');
+    loading.hidden = false;
+    overlay.hidden = false;
+    frame.title = title.textContent + ' — complete page preview';
+    frame.src = url.href;
+    closeButton.focus();
+  }
+
+  closeButton.addEventListener('click', closePreview);
+  overlay.addEventListener('click', function(event){
+    if(event.target === overlay) closePreview();
+  });
+  document.addEventListener('keydown', function(event){
+    if(!overlay.hidden && event.key === 'Escape'){
+      event.preventDefault();
+      closePreview();
+    }
+  });
+
+  /* Intercept only same-origin informational links in the menu and legal footer.
+     External links (such as DodoLaunch) retain their existing behaviour. */
+  document.addEventListener('click', function(event){
+    var link = event.target && event.target.closest ? event.target.closest('#tlQuickMenu a[href], .tl-footer a[href]') : null;
+    if(!link) return;
+    var url;
+    try{ url = new URL(link.getAttribute('href'), window.location.href); }
+    catch(_e){ return; }
+    if(url.origin !== window.location.origin || url.protocol !== 'https:' && url.protocol !== 'http:') return;
+    event.preventDefault();
+    event.stopPropagation();
+    var menu = document.getElementById('tlQuickMenu');
+    var menuButton = document.getElementById('tlMenuBtn');
+    if(menu) menu.hidden = true;
+    if(menuButton) menuButton.setAttribute('aria-expanded','false');
+    openPreview(link, url);
+  }, true);
 })();
 </script>
 
