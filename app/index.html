@@ -2264,6 +2264,11 @@ body.tl-report-not-ready #starterPatterns {
   letter-spacing:.2px!important;cursor:pointer!important;
 }
 #loop7EntryBridge.tl-direct-bridge #tlDirectReportBtn:disabled{opacity:.72!important;cursor:not-allowed!important}
+#loop7EntryBridge.tl-direct-bridge .tl-direct-source-note{
+  margin:8px 2px 0!important;padding:0 0 0 10px!important;border-left:2px solid rgba(45,212,191,.58)!important;
+  color:#b8c5d8!important;font-family:Arial,Helvetica,sans-serif!important;font-size:11.5px!important;
+  line-height:1.45!important;text-align:left!important;
+}
 #loop7EntryBridge.tl-direct-bridge .tl-direct-cost-note{
   margin:10px 0 18px!important;padding:10px 12px!important;border:1px solid rgba(136,154,200,.55)!important;
   border-radius:11px!important;background:rgba(14,23,44,.92)!important;color:#e0e6f1!important;
@@ -2609,6 +2614,8 @@ START NEW PATTERN
         <input id="loop7ProfileLink" type="text" inputmode="url" autocomplete="url" placeholder="https://example.com" aria-label="Website URL">
         <div class="tl-loop7-link-note">Enter the website URL of the founder, company, or organization you want to investigate. Only publicly accessible information can be examined.</div>
         <button id="tlDirectReportBtn" type="button" disabled>GENERATE INVESTIGATION REPORT →</button>
+
+        <div class="tl-direct-source-note" role="note">One website URL starts the investigation. TruthLoop looks for matching public evidence across LinkedIn, X, GitHub, Capterra and other sources. Only accessible evidence reliably linked to the founder or company is included. No separate profile links are needed.</div>
 
         <div class="tl-direct-cost-note" role="note">
   Generate your investigation report completely FREE.
@@ -5120,6 +5127,7 @@ return `
   <div class="tl-loop7-link-note">${directMode ? "Enter the website URL of the founder, company, or organization you want to investigate. Only publicly accessible information can be examined." : "Paste a public profile or website URL. The next action appears after a valid link is entered."}</div>
   ${directMode ? `
     <button id="tlDirectReportBtn" type="button" disabled style="display:block;width:100%;margin-top:11px;padding:13px 16px;border:0;border-radius:11px;background:linear-gradient(100deg,#ff7b14,#ffa31a);color:#101014;font-weight:900;cursor:pointer;">GENERATE INVESTIGATION REPORT →</button>
+    <div class="tl-direct-source-note" role="note">One website URL starts the investigation. TruthLoop looks for matching public evidence across LinkedIn, X, GitHub, Capterra and other sources. Only accessible evidence reliably linked to the founder or company is included. No separate profile links are needed.</div>
 
         <div class="tl-direct-cost-note" role="note">
   Generate your investigation report completely FREE.
