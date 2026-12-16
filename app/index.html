@@ -2163,7 +2163,8 @@ body.tl-report-not-ready #starterPatterns {
 #outputBox .tl-finding-preview-close{position:absolute;z-index:2;top:7px;right:7px;width:34px;height:34px;border:1px solid rgba(255,255,255,.24);border-radius:50%;background:rgba(8,13,28,.92);color:#fff;font-size:25px;line-height:1;cursor:pointer}
 #outputBox .tl-finding-preview-caption{padding:3px 42px 10px 2px;color:#a5b4fc;font-size:10px;font-weight:900;letter-spacing:1px}
 #outputBox .tl-finding-preview-image{display:block;width:100%;height:auto;max-height:72vh;object-fit:contain;object-position:top center;border-radius:7px;background:#080d1c}
-@media(max-width:520px){#outputBox .tl-finding-preview-panel{padding:8px}#outputBox .tl-finding-preview-image{max-height:68vh}}
+#outputBox .tl-finding-preview-frame{display:block;width:100%;height:min(78vh,900px);min-height:520px;border:1px solid rgba(129,140,248,.24);border-radius:8px;background:#fff}
+@media(max-width:520px){#outputBox .tl-finding-preview-panel{padding:8px}#outputBox .tl-finding-preview-image{max-height:68vh}#outputBox .tl-finding-preview-frame{height:72vh;min-height:480px}}
 </style>
 
 
@@ -2574,12 +2575,12 @@ START NEW PATTERN
           <span class="tl-investor-chip"><span aria-hidden="true">◇</span> Support Due Diligence</span>
         </div>
         <section class="tl-free-investigation" aria-label="Free finding preview">
-          <button class="tl-finding-preview-trigger" type="button" aria-expanded="false" aria-controls="tlFindingPreviewPanel">VIEW AN ILLUSTRATIVE FINDING EXAMPLE <span aria-hidden="true">＋</span></button>
-          <div class="tl-free-investigation-item"><span>Generate an investigation and review one actual finding from real public evidence. Pay only if you want the complete 8 section report.</span></div>
+          <button class="tl-finding-preview-trigger" type="button" aria-expanded="false" aria-controls="tlFindingPreviewPanel">VIEW A DEMO REPORT EXAMPLE <span aria-hidden="true">＋</span></button>
+          <div class="tl-free-investigation-item"><span>Explore a real 8-section public-evidence investigation with clickable source references. This independent Slack demo is for illustration only.</span></div>
           <div class="tl-finding-preview-panel" id="tlFindingPreviewPanel" hidden>
-            <button class="tl-finding-preview-close" type="button" aria-label="Close finding preview">×</button>
-            <div class="tl-finding-preview-caption">TRUTHLOOP AI · ILLUSTRATIVE EXAMPLE</div>
-            <img class="tl-finding-preview-image" src="https://raw.githubusercontent.com/arunbhatt2010/truthloop-ai/main/truthloop_finding_preview.webp.png" alt="Illustrative TruthLoop AI investigation finding and eight-section report preview">
+            <button class="tl-finding-preview-close" type="button" aria-label="Close demo report preview">×</button>
+            <div class="tl-finding-preview-caption">TRUTHLOOP AI · PUBLIC DEMO REPORT</div>
+            <iframe class="tl-finding-preview-frame" src="https://truthloop.in/TruthLoop_Slack_Public_Demo_Direct_Source_Links.html" title="TruthLoop AI Slack public demo investigation report" loading="lazy" referrerpolicy="strict-origin-when-cross-origin"></iframe>
           </div>
         </section>
         <div class="tl-direct-action-intro"><strong>Investigate with a Public Link.</strong></div>
@@ -5075,12 +5076,12 @@ return `
           <span class="tl-investor-chip"><span aria-hidden="true">◇</span> Support Due Diligence</span>
         </div>
         <section class="tl-free-investigation" aria-label="Free finding preview">
-          <button class="tl-finding-preview-trigger" type="button" aria-expanded="false" aria-controls="tlFindingPreviewPanel">VIEW AN ILLUSTRATIVE FINDING EXAMPLE <span aria-hidden="true">＋</span></button>
-          <div class="tl-free-investigation-item"><span>Generate an investigation and review one actual finding from real public evidence. Pay only if you want the complete 8 section report.</span></div>
+          <button class="tl-finding-preview-trigger" type="button" aria-expanded="false" aria-controls="tlFindingPreviewPanel">VIEW A DEMO REPORT EXAMPLE <span aria-hidden="true">＋</span></button>
+          <div class="tl-free-investigation-item"><span>Explore a real 8-section public-evidence investigation with clickable source references. This independent Slack demo is for illustration only.</span></div>
           <div class="tl-finding-preview-panel" id="tlFindingPreviewPanel" hidden>
-            <button class="tl-finding-preview-close" type="button" aria-label="Close finding preview">×</button>
-            <div class="tl-finding-preview-caption">TRUTHLOOP AI · ILLUSTRATIVE EXAMPLE</div>
-            <img class="tl-finding-preview-image" src="https://raw.githubusercontent.com/arunbhatt2010/truthloop-ai/main/truthloop_finding_preview.webp.png" alt="Illustrative TruthLoop AI investigation finding and eight-section report preview">
+            <button class="tl-finding-preview-close" type="button" aria-label="Close demo report preview">×</button>
+            <div class="tl-finding-preview-caption">TRUTHLOOP AI · PUBLIC DEMO REPORT</div>
+            <iframe class="tl-finding-preview-frame" src="https://truthloop.in/TruthLoop_Slack_Public_Demo_Direct_Source_Links.html" title="TruthLoop AI Slack public demo investigation report" loading="lazy" referrerpolicy="strict-origin-when-cross-origin"></iframe>
           </div>
         </section>
     <div class="tl-direct-action-intro"><strong>Investigate with a Public Link.</strong></div>
