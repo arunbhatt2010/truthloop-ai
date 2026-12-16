@@ -1397,7 +1397,7 @@ Build the score transparently from these six weighted dimensions. Assign a score
 - Investigation coverage — 15 points: how well the collected evidence covers the relevant public-evidence areas for this subject and investigation; do not penalize simply because private information is not public, but explain what that limits.
 - Interpretive reliability — 10 points: careful treatment of contradictions, source scope, gaps, attribution and limits; no unsupported leaps.
 
-The six earned values MUST sum exactly to the final score out of 100. This is a strict arithmetic requirement, not a stylistic instruction: calculate the six numeric earned values explicitly and add them. The displayed Total Confidence Score and final Confidence Score MUST equal that exact sum. Never estimate, round, or independently invent the total. Example: 15 + 20 + 4 + 15 + 15 + 10 = 79, not 89. Do not copy ECB's evidenceConfidence diagnostic as the final report score; use it only as contextual data and verify against the actual sources. Do not award points merely for a high page/source count. A confirmed, well-evidenced contradiction can increase confidence that a conflict exists while reducing confidence in the underlying disputed claim; explain this distinction rather than automatically penalizing or rewarding it.
+The six earned values MUST sum exactly to the final score out of 100. This is a strict arithmetic requirement, not a stylistic instruction: calculate the six numeric earned values explicitly and add them. The displayed Total Confidence Score and final Confidence Score MUST equal that exact sum. Never estimate, round, or independently invent the total. Example: 15 + 20 + 4 + 15 + 15 + 10 = 79, not 89. Do not copy ECB's evidenceConfidence diagnostic as the final report score; use it only as contextual data and verify against the actual sources. Do not award points merely for a high page/source count. For Independent Corroboration, same-origin pages, subject-owned GitHub repositories, and founder/company-controlled social posts do not count merely because they are hosted on another platform; use only attributable third-party records or sources explicitly identified as independent in the retained source registry. A confirmed, well-evidenced contradiction can increase confidence that a conflict exists while reducing confidence in the underlying disputed claim; explain this distinction rather than automatically penalizing or rewarding it.
 
 Explain the score's placement, not just its arithmetic: state why the evidence supports this score rather than a score 10 points lower, and what specific missing corroboration, coverage, recency or clarity prevents a score 10 points higher. For example, at 80 explain why the evidence is stronger than 70 but not yet strong enough for 90; at 60 explain why it is stronger than 50 but not enough for 70. Tailor both comparisons to this case; do not use generic boilerplate. If the score is near 0 or 100, explain the nearest meaningful boundary without inventing a gap.
 
@@ -3909,20 +3909,182 @@ if (loopLevel !== 7) {
   profilePatch.patternSignal = { ...resolvedProfile };
 }
 
-function reconcileLoop7ConfidenceArithmetic(reportText) {
-  let text = String(reportText || "");
+function loop7NormalizeHostname(value) {
+  try {
+    const raw = String(value || '').trim();
+    const parsed = new URL(/^https?:\/\//i.test(raw) ? raw : `https://${raw}`);
+    return parsed.hostname.toLowerCase().replace(/^www\./i, '').replace(/\.$/, '');
+  } catch (_) {
+    return '';
+  }
+}
+
+function loop7RegistrableDomain(hostname) {
+  const host = loop7NormalizeHostname(hostname);
+  if (!host) return '';
+  const labels = host.split('.').filter(Boolean);
+  if (labels.length <= 2) return host;
+  const multiLabelSuffixes = new Set([
+    'co.uk','org.uk','gov.uk','ac.uk','com.au','net.au','org.au','co.in','firm.in',
+    'net.in','org.in','gen.in','ind.in','co.nz','com.sg','com.br','com.mx','com.tr',
+    'com.cn','com.hk','com.tw','com.sa','com.my','com.ph','com.pk','com.bd','co.za',
+    'github.io','pages.dev','vercel.app','netlify.app','blogspot.com','wordpress.com',
+    'web.app','firebaseapp.com','herokuapp.com','appspot.com','wixsite.com',
+    'squarespace.com','azurewebsites.net'
+  ]);
+  const suffix2 = labels.slice(-2).join('.');
+  const suffix3 = labels.slice(-3).join('.');
+  if (multiLabelSuffixes.has(suffix2) && labels.length >= 3) return suffix3;
+  return suffix2;
+}
+
+/*
+ * The report model can propose a score, but it cannot decide whether a source
+ * is independent. This server-side audit uses the canonical ECB sourceRegistry.
+ * Same-origin pages, subject-owned records, social profiles/posts without an
+ * explicit independence signal, and search-engine discovery URLs do not count
+ * as independent corroboration.
+ */
+function auditLoop7SourceProvenance(sourceRegistry) {
+  const registry = Array.isArray(sourceRegistry) ? sourceRegistry : [];
+  if (!registry.length) return { totalSources: 0, validSources: 0, maximumSupportedScore: 0 };
+  const idCounts = new Map();
+  for (const source of registry) {
+    const id = String(source?.sourceId || '').trim().toUpperCase();
+    if (id) idCounts.set(id, (idCounts.get(id) || 0) + 1);
+  }
+  let validSources = 0;
+  for (const source of registry) {
+    const id = String(source?.sourceId || '').trim().toUpperCase();
+    const url = String(source?.url || '').trim();
+    const title = String(source?.title || '').trim();
+    const sourceType = String(source?.sourceType || '').trim();
+    let validHttpUrl = false;
+    try {
+      const parsed = new URL(url);
+      validHttpUrl = /^https?:$/.test(parsed.protocol) && !!parsed.hostname;
+    } catch (_) {}
+    if (/^SOURCE_\d{2,3}$/.test(id) && idCounts.get(id) === 1 && validHttpUrl && title && sourceType) {
+      validSources++;
+    }
+  }
+  return {
+    totalSources: registry.length,
+    validSources,
+    maximumSupportedScore: Math.floor(15 * validSources / registry.length)
+  };
+}
+
+function auditLoop7IndependentCorroboration(sourceRegistry, primaryUrl) {
+  const registry = Array.isArray(sourceRegistry) ? sourceRegistry : [];
+  const primaryHost = loop7NormalizeHostname(primaryUrl);
+  const primaryDomain = loop7RegistrableDomain(primaryHost);
+  const publishers = new Set();
+  const recordKeys = new Set();
+  let capterraReviewCount = 0;
+  let externalWebRecordCount = 0;
+
+  const isPrimaryHost = host => {
+    if (!host || !primaryHost) return false;
+    return host === primaryHost || host.endsWith(`.${primaryHost}`) ||
+      host === primaryDomain || loop7RegistrableDomain(host) === primaryDomain;
+  };
+
+  for (const source of registry) {
+    if (!source || typeof source !== 'object') continue;
+    const sourceType = String(source.sourceType || '').toLowerCase();
+    const sourceRole = String(source.sourceRole || '').toLowerCase();
+    const sourceIndependence = String(source.sourceIndependence || '').toLowerCase();
+    const independenceStatus = String(source.independenceStatus || '').toLowerCase();
+    const url = String(source.url || '').trim();
+    const host = loop7NormalizeHostname(url || source.sourceDomain || '');
+    if (!host || !url || !/^https?:\/\//i.test(url) || isPrimaryHost(host)) continue;
+
+    const explicitlyFirstParty = /first.?party|self.?published|subject.?owned|company.?owned|founder.?owned|same.?domain|primary_source/i.test(
+      `${sourceRole} ${sourceIndependence} ${independenceStatus}`
+    );
+    if (explicitlyFirstParty) continue;
+
+    // Capterra review records are attributable third-party customer records
+    // when the reviewer and canonical review URL are both retained by ECB.
+    if (sourceType === 'capterra_review') {
+      const hasIndividualReviewPermalink = /#review[-/][0-9a-f-]{20,}/i.test(url) ||
+        /\/reviews\/[^/?#]+(?:[/?#]|$)/i.test(url);
+      if (!hasIndividualReviewPermalink || !/^https?:\/\/(?:www\.)?capterra\./i.test(url)) continue;
+      const domain = loop7RegistrableDomain(host);
+      const product = String(source.productName || source.vendorName || '').trim().toLowerCase();
+      const reviewId = url.match(/#review[-/]([0-9a-f-]{20,})/i)?.[1]?.toLowerCase() || url.toLowerCase();
+      const key = `capterra-review|${product}|${reviewId}`;
+      publishers.add(domain);
+      if (!recordKeys.has(key)) {
+        recordKeys.add(key);
+        capterraReviewCount++;
+      }
+      continue;
+    }
+
+    // Platform-hosted profiles and posts may be authored by the investigated
+    // subject. Do not treat the hosting platform itself as corroboration.
+    const socialOrCodePlatform = /linkedin|twitter|(^|[^a-z])x([^a-z]|$)|github|reddit/i.test(sourceType) ||
+      /(?:^|\.)?(?:linkedin\.com|x\.com|twitter\.com|github\.com|reddit\.com)$/i.test(host);
+    const explicitlyIndependent = sourceRole === 'external_public_web' ||
+      /independent|third.?party|external_public/i.test(`${sourceIndependence} ${independenceStatus}`);
+    if (socialOrCodePlatform && !explicitlyIndependent) continue;
+    if (!explicitlyIndependent) continue;
+
+    const domain = loop7RegistrableDomain(host);
+    if (!domain || domain === primaryDomain) continue;
+    const key = String(source.sourceId || url).toLowerCase();
+    publishers.add(domain);
+    if (!recordKeys.has(key)) {
+      recordKeys.add(key);
+      externalWebRecordCount++;
+    }
+  }
+
+  const independentPublisherCount = publishers.size;
+  const independentRecordCount = recordKeys.size;
+  // Each genuinely independent publisher contributes a base 9 points;
+  // distinct attributable records add one point each beyond that base.
+  // This allows many distinct customer reviews from one external platform to
+  // support a high score, while repeated first-party pages still contribute 0.
+  const maximumSupportedScore = independentPublisherCount
+    ? Math.min(25, independentPublisherCount * 9 + Math.max(0, independentRecordCount - independentPublisherCount))
+    : 0;
+
+  return {
+    independentPublisherCount,
+    independentRecordCount,
+    capterraReviewCount,
+    externalWebRecordCount,
+    maximumSupportedScore,
+    publisherDomains: [...publishers].sort()
+  };
+}
+
+function reconcileLoop7ConfidenceArithmetic(reportText, scoreContext = {}) {
+  let text = String(reportText || '');
   const dimensions = [
-    { label: "Source provenance and traceability", max: 15 },
-    { label: "Relevance and specificity", max: 20 },
-    { label: "Independent corroboration", max: 25 },
-    { label: "Recency and temporal depth", max: 15 },
-    { label: "Investigation coverage", max: 15 },
-    { label: "Interpretive reliability", max: 10 }
+    { label: 'Source provenance and traceability', max: 15 },
+    { label: 'Relevance and specificity', max: 20 },
+    { label: 'Independent corroboration', max: 25 },
+    { label: 'Recency and temporal depth', max: 15 },
+    { label: 'Investigation coverage', max: 15 },
+    { label: 'Interpretive reliability', max: 10 }
   ];
-  const escapeRegExp = value => value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  const escapeRegExp = value => value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  // Find the scored occurrence of each label, not an earlier prose mention
+  // such as a discussion of independent corroboration in Section 05.
   const labelPositions = dimensions.map(dimension => {
-    const match = new RegExp(escapeRegExp(dimension.label), "i").exec(text);
-    return match ? match.index : -1;
+    const expression = new RegExp(escapeRegExp(dimension.label), 'ig');
+    let match;
+    while ((match = expression.exec(text))) {
+      const suffix = text.slice(match.index + dimension.label.length, match.index + dimension.label.length + 220);
+      if (/^\s*(?:[:：—–-]\s*)?[-−]?\d+(?:\.\d+)?\s*\/\s*\d+(?:\.\d+)?/.test(suffix)) {
+        return match.index;
+      }
+    }
+    return -1;
   });
   const parsed = [];
   const missing = [];
@@ -3940,54 +4102,36 @@ function reconcileLoop7ConfidenceArithmetic(reportText) {
       .filter(position => position > labelEnd)
       .sort((a, b) => a - b)[0];
     const regionEnd = nextLabelStart === undefined
-      ? Math.min(text.length, labelEnd + 700)
-      : Math.min(nextLabelStart, labelEnd + 700);
+      ? Math.min(text.length, labelEnd + 220)
+      : Math.min(nextLabelStart, labelEnd + 220);
     const region = text.slice(labelEnd, regionEnd);
-    // Score may follow the dimension label on the same line or on the next
-    // line. The denominator is not trusted; the canonical rubric maximum is.
-    const scoreMatch = /([-−]?\d+(?:\.\d+)?)\s*\/\s*\d+(?:\.\d+)?/.exec(region);
+    // Only accept the numeric fraction immediately after the dimension label.
+    // This prevents unrelated ratios in the explanation from being mistaken
+    // for the earned points.
+    const scoreMatch = /^\s*(?:[:：—–-]\s*)?([-−]?\d+(?:\.\d+)?)\s*\/\s*\d+(?:\.\d+)?/.exec(region);
     if (!scoreMatch) {
       missing.push(dimension.label);
       continue;
     }
-    const rawValue = Number(String(scoreMatch[1]).replace("−", "-"));
+    const rawValue = Number(String(scoreMatch[1]).replace('−', '-'));
     if (!Number.isFinite(rawValue)) {
       missing.push(dimension.label);
       continue;
     }
-    const normalizedValue = Math.max(0, Math.min(dimension.max, Math.round(rawValue)));
-    const scoreStart = labelEnd + scoreMatch.index;
-    replacements.push({
-      start: scoreStart,
-      end: scoreStart + scoreMatch[0].length,
-      value: `${normalizedValue}/${dimension.max}`
-    });
-    parsed.push({ ...dimension, rawValue, value: normalizedValue });
+    let normalizedValue = Math.max(0, Math.min(dimension.max, Math.round(rawValue)));
+    const scoreStart = labelEnd + scoreMatch.index + scoreMatch[0].indexOf(scoreMatch[1]);
+    const scoreEnd = labelEnd + scoreMatch.index + scoreMatch[0].length;
+    parsed.push({ ...dimension, rawValue, value: normalizedValue, labelStart, scoreStart, scoreEnd });
+    replacements.push({ start: scoreStart, end: scoreEnd, value: `${normalizedValue}/${dimension.max}` });
   }
 
-  // Apply dimension corrections from the end of the text so offsets remain valid.
-  for (const replacement of replacements.sort((a, b) => b.start - a.start)) {
-    text = text.slice(0, replacement.start) + replacement.value + text.slice(replacement.end);
-  }
-
-  const scoreLinePattern = /^[ \t]*(?:[-*•▪▶️⏩>]\s*)?(?:\*\*)?(?:(?:Total|Overall)\s+)?Confidence Score(?:\*\*)?\s*[:：—–-]\s*([-−]?\d+(?:\.\d+)?)\s*\/\s*100\b[^\r\n]*$/gim;
-  const statusLinePattern = /^[ \t]*Confidence Score Status\s*[:：—–-][^\r\n]*$/gim;
-  const existingScores = [...text.matchAll(new RegExp(scoreLinePattern.source, scoreLinePattern.flags))];
-  const existingScore = existingScores.length
-    ? Math.max(0, Math.min(100, Math.round(Number(String(existingScores[existingScores.length - 1][1]).replace("−", "-")))))
-    : null;
-
+  // Never publish a numeric total when one or more dimension rows are absent.
   if (missing.length || parsed.length !== dimensions.length) {
-    // Do not erase a numeric score supplied by the report. Preserve it, but
-    // explicitly disclose that its missing breakdown prevents arithmetic audit.
-    text = text.replace(new RegExp(scoreLinePattern.source, scoreLinePattern.flags), "");
-    text = text.replace(new RegExp(statusLinePattern.source, statusLinePattern.flags), "").trim();
-    if (existingScore !== null && Number.isFinite(existingScore)) {
-      text = `${text}\nConfidence Score Status: Provider-reported; the six-dimension breakdown was incomplete, so arithmetic could not be independently verified.\nConfidence Score: ${existingScore}/100`.trim();
-    } else {
-      text = `${text}\nConfidence Score Status: The report did not provide a numeric score or a complete six-dimension breakdown.\nConfidence Score: Not stated`.trim();
-    }
-    console.warn("LOOP7_CONFIDENCE_ARITHMETIC_INCOMPLETE", JSON.stringify({
+    const scoreLinePattern = /^[ \t]*(?:[-*•▪▶️⏩>]\s*)?(?:\*\*)?(?:(?:Total|Overall)\s+)?Confidence Score(?:\*\*)?\s*[:：—–-][^\r\n]*(?:\r?\n|$)/gim;
+    const statusLinePattern = /^[ \t]*Confidence Score Status\s*[:：—–-][^\r\n]*(?:\r?\n|$)/gim;
+    text = text.replace(scoreLinePattern, '').replace(statusLinePattern, '').trim();
+    text = `${text}\nConfidence Score Status: Not published because the six-dimension breakdown is incomplete; no auditable total has been calculated.\nConfidence Score: Not stated`.trim();
+    console.warn('LOOP7_CONFIDENCE_AUDIT_INCOMPLETE', JSON.stringify({
       dimensionsFound: parsed.length,
       requiredDimensions: dimensions.length,
       missingDimensions: missing
@@ -3995,30 +4139,126 @@ function reconcileLoop7ConfidenceArithmetic(reportText) {
     return text;
   }
 
-  const total = parsed.reduce((sum, item) => sum + item.value, 0);
-  text = text.replace(new RegExp(scoreLinePattern.source, scoreLinePattern.flags), "");
-  text = text.replace(new RegExp(statusLinePattern.source, statusLinePattern.flags), "").trim();
-  text = `${text}\nConfidence Score Status: Reconciled from all six capped dimension scores.\nConfidence Score: ${total}/100`.trim();
+  const provenanceAudit = auditLoop7SourceProvenance(scoreContext.sourceRegistry);
+  const provenanceDimension = parsed.find(item => item.label === 'Source provenance and traceability');
+  const modelProvenanceScore = provenanceDimension.value;
+  provenanceDimension.value = Math.min(modelProvenanceScore, provenanceAudit.maximumSupportedScore);
+  const provenanceScoreReplacement = replacements.find(item =>
+    item.start === provenanceDimension.scoreStart && item.end === provenanceDimension.scoreEnd
+  );
+  if (provenanceScoreReplacement) {
+    provenanceScoreReplacement.value = `${provenanceDimension.value}/15`;
+  }
+  {
+    const oldScoreEnd = provenanceDimension.scoreEnd;
+    const nextLine = text.slice(oldScoreEnd).search(/(?:\r?\n|<br\s*\/?\s*>|<\/p>)/i);
+    const rowEnd = nextLine >= 0 ? oldScoreEnd + nextLine : Math.min(text.length, oldScoreEnd + 500);
+    const reasonStartMatch = /^\s*(?:[—–:-]\s*)?/.exec(text.slice(oldScoreEnd, rowEnd));
+    const reasonStart = oldScoreEnd + (reasonStartMatch ? reasonStartMatch[0].length : 0);
+    const reason = provenanceAudit.totalSources === 0
+      ? 'No canonical source records were available for audit; no provenance points are awarded.'
+      : `${provenanceAudit.validSources}/${provenanceAudit.totalSources} retained records have unique canonical SOURCE IDs, source titles/types, and syntactically valid HTTP(S) URLs; URL reachability is not verified by this structural check.`;
+    replacements.push({ start: reasonStart, end: rowEnd, value: reason });
+  }
 
-  console.log("LOOP7_CONFIDENCE_ARITHMETIC_RECONCILED", JSON.stringify({
-    suppliedValues: parsed.map(item => item.rawValue),
-    normalizedValues: parsed.map(item => item.value),
-    cappedDimensions: parsed.filter(item => item.rawValue < 0 || item.rawValue > item.max || !Number.isInteger(item.rawValue)).map(item => ({
-      dimension: item.label,
-      supplied: item.rawValue,
-      normalized: item.value,
-      maximum: item.max
-    })),
+  const independenceAudit = auditLoop7IndependentCorroboration(
+    scoreContext.sourceRegistry,
+    scoreContext.primaryUrl
+  );
+  const independentDimension = parsed.find(item => item.label === 'Independent corroboration');
+  const modelIndependentScore = independentDimension.value;
+  independentDimension.value = Math.min(modelIndependentScore, independenceAudit.maximumSupportedScore);
+  // Update the pending numeric replacement after applying the registry cap.
+  const independentScoreReplacement = replacements.find(item =>
+    item.start === independentDimension.scoreStart && item.end === independentDimension.scoreEnd
+  );
+  if (independentScoreReplacement) {
+    independentScoreReplacement.value = `${independentDimension.value}/25`;
+  }
+
+  // Always replace the model's independence rationale with an auditable
+  // explanation. A numerically acceptable score can still have a false reason.
+  {
+    const oldScoreEnd = independentDimension.scoreEnd;
+    const nextLine = text.slice(oldScoreEnd).search(/(?:\r?\n|<br\s*\/?\s*>|<\/p>)/i);
+    const rowEnd = nextLine >= 0 ? oldScoreEnd + nextLine : Math.min(text.length, oldScoreEnd + 500);
+    const reasonStartMatch = /^\s*(?:[—–:-]\s*)?/.exec(text.slice(oldScoreEnd, rowEnd));
+    const reasonStart = oldScoreEnd + (reasonStartMatch ? reasonStartMatch[0].length : 0);
+    let reason;
+    if (independenceAudit.independentPublisherCount === 0) {
+      reason = 'The canonical source registry contains no qualifying independent external records; multiple pages from the investigated source domain are first-party evidence, not independent corroboration.';
+    } else if (independenceAudit.capterraReviewCount > 0) {
+      reason = `${independenceAudit.capterraReviewCount} distinct individual Capterra review permalink record(s) from ${independenceAudit.independentPublisherCount} independent publisher domain(s) provide third-party customer feedback; one review platform cannot independently verify every material company claim.`;
+    } else {
+      reason = `${independenceAudit.independentRecordCount} distinct records from ${independenceAudit.independentPublisherCount} explicitly independent external publisher domain(s) were retained; subject-owned and same-origin records were excluded.`;
+    }
+    replacements.push({ start: reasonStart, end: rowEnd, value: reason });
+  }
+
+  // Apply score/reason corrections from right to left so source offsets remain valid.
+  for (const replacement of replacements.sort((a, b) => b.start - a.start)) {
+    text = text.slice(0, replacement.start) + replacement.value + text.slice(replacement.end);
+  }
+  const total = parsed.reduce((sum, item) => sum + item.value, 0);
+
+  const lastDimension = parsed.find(item => item.label === 'Interpretive reliability');
+  const lastDimensionPosition = lastDimension ? text.lastIndexOf(lastDimension.label) : -1;
+  const lastScoreEnd = lastDimensionPosition >= 0 ? text.indexOf(`${lastDimension.value}/${lastDimension.max}`, lastDimensionPosition) + `${lastDimension.value}/${lastDimension.max}`.length : -1;
+  const lineBreak = lastScoreEnd >= 0
+    ? text.slice(lastScoreEnd).search(/(?:\r?\n|<br\s*\/?\s*>|<\/p>)/i)
+    : -1;
+  const comparisonStart = lineBreak >= 0 ? lastScoreEnd + lineBreak : (lastScoreEnd >= 0 ? lastScoreEnd : text.length);
+  const lowerScore = Math.max(0, total - 10);
+  const higherScore = Math.min(100, total + 10);
+  const lowerText = total >= 10
+    ? `A score of ${lowerScore}/100 (10 points lower) would understate the retained evidence assessment, including ${provenanceAudit.validSources}/${provenanceAudit.totalSources} structurally traceable source records and the earned points shown in the six dimensions.`
+    : `At ${total}/100, a full 10-point-lower comparison would fall below zero; the nearest lower boundary is 0/100.`;
+  const higherLimitation = independenceAudit.maximumSupportedScore < 25
+    ? `independent corroboration is capped at ${independenceAudit.maximumSupportedScore}/25 by the canonical registry (${independenceAudit.independentPublisherCount} qualifying publisher domain(s), ${independenceAudit.independentRecordCount} distinct external record(s)); repeated pages on the subject's own domain cannot close that gap`
+    : `the remaining points are limited by the dimensions that did not reach their stated maxima`;
+  const higherText = total <= 90
+    ? `A score of ${higherScore}/100 (10 points higher) is not supported because ${higherLimitation}.`
+    : total < 100
+      ? `At ${total}/100, the upper boundary is 100/100 (only ${100 - total} points higher); it is not supported because ${higherLimitation}.`
+      : `At 100/100, the scale's upper boundary has been reached; no higher score is possible.`;
+
+  // Discard model-written score comparisons after the final dimension row.
+  // Those paragraphs can contradict the corrected, registry-audited score.
+  text = text.slice(0, comparisonStart).replace(/[\s<]*(?:<br\s*\/?\s*>)+\s*$/i, '').trimEnd();
+  text = text.replace(/^[ \t]*Confidence Score Status\s*[:：—–-][^\r\n]*(?:\r?\n|$)/gim, '');
+  text = text.replace(/^[ \t]*(?:[-*•▪▶️⏩>]\s*)?(?:\*\*)?(?:(?:Total|Overall)\s+)?Confidence Score(?:\*\*)?\s*[:：—–-][^\r\n]*(?:\r?\n|$)/gim, '').trim();
+  text = `${text}\n\n${lowerText} ${higherText}\nConfidence Score Status: Deterministically reconciled; provenance and independent corroboration validated against the canonical source registry.\nConfidence Score: ${total}/100`.trim();
+
+  console.log('LOOP7_CONFIDENCE_SCORE_AUDIT', JSON.stringify({
+    modelDimensionValues: parsed.map(item => ({ label: item.label, supplied: item.rawValue, final: item.value, maximum: item.max })),
+    sourceProvenance: {
+      modelScore: modelProvenanceScore,
+      finalScore: provenanceDimension.value,
+      ...provenanceAudit
+    },
+    independentCorroboration: {
+      modelScore: modelIndependentScore,
+      finalScore: independentDimension.value,
+      ...independenceAudit
+    },
     total,
-    scoreLinesNormalized: existingScores.length
+    scoreLinesNormalized: true
   }));
   return text;
 }
 
+const finalReply = loopLevel === 7
+  ? reconcileLoop7ConfidenceArithmetic(reply, {
+      sourceRegistry: finalEvidenceRegistry,
+      primaryUrl: compressedEvidencePackage?.loop7Package?.profileLink || profileLink
+    })
+  : reply;
+if (loopLevel === 7) analysis = finalReply;
+
 const finalPayload = {
   analysis,
   question,
-  reply: loopLevel === 7 ? reconcileLoop7ConfidenceArithmetic(reply) : reply,
+  reply: finalReply,
 
   ...(loopLevel === 7
     ? {
