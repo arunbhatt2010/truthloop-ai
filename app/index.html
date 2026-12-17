@@ -2791,7 +2791,7 @@ START NEW PATTERN
       <button onclick="copyShare()">Copy</button>
       <button onclick="whatsappShare()">WhatsApp</button>
     </div>
-    <div class="tl-footer"><span>TruthLoop © 2026</span><div><a href="/privacy.html">Privacy Policy</a><a href="/terms.html">Terms</a><a href="/refund.html">Refund Policy</a><a href="/cookie-policy.html">Cookie Policy</a></div></div>
+    <div class="tl-footer"><span>TruthLoop © 2026</span><div><a href="/privacy.html">Privacy Policy</a><a href="/terms.html">Terms</a><a href="/refund.html">Refund Policy</a><a href="/cookie-policy.html">Cookie Policy</a></div><a href="https://foundrlist.com/product/truthloopai?utm_source=badge&amp;utm_medium=embed" target="_blank" rel="noopener noreferrer" aria-label="TruthLoop AI featured on FoundrList" style="display:inline-flex;align-items:center;margin-top:8px;"><img src="https://foundrlist.com/api/badge/truthloopai" alt="Featured on FoundrList" width="150" height="48" loading="lazy" /></a></div>
   <div id="articleBlock" style="display:none;"><div>Explore More Clarity Systems</div></div><div id="paywallBox" style="display:none;"><div id="paySub"></div><button id="razorpayIndiaBtn" class="tl-country-payment-button" type="button" style="display:none;">UNLOCK MY FULL REPORT — ₹499</button><button id="razorpayGlobalBtn" class="tl-country-payment-button" type="button" style="display:none;">UNLOCK MY FULL REPORT — $9.99 USD</button>
 <section class="tl-feedback-card tl-stage2-feedback" id="tlStage2Feedback" aria-label="Optional feedback about purchasing the complete report">
   <details>
@@ -8627,7 +8627,8 @@ TRUTHLOOP_TEMP_ERUDA_DEBUGGER_END
     }
   });
 
-  /* Intercept only same-origin informational links in the menu and legal footer. */
+  /* Intercept only same-origin informational links in the menu and legal footer.
+     External links retain their existing behaviour. */
   document.addEventListener('click', function(event){
     var link = event.target && event.target.closest ? event.target.closest('#tlQuickMenu a[href], .tl-footer a[href]') : null;
     if(!link) return;
