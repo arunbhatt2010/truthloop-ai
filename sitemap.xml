@@ -1,228 +1,228 @@
-<?xml version="1.0" encoding="UTF-8"?>
-<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
+<?xml version='1.0' encoding='utf-8'?>
+<ns0:urlset xmlns:ns0="http://www.sitemaps.org/schemas/sitemap/0.9">
 
-<url>
-  <loc>https://truthloop.in/</loc>
-</url>
+<ns0:url>
+  <ns0:loc>https://truthloop.in/</ns0:loc>
+</ns0:url>
 
-<url>
-  <loc>https://truthloop.in/app</loc>
-</url>
-<url>
-<loc>https://truthloop.in/why-you-procrastinate.html</loc>
-</url>
-  <url>
-<loc>https://truthloop.in/why-you-seek-validation.html</loc>
-</url>
-  <url>
-<loc>https://truthloop.in/why-you-feel-stuck.html</loc>
-</url>
-  <url>
-  <loc>https://truthloop.in/why-you-overthink.html</loc>
-  <lastmod>2026-05-09</lastmod>
-  <changefreq>weekly</changefreq>
-  <priority>0.9</priority>
-</url>
+<ns0:url>
+  <ns0:loc>https://truthloop.in/app</ns0:loc>
+</ns0:url>
+<ns0:url>
+<ns0:loc>https://truthloop.in/why-you-procrastinate.html</ns0:loc>
+</ns0:url>
+  <ns0:url>
+<ns0:loc>https://truthloop.in/why-you-seek-validation.html</ns0:loc>
+</ns0:url>
+  <ns0:url>
+<ns0:loc>https://truthloop.in/why-you-feel-stuck.html</ns0:loc>
+</ns0:url>
+  <ns0:url>
+  <ns0:loc>https://truthloop.in/why-you-overthink.html</ns0:loc>
+  <ns0:lastmod>2026-05-09</ns0:lastmod>
+  <ns0:changefreq>weekly</ns0:changefreq>
+  <ns0:priority>0.9</ns0:priority>
+</ns0:url>
 
-<url>
-  <loc>https://truthloop.in/why-you-cant-focus.html</loc>
-  <lastmod>2026-05-09</lastmod>
-  <changefreq>weekly</changefreq>
-  <priority>0.9</priority>
-</url>
+<ns0:url>
+  <ns0:loc>https://truthloop.in/why-you-cant-focus.html</ns0:loc>
+  <ns0:lastmod>2026-05-09</ns0:lastmod>
+  <ns0:changefreq>weekly</ns0:changefreq>
+  <ns0:priority>0.9</ns0:priority>
+</ns0:url>
 
-<url>
-  <loc>https://truthloop.in/why-you-avoid-action.html</loc>
-  <lastmod>2026-05-09</lastmod>
-  <changefreq>weekly</changefreq>
-  <priority>0.9</priority>
-</url>
+<ns0:url>
+  <ns0:loc>https://truthloop.in/why-you-avoid-action.html</ns0:loc>
+  <ns0:lastmod>2026-05-09</ns0:lastmod>
+  <ns0:changefreq>weekly</ns0:changefreq>
+  <ns0:priority>0.9</ns0:priority>
+</ns0:url>
 
-<url>
-  <loc>https://truthloop.in/why-you-self-sabotage.html</loc>
-  <lastmod>2026-05-09</lastmod>
-  <changefreq>weekly</changefreq>
-  <priority>0.9</priority>
-</url>
-  <url>
-  <loc>https://truthloop.in/how-to-use-truthloop.html</loc>
-  <changefreq>weekly</changefreq>
-  <priority>0.8</priority>
-</url>
-  <url>
-<loc>https://truthloop.in/why-you-fear-judgment.html</loc>
-<lastmod>2026-05-14</lastmod>
-<changefreq>weekly</changefreq>
-<priority>0.80</priority>
-</url>
+<ns0:url>
+  <ns0:loc>https://truthloop.in/why-you-self-sabotage.html</ns0:loc>
+  <ns0:lastmod>2026-05-09</ns0:lastmod>
+  <ns0:changefreq>weekly</ns0:changefreq>
+  <ns0:priority>0.9</ns0:priority>
+</ns0:url>
+  <ns0:url>
+  <ns0:loc>https://truthloop.in/how-to-use-truthloop.html</ns0:loc>
+  <ns0:changefreq>weekly</ns0:changefreq>
+  <ns0:priority>0.8</ns0:priority>
+</ns0:url>
+  <ns0:url>
+<ns0:loc>https://truthloop.in/why-you-fear-judgment.html</ns0:loc>
+<ns0:lastmod>2026-05-14</ns0:lastmod>
+<ns0:changefreq>weekly</ns0:changefreq>
+<ns0:priority>0.80</ns0:priority>
+</ns0:url>
 
-<url>
-<loc>https://truthloop.in/why-you-fear-success.html</loc>
-<lastmod>2026-05-14</lastmod>
-<changefreq>weekly</changefreq>
-<priority>0.80</priority>
-</url>
+<ns0:url>
+<ns0:loc>https://truthloop.in/why-you-fear-success.html</ns0:loc>
+<ns0:lastmod>2026-05-14</ns0:lastmod>
+<ns0:changefreq>weekly</ns0:changefreq>
+<ns0:priority>0.80</ns0:priority>
+</ns0:url>
 
-<url>
-<loc>https://truthloop.in/why-you-fear-failure.html</loc>
-<lastmod>2026-05-14</lastmod>
-<changefreq>weekly</changefreq>
-<priority>0.80</priority>
-</url>
+<ns0:url>
+<ns0:loc>https://truthloop.in/why-you-fear-failure.html</ns0:loc>
+<ns0:lastmod>2026-05-14</ns0:lastmod>
+<ns0:changefreq>weekly</ns0:changefreq>
+<ns0:priority>0.80</ns0:priority>
+</ns0:url>
 
-<url>
-<loc>https://truthloop.in/why-you-feel-empty.html</loc>
-<lastmod>2026-05-14</lastmod>
-<changefreq>weekly</changefreq>
-<priority>0.80</priority>
-</url>
-  <url>
-<loc>https://truthloop.in/why-you-cant-be-consistent.html</loc>
-<lastmod>2026-05-16</lastmod>
-<changefreq>weekly</changefreq>
-<priority>0.9</priority>
-</url>
+<ns0:url>
+<ns0:loc>https://truthloop.in/why-you-feel-empty.html</ns0:loc>
+<ns0:lastmod>2026-05-14</ns0:lastmod>
+<ns0:changefreq>weekly</ns0:changefreq>
+<ns0:priority>0.80</ns0:priority>
+</ns0:url>
+  <ns0:url>
+<ns0:loc>https://truthloop.in/why-you-cant-be-consistent.html</ns0:loc>
+<ns0:lastmod>2026-05-16</ns0:lastmod>
+<ns0:changefreq>weekly</ns0:changefreq>
+<ns0:priority>0.9</ns0:priority>
+</ns0:url>
 
-<url>
-<loc>https://truthloop.in/why-you-hide-behind-planning.html</loc>
-<lastmod>2026-05-16</lastmod>
-<changefreq>weekly</changefreq>
-<priority>0.9</priority>
-</url>
-  <url>
-<loc>https://truthloop.in/why-execution-resistance-keeps-returning.html</loc>
-<lastmod>2026-05-18</lastmod>
-<changefreq>weekly</changefreq>
-<priority>0.90</priority>
-</url>
+<ns0:url>
+<ns0:loc>https://truthloop.in/why-you-hide-behind-planning.html</ns0:loc>
+<ns0:lastmod>2026-05-16</ns0:lastmod>
+<ns0:changefreq>weekly</ns0:changefreq>
+<ns0:priority>0.9</ns0:priority>
+</ns0:url>
+  <ns0:url>
+<ns0:loc>https://truthloop.in/why-execution-resistance-keeps-returning.html</ns0:loc>
+<ns0:lastmod>2026-05-18</ns0:lastmod>
+<ns0:changefreq>weekly</ns0:changefreq>
+<ns0:priority>0.90</ns0:priority>
+</ns0:url>
 
-<url>
-<loc>https://truthloop.in/why-clarity-doesnt-turn-into-action.html</loc>
-<lastmod>2026-05-18</lastmod>
-<changefreq>weekly</changefreq>
-<priority>0.90</priority>
-</url>
+<ns0:url>
+<ns0:loc>https://truthloop.in/why-clarity-doesnt-turn-into-action.html</ns0:loc>
+<ns0:lastmod>2026-05-18</ns0:lastmod>
+<ns0:changefreq>weekly</ns0:changefreq>
+<ns0:priority>0.90</ns0:priority>
+</ns0:url>
 
-<url>
-<loc>https://truthloop.in/hidden-behavioral-patterns-behind-overthinking.html</loc>
-<lastmod>2026-05-18</lastmod>
-<changefreq>weekly</changefreq>
-<priority>0.90</priority>
-</url>
+<ns0:url>
+<ns0:loc>https://truthloop.in/hidden-behavioral-patterns-behind-overthinking.html</ns0:loc>
+<ns0:lastmod>2026-05-18</ns0:lastmod>
+<ns0:changefreq>weekly</ns0:changefreq>
+<ns0:priority>0.90</ns0:priority>
+</ns0:url>
 
-<url>
-<loc>https://truthloop.in/why-people-avoid-action-even-when-they-know-what-to-do.html</loc>
-<lastmod>2026-05-18</lastmod>
-<changefreq>weekly</changefreq>
-<priority>0.90</priority>
-</url>
-  <url>
-<loc>https://truthloop.in/why-you-keep-starting-over.html</loc>
-<lastmod>2026-05-22</lastmod>
-<changefreq>weekly</changefreq>
-<priority>0.95</priority>
-</url>
-<url>
-<loc>https://truthloop.in/why-cant-i-trust-my-own-decisions.html</loc>
-<lastmod>2026-05-30</lastmod>
-<changefreq>weekly</changefreq>
-<priority>0.95</priority>
-</url>
+<ns0:url>
+<ns0:loc>https://truthloop.in/why-people-avoid-action-even-when-they-know-what-to-do.html</ns0:loc>
+<ns0:lastmod>2026-05-18</ns0:lastmod>
+<ns0:changefreq>weekly</ns0:changefreq>
+<ns0:priority>0.90</ns0:priority>
+</ns0:url>
+  <ns0:url>
+<ns0:loc>https://truthloop.in/why-you-keep-starting-over.html</ns0:loc>
+<ns0:lastmod>2026-05-22</ns0:lastmod>
+<ns0:changefreq>weekly</ns0:changefreq>
+<ns0:priority>0.95</ns0:priority>
+</ns0:url>
+<ns0:url>
+<ns0:loc>https://truthloop.in/why-cant-i-trust-my-own-decisions.html</ns0:loc>
+<ns0:lastmod>2026-05-30</ns0:lastmod>
+<ns0:changefreq>weekly</ns0:changefreq>
+<ns0:priority>0.95</ns0:priority>
+</ns0:url>
 
-<url>
-<loc>https://truthloop.in/why-do-i-need-permission-before-acting.html</loc>
-<lastmod>2026-05-30</lastmod>
-<changefreq>weekly</changefreq>
-<priority>0.95</priority>
-</url>
-  <url>
-  <loc>https://truthloop.in/why-i-need-more-certainty-before-acting.html</loc>
-  <lastmod>2026-06-07</lastmod>
-  <changefreq>monthly</changefreq>
-  <priority>0.80</priority>
-</url>
+<ns0:url>
+<ns0:loc>https://truthloop.in/why-do-i-need-permission-before-acting.html</ns0:loc>
+<ns0:lastmod>2026-05-30</ns0:lastmod>
+<ns0:changefreq>weekly</ns0:changefreq>
+<ns0:priority>0.95</ns0:priority>
+</ns0:url>
+  <ns0:url>
+  <ns0:loc>https://truthloop.in/why-i-need-more-certainty-before-acting.html</ns0:loc>
+  <ns0:lastmod>2026-06-07</ns0:lastmod>
+  <ns0:changefreq>monthly</ns0:changefreq>
+  <ns0:priority>0.80</ns0:priority>
+</ns0:url>
 
-<url>
-  <loc>https://truthloop.in/why-i-keep-looking-for-the-right-answer.html</loc>
-  <lastmod>2026-06-07</lastmod>
-  <changefreq>monthly</changefreq>
-  <priority>0.80</priority>
-</url>
+<ns0:url>
+  <ns0:loc>https://truthloop.in/why-i-keep-looking-for-the-right-answer.html</ns0:loc>
+  <ns0:lastmod>2026-06-07</ns0:lastmod>
+  <ns0:changefreq>monthly</ns0:changefreq>
+  <ns0:priority>0.80</ns0:priority>
+</ns0:url>
 
-<url>
-  <loc>https://truthloop.in/why-i-keep-researching-instead-of-deciding.html</loc>
-  <lastmod>2026-06-07</lastmod>
-  <changefreq>monthly</changefreq>
-  <priority>0.80</priority>
-</url>
-  <url>
-<loc>https://truthloop.in/why-do-i-know-what-to-do-but-dont-do-it.html</loc>
-<lastmod>2026-06-08</lastmod>
-<changefreq>monthly</changefreq>
-<priority>0.80</priority>
-</url>
+<ns0:url>
+  <ns0:loc>https://truthloop.in/why-i-keep-researching-instead-of-deciding.html</ns0:loc>
+  <ns0:lastmod>2026-06-07</ns0:lastmod>
+  <ns0:changefreq>monthly</ns0:changefreq>
+  <ns0:priority>0.80</ns0:priority>
+</ns0:url>
+  <ns0:url>
+<ns0:loc>https://truthloop.in/why-do-i-know-what-to-do-but-dont-do-it.html</ns0:loc>
+<ns0:lastmod>2026-06-08</ns0:lastmod>
+<ns0:changefreq>monthly</ns0:changefreq>
+<ns0:priority>0.80</ns0:priority>
+</ns0:url>
 
-<url>
-<loc>https://truthloop.in/why-do-i-feel-overwhelmed-all-the-time.html</loc>
-<lastmod>2026-06-08</lastmod>
-<changefreq>monthly</changefreq>
-<priority>0.80</priority>
-</url>
+<ns0:url>
+<ns0:loc>https://truthloop.in/why-do-i-feel-overwhelmed-all-the-time.html</ns0:loc>
+<ns0:lastmod>2026-06-08</ns0:lastmod>
+<ns0:changefreq>monthly</ns0:changefreq>
+<ns0:priority>0.80</ns0:priority>
+</ns0:url>
 
-<url>
-<loc>https://truthloop.in/why-do-i-keep-comparing-myself-to-others.html</loc>
-<lastmod>2026-06-08</lastmod>
-<changefreq>monthly</changefreq>
-<priority>0.80</priority>
-</url>
-  <url>
-  <loc>https://truthloop.in/truthloop-dictionary.html</loc>
-  <lastmod>2026-06-21</lastmod>
-  <changefreq>monthly</changefreq>
-  <priority>0.90</priority>
-</url>
+<ns0:url>
+<ns0:loc>https://truthloop.in/why-do-i-keep-comparing-myself-to-others.html</ns0:loc>
+<ns0:lastmod>2026-06-08</ns0:lastmod>
+<ns0:changefreq>monthly</ns0:changefreq>
+<ns0:priority>0.80</ns0:priority>
+</ns0:url>
+  <ns0:url>
+  <ns0:loc>https://truthloop.in/truthloop-dictionary.html</ns0:loc>
+  <ns0:lastmod>2026-06-21</ns0:lastmod>
+  <ns0:changefreq>monthly</ns0:changefreq>
+  <ns0:priority>0.90</ns0:priority>
+</ns0:url>
 
-<url>
-  <loc>https://truthloop.in/decision-avoidance-self-audit.html</loc>
-  <lastmod>2026-06-21</lastmod>
-  <changefreq>monthly</changefreq>
-  <priority>0.95</priority>
-</url>
+<ns0:url>
+  <ns0:loc>https://truthloop.in/decision-avoidance-self-audit.html</ns0:loc>
+  <ns0:lastmod>2026-06-21</ns0:lastmod>
+  <ns0:changefreq>monthly</ns0:changefreq>
+  <ns0:priority>0.95</ns0:priority>
+</ns0:url>
 
-<url>
-  <loc>https://truthloop.in/execution-resistance-self-audit.html</loc>
-  <lastmod>2026-06-21</lastmod>
-  <changefreq>monthly</changefreq>
-  <priority>0.95</priority>
-</url>
-  <url>
-    <loc>https://truthloop.in/founder-blind-spots.html</loc>
-    <lastmod>2026-06-27</lastmod>
-    <changefreq>monthly</changefreq>
-    <priority>0.90</priority>
-</url>
-  <url>
-  <loc>https://truthloop.in/why-founders-delay-launching-product.html</loc>
-  <lastmod>2026-07-04</lastmod>
-  <changefreq>monthly</changefreq>
-  <priority>0.80</priority>
-</url>
-  <url>
-    <loc>https://truthloop.in/why-you-keep-repeating-the-same-pattern.html</loc>
-    <lastmod>2026-09-06</lastmod>
-    <changefreq>monthly</changefreq>
-    <priority>0.95</priority>
-</url>
-  <url>
-    <loc>https://truthloop.in/i-lost-82-percent-of-my-traffic.html</loc>
-    <lastmod>2026-09-10</lastmod>
-    <changefreq>monthly</changefreq>
-    <priority>0.90</priority>
-</url>
-  <url>
-    <loc>https://truthloop.in/loop-7-investigation-report.html</loc>
-    <lastmod>2026-09-17</lastmod>
-    <changefreq>monthly</changefreq>
-    <priority>0.8</priority>
-</url>
-</urlset>
+<ns0:url>
+  <ns0:loc>https://truthloop.in/execution-resistance-self-audit.html</ns0:loc>
+  <ns0:lastmod>2026-06-21</ns0:lastmod>
+  <ns0:changefreq>monthly</ns0:changefreq>
+  <ns0:priority>0.95</ns0:priority>
+</ns0:url>
+  <ns0:url>
+    <ns0:loc>https://truthloop.in/founder-blind-spots.html</ns0:loc>
+    <ns0:lastmod>2026-06-27</ns0:lastmod>
+    <ns0:changefreq>monthly</ns0:changefreq>
+    <ns0:priority>0.90</ns0:priority>
+</ns0:url>
+  <ns0:url>
+  <ns0:loc>https://truthloop.in/why-founders-delay-launching-product.html</ns0:loc>
+  <ns0:lastmod>2026-07-04</ns0:lastmod>
+  <ns0:changefreq>monthly</ns0:changefreq>
+  <ns0:priority>0.80</ns0:priority>
+</ns0:url>
+  <ns0:url>
+    <ns0:loc>https://truthloop.in/why-you-keep-repeating-the-same-pattern.html</ns0:loc>
+    <ns0:lastmod>2026-09-06</ns0:lastmod>
+    <ns0:changefreq>monthly</ns0:changefreq>
+    <ns0:priority>0.95</ns0:priority>
+</ns0:url>
+  <ns0:url>
+    <ns0:loc>https://truthloop.in/i-lost-82-percent-of-my-traffic.html</ns0:loc>
+    <ns0:lastmod>2026-09-10</ns0:lastmod>
+    <ns0:changefreq>monthly</ns0:changefreq>
+    <ns0:priority>0.90</ns0:priority>
+</ns0:url>
+  <ns0:url>
+    <ns0:loc>https://truthloop.in/loop-7-investigation-report.html</ns0:loc>
+    <ns0:lastmod>2026-09-17</ns0:lastmod>
+    <ns0:changefreq>monthly</ns0:changefreq>
+    <ns0:priority>0.8</ns0:priority>
+</ns0:url>
+<ns0:url><ns0:loc>https://truthloop.in/pre-due-diligence-founder-company-investigation.html</ns0:loc><ns0:lastmod>2026-12-18</ns0:lastmod><ns0:changefreq>monthly</ns0:changefreq><ns0:priority>0.90</ns0:priority></ns0:url></ns0:urlset>
