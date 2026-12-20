@@ -1862,6 +1862,7 @@ async function loadEvidenceCompressionBrain({
     sourceRegistry.push({
       sourceId: profile.sourceId,
       sourceType: profile.sourceType,
+      sourceRole: "supporting_public_source",
       title: profile.name || "LinkedIn Profile",
       url: profile.profileUrl,
       date: null,
@@ -1874,6 +1875,7 @@ async function loadEvidenceCompressionBrain({
     sourceRegistry.push({
       sourceId: post.sourceId,
       sourceType: post.sourceType,
+      sourceRole: "supporting_public_source",
       title: post.title || "LinkedIn Post",
       url: post.url,
       date: post.date || null,
@@ -1886,6 +1888,7 @@ async function loadEvidenceCompressionBrain({
     sourceRegistry.push({
       sourceId: article.sourceId,
       sourceType: article.sourceType,
+      sourceRole: "supporting_public_source",
       title: article.title || "LinkedIn Article",
       url: article.url,
       date: article.date || null,
@@ -1898,6 +1901,7 @@ async function loadEvidenceCompressionBrain({
     sourceRegistry.push({
       sourceId: githubEvidence.sourceId,
       sourceType: "github",
+      sourceRole: "supporting_public_source",
       title: githubEvidence.title || githubEvidence.name || "GitHub",
       url: githubEvidence.url,
       date: githubEvidence.date || null,
@@ -1907,10 +1911,10 @@ async function loadEvidenceCompressionBrain({
   }
 
   for (const socialProfile of [xProfile, redditProfile].filter(Boolean)) {
-    sourceRegistry.push({ sourceId: socialProfile.sourceId, sourceType: socialProfile.sourceType, title: socialProfile.name || `${socialProfile.platform} profile`, url: socialProfile.profileUrl, date: null, publishedDate: null, collectedAt: null });
+    sourceRegistry.push({ sourceId: socialProfile.sourceId, sourceType: socialProfile.sourceType, sourceRole: "supporting_public_source", title: socialProfile.name || `${socialProfile.platform} profile`, url: socialProfile.profileUrl, date: null, publishedDate: null, collectedAt: null });
   }
   for (const socialPost of [...xPosts, ...redditPosts]) {
-    sourceRegistry.push({ sourceId: socialPost.sourceId, sourceType: socialPost.sourceType, title: socialPost.title || `${socialPost.platform} post`, url: socialPost.url, date: socialPost.date || null, publishedDate: socialPost.publishedDate || getPublishedDate(socialPost) || socialPost.date || null, collectedAt: socialPost.collectedAt || null });
+    sourceRegistry.push({ sourceId: socialPost.sourceId, sourceType: socialPost.sourceType, sourceRole: "supporting_public_source", title: socialPost.title || `${socialPost.platform} post`, url: socialPost.url, date: socialPost.date || null, publishedDate: socialPost.publishedDate || getPublishedDate(socialPost) || socialPost.date || null, collectedAt: socialPost.collectedAt || null });
   }
 
   // Capterra records receive the same canonical SOURCE_XX identity as every
@@ -1920,6 +1924,7 @@ async function loadEvidenceCompressionBrain({
     sourceRegistry.push({
       sourceId: product.sourceId,
       sourceType: product.sourceType,
+      sourceRole: "third_party_product_metadata",
       evidenceStream: product.evidenceStream,
       title: product.title,
       url: product.url,
@@ -1937,6 +1942,7 @@ async function loadEvidenceCompressionBrain({
     sourceRegistry.push({
       sourceId: review.sourceId,
       sourceType: review.sourceType,
+      sourceRole: "third_party_customer_review",
       evidenceStream: review.evidenceStream,
       title: review.title,
       url: review.url,
@@ -1951,14 +1957,60 @@ async function loadEvidenceCompressionBrain({
     });
   }
 
-  console.log("ECB_CANONICAL_SOURCE_REGISTRY_AUDIT", JSON.stringify({
+  const sourceRegistryIdCounts = new Map();
+  for (const source of sourceRegistry) {
+    const sourceId = String(source?.sourceId || "").trim().toUpperCase();
+    if (!sourceId) continue;
+    sourceRegistryIdCounts.set(sourceId, (sourceRegistryIdCounts.get(sourceId) || 0) + 1);
+  }
+  const invalidCanonicalSourceIds = sourceRegistry.filter(source =>
+    !/^SOURCE_\d{2,3}$/.test(String(source?.sourceId || "").trim().toUpperCase())
+  ).length;
+  const duplicateCanonicalSourceIds = [...sourceRegistryIdCounts.entries()]
+    .filter(([, count]) => count > 1)
+    .map(([sourceId, count]) => ({ sourceId, count }));
+  const sourceRegistryIntegrity = {
     totalSources: sourceRegistry.length,
+    uniqueCanonicalIds: sourceRegistryIdCounts.size,
+    invalidCanonicalSourceIds,
+    duplicateCanonicalSourceIds: duplicateCanonicalSourceIds.length,
+    valid: invalidCanonicalSourceIds === 0 && duplicateCanonicalSourceIds.length === 0 && sourceRegistry.length === sourceRegistryIdCounts.size
+  };
+
+  console.log("ECB_CANONICAL_SOURCE_REGISTRY_AUDIT", JSON.stringify({
+    ...sourceRegistryIntegrity,
     capterraProducts: sourceRegistry.filter(source => source.sourceType === "capterra_product_summary").length,
     capterraReviews: sourceRegistry.filter(source => source.sourceType === "capterra_review").length,
     capterraWithPermalink: sourceRegistry.filter(source => source.sourceType === "capterra_review" && !!source.url).length,
     rawActorIdsInRegistry: sourceRegistry.filter(source => /^capterra:/i.test(String(source.sourceId || ""))).length,
-    uniqueCanonicalIds: new Set(sourceRegistry.map(source => source.sourceId).filter(Boolean)).size
+    sourceRoles: sourceRegistry.reduce((counts, source) => {
+      const role = String(source?.sourceRole || "unclassified");
+      counts[role] = (counts[role] || 0) + 1;
+      return counts;
+    }, {})
   }));
+
+  // A duplicate or malformed canonical ID makes citation-to-URL mapping
+  // ambiguous. Fail closed rather than risk opening the wrong source in a
+  // report. ECB assigns IDs sequentially, so this should be an invariant.
+  if (!sourceRegistryIntegrity.valid) {
+    console.error("ECB_SOURCE_REGISTRY_INTEGRITY_FAILURE", JSON.stringify({
+      invalidCanonicalSourceIds,
+      duplicateCanonicalSourceIds
+    }));
+    return {
+      success: false,
+      reason: "ECB source registry contains missing, malformed or duplicate canonical source IDs.",
+      loop7Package: null,
+      compressionStats: {
+        originalChars: originalUniversalSize,
+        attemptedChars: 0,
+        sourceRegistryCount: sourceRegistry.length,
+        sourceRegistryIntegrity,
+        destructiveCompression: false
+      }
+    };
+  }
 
   const sourceLinks = [
     ...new Set(
