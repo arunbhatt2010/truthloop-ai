@@ -4779,7 +4779,20 @@ async function fetchLoop7Investigation(profileLink, reportMode = "conversation")
       storageError.code = "TL_LOOP7_LOCK_STORAGE_UNAVAILABLE";
       throw storageError;
     }
-    return fetchLoop7InvestigationOnce(normalizedUrl, mode, clientRequestId, browserSessionId);
+    // If the first connection is interrupted after the server has already built
+    // the report, replay the SAME request ID once. chat.js can return its
+    // short-lived completed payload cache without starting another scrape or
+    // another paid model request. If the original run truly failed, the replay
+    // returns the stored failure and the caller shows the normal failure UI.
+    try {
+      return await fetchLoop7InvestigationOnce(normalizedUrl, mode, clientRequestId, browserSessionId);
+    } catch (firstError) {
+      console.warn("TL_LOOP7_SAME_REQUEST_RECOVERY_ATTEMPT", {
+        clientRequestId: clientRequestId || null,
+        reason: String(firstError?.message || firstError).slice(0, 180)
+      });
+      return await fetchLoop7InvestigationOnce(normalizedUrl, mode, clientRequestId, browserSessionId);
+    }
   }));
 
   loop7ApiRequestInFlight = {key:requestKey, promise};
