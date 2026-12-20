@@ -3181,11 +3181,14 @@ if (loopLevel === 7) {
     return accepted;
   };
 
-  // Deterministic safety net: build each preview from one question's own Answer
-  // and Source References fields. This prevents a source cited for one question
-  // from being incorrectly presented as support for a different question.
+  // Deterministic status-balanced preview: select one real question for each
+  // evidence status from the completed report. Citations remain question-local.
   const buildReportExcerptFallback = () => {
-    const fallback = [];
+    const byStatus = new Map([
+      ["SUPPORTED", []],
+      ["PARTIALLY SUPPORTED", []],
+      ["NOT ESTABLISHED", []]
+    ]);
     for (const title of canonicalPreviewTitles) {
       const block = String(sectionBlocks.get(title) || "").trim();
       if (!block) continue;
@@ -3198,30 +3201,33 @@ if (loopLevel === 7) {
       for (let i=0;i<starts.length;i++) {
         const start = starts[i].index;
         const end = i+1<starts.length ? starts[i+1].index : lines.length;
-        const questionLines = lines.slice(start+1,end);
+        const questionLines = lines.slice(start,end);
+        const questionLine = String(questionLines[0] || "").replace(/^\s*(?:#{1,6}\s*)?(?:\*\*)?Q\d{2}\s*\.\s*/i, "").replace(/\*\*/g, "").trim();
         const answerIndex = questionLines.findIndex(line => /^\s*Answer\s*:/i.test(line));
+        const statusLine = questionLines.find(line => /^\s*Evidence Status\s*:/i.test(line)) || "";
+        const statusMatch = statusLine.match(/\b(SUPPORTED|PARTIALLY SUPPORTED|NOT ESTABLISHED)\b/i);
+        const status = statusMatch ? statusMatch[1].toUpperCase() : "";
         const sourceIndex = questionLines.findIndex(line => /^\s*Source References\s*:/i.test(line));
-        if(answerIndex<0 || sourceIndex<0 || sourceIndex<=answerIndex) continue;
+        if (!byStatus.has(status) || answerIndex < 0) continue;
         const answerText = [questionLines[answerIndex].replace(/^\s*Answer\s*:\s*/i,""),
           ...questionLines.slice(answerIndex+1).filter((line,index) => {
             const absoluteIndex=answerIndex+1+index;
-            return absoluteIndex<sourceIndex && !/^\s*(?:Evidence Status|Verification Gap)\s*:/i.test(line);
+            return (sourceIndex<0 || absoluteIndex<sourceIndex) && !/^\s*(?:Evidence Status|Verification Gap)\s*:/i.test(line);
           })].join("\n");
-        const sourceLine = questionLines[sourceIndex] || "";
+        const text = normalizeTwoLinePreview(answerText);
+        if (!text) continue;
+        const sourceLine = sourceIndex >= 0 ? questionLines[sourceIndex] : "";
         const usedIds = [...new Set([...sourceLine.matchAll(/\bSOURCE_\d{1,3}\b/gi)]
           .map(match => String(match[0] || "").toUpperCase())
-          .filter(id => knownPreviewSourceIds.has(id)))].slice(0,6);
-        if(!usedIds.length) continue;
-        const text = normalizeTwoLinePreview(answerText);
-        if(!text) continue;
-        fallback.push({title,text,sourceIds:usedIds});
-        break; // One question-level finding per category; citations stay local to it.
+          .filter(id => knownPreviewSourceIds.has(id) && (sectionSourceIds.get(title) || new Set()).has(id)))].slice(0,6);
+        if ((status === "SUPPORTED" || status === "PARTIALLY SUPPORTED") && !usedIds.length) continue;
+        byStatus.get(status).push({title, questionId:starts[i].id, questionText:questionLine, text, status, sourceIds:usedIds});
       }
-      if(fallback.length>=4) break;
     }
-    return fallback;
+    return ["SUPPORTED", "PARTIALLY SUPPORTED", "NOT ESTABLISHED"]
+      .map(status => byStatus.get(status)[0])
+      .filter(Boolean);
   };
-
   // Backward compatibility only: strip a legacy inline marker block if an
   // older/cached model response still emits one. New prompts no longer ask for it.
   const legacyStart = "<<<TRUTHLOOP_FREE_PREVIEWS_START>>>";
@@ -3351,8 +3357,18 @@ if (loopLevel === 7) {
     loop7FreeFindingPreviews = [...loop7FreeFindingPreviews, ...fallbackCandidates].slice(0, 4);
   }
 
+  const statusBalancedFindings = buildReportExcerptFallback();
+  const requiredStatuses = ["SUPPORTED", "PARTIALLY SUPPORTED", "NOT ESTABLISHED"];
+  if (requiredStatuses.every(status => statusBalancedFindings.some(item => item.status === status))) {
+    loop7FreeFindingPreviews = statusBalancedFindings;
+  } else {
+    // Never fabricate a status or manufacture a missing answer just to fill the preview.
+    loop7FreeFindingPreviews = statusBalancedFindings;
+  }
+
   console.log("LOOP7_FREE_PREVIEW_FINAL", JSON.stringify({
     count:loop7FreeFindingPreviews.length,
+    statuses:loop7FreeFindingPreviews.map(item=>item.status),
     titles:loop7FreeFindingPreviews.map(item => item.title),
     sourceValidated:true
   }));
