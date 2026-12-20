@@ -1,5 +1,5 @@
 /* =========================================================
-   EVIDENCE COMPRESSION BRAIN v28.3 — CAPTERRA CANONICAL SOURCE REGISTRY
+   EVIDENCE COMPRESSION BRAIN v28.4 — CAPTERRA CANONICAL SOURCE REGISTRY
    TruthLoop AI
 
    CONTRACT — downstream names intentionally preserved:
@@ -46,7 +46,7 @@ const MAX_LINKEDIN_ARTICLES = 1; // Retain the latest collected LinkedIn article
 const MAX_X_POSTS = Number.POSITIVE_INFINITY;
 const MAX_REDDIT_POSTS = 0;
 
-const PACKAGE_VERSION = "28.3";
+const PACKAGE_VERSION = "28.4";
 const MAX_CAPTERRA_REVIEW_RECORDS = 30;
 const MAX_CAPTERRA_REVIEW_CONTENT_CHARS = 2800;
 
@@ -309,19 +309,27 @@ const classifyChecklistPage = source => {
   const searchable = `${source?.pageCategory || ""} ${Array.isArray(source?.pageCategories) ? source.pageCategories.join(" ") : ""} ${title} ${url} ${content.slice(0, 9000)}`;
   const matchedRules = WEBSITE_PAGE_CATEGORY_RULES.filter(rule => rule.pattern.test(searchable));
   const detected = matchedRules.map(rule => rule.category);
-  const pageCategory = firstText(source?.pageCategory, detected[0], "general_company_information");
-  const validCategory = SECTION_BY_PAGE_CATEGORY[pageCategory] ? pageCategory : (detected[0] || "general_company_information");
+  const existingCategories = Array.isArray(source?.investigationCategories)
+    ? source.investigationCategories
+    : (Array.isArray(source?.pageCategories) ? source.pageCategories : []);
   const pageCategories = [...new Set([
-    ...(Array.isArray(source?.pageCategories) ? source.pageCategories : []),
+    ...existingCategories,
     ...detected,
-    validCategory
+    ...(SECTION_BY_PAGE_CATEGORY[source?.pageCategory] ? [source.pageCategory] : [])
   ])].filter(category => !!SECTION_BY_PAGE_CATEGORY[category]);
+  const validCategory = SECTION_BY_PAGE_CATEGORY[source?.pageCategory]
+    ? source.pageCategory
+    : (pageCategories[0] || "general_company_information");
+  const mergedCategories = pageCategories.length ? pageCategories : ["general_company_information"];
+  const legacySections = mergedCategories.flatMap(category => SECTION_BY_PAGE_CATEGORY[category] || []);
   return {
     pageCategory: validCategory,
-    pageCategories: pageCategories.length ? pageCategories : ["general_company_information"],
-    investigationSections: Array.isArray(source?.investigationSections) && source.investigationSections.length
-      ? source.investigationSections
-      : (SECTION_BY_PAGE_CATEGORY[validCategory] || SECTION_BY_PAGE_CATEGORY.general_company_information)
+    pageCategories: mergedCategories,
+    investigationCategories: mergedCategories,
+    investigationSections: [...new Set([
+      ...(Array.isArray(source?.investigationSections) ? source.investigationSections : []),
+      ...(legacySections.length ? legacySections : SECTION_BY_PAGE_CATEGORY.general_company_information)
+    ])]
   };
 };
 
@@ -364,19 +372,23 @@ const selectChecklistWebsitePages = (items, limit = MAX_WEBSITE_SOURCES) => {
 
   const selected = [];
   const selectedKeys = new Set();
-  const categoryWinners = new Map();
-  for (const item of ranked) {
-    const category = item.pageCategory || "general_company_information";
-    if (!categoryWinners.has(category)) categoryWinners.set(category, item);
-  }
+  const uncovered = new Set(ranked.flatMap(item => item.pageCategories || [item.pageCategory || "general_company_information"]));
+  const remaining = [...ranked];
 
-  // Reserve the strongest available page for each discovered investigation category first.
-  const categoryOrder = [...categoryWinners.values()].sort((a, b) => b.score - a.score);
-  for (const item of categoryOrder) {
+  // Greedy set-cover selection protects every detected category, including
+  // secondary categories on pages that serve more than one purpose.
+  while (uncovered.size && remaining.length && selected.length < limit) {
+    remaining.sort((a, b) => {
+      const aCoverage = (a.pageCategories || [a.pageCategory]).filter(category => uncovered.has(category)).length;
+      const bCoverage = (b.pageCategories || [b.pageCategory]).filter(category => uncovered.has(category)).length;
+      return (b.score + bCoverage * 35) - (a.score + aCoverage * 35);
+    });
+    const item = remaining.shift();
     const key = item.url || `${item.source?.title}:${item.index}`;
-    if (selected.length >= limit || selectedKeys.has(key)) continue;
+    if (selectedKeys.has(key)) continue;
     selected.push(item);
     selectedKeys.add(key);
+    for (const category of (item.pageCategories || [item.pageCategory])) uncovered.delete(category);
   }
   for (const item of ranked) {
     const key = item.url || `${item.source?.title}:${item.index}`;
@@ -390,6 +402,7 @@ const selectChecklistWebsitePages = (items, limit = MAX_WEBSITE_SOURCES) => {
     pageCategory: item.pageCategory,
     pageCategories: item.pageCategories,
     investigationSections: item.investigationSections,
+    investigationCategories: item.pageCategories,
     selectionScore: item.score,
     selectionReason: `Selected for public investigation checklist coverage: ${item.pageCategory}; relevant sections ${item.investigationSections.join(", ")}.`
   }));
