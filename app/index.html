@@ -1280,7 +1280,7 @@ line-height:1.9;
 .tlr-question-status.supported{color:#86efac;border-color:rgba(34,197,94,.28);background:rgba(34,197,94,.08);}
 .tlr-question-status.partial{color:#fcd34d;border-color:rgba(245,158,11,.28);background:rgba(245,158,11,.08);}
 .tlr-question-status.not-established{color:#cbd5e1;border-color:rgba(148,163,184,.22);background:rgba(148,163,184,.07);}
-.tlr-question-source-row{display:flex;align-items:center;gap:6px;flex-wrap:wrap;margin:10px 0 8px;padding:9px 0;border-top:1px solid rgba(148,163,184,.13);border-bottom:1px solid rgba(148,163,184,.13);}
+.tlr-question-source-row{display:flex;align-items:center;gap:6px;flex-wrap:nowrap;overflow-x:auto;white-space:nowrap;margin:10px 0 8px;padding:9px 0;border-top:1px solid rgba(148,163,184,.13);border-bottom:1px solid rgba(148,163,184,.13);scrollbar-width:thin;}
 .tlr-question-source-label{color:#94a3b8;font-size:9px;font-weight:900;letter-spacing:.08em;margin-right:3px;}
 .tlr-question-source-row .tlr-citation{display:inline-flex;align-items:center;justify-content:center;width:auto;min-width:max-content;margin:0;padding:4px 7px;border:1px solid rgba(125,211,252,.3);border-radius:5px;background:rgba(14,165,233,.1);color:#7dd3fc;font-size:10px;font-weight:800;line-height:1.2;cursor:pointer;}
 .tlr-question-source-empty{margin:10px 0;padding:8px 10px;border-left:2px solid rgba(148,163,184,.35);background:rgba(148,163,184,.045);color:#94a3b8;font-size:11px;line-height:1.55;}
@@ -2837,9 +2837,9 @@ START NEW PATTERN
     
 const API_URL="/api/chat";
 /* Production mode: Loop 7 reports remain behind the paywall until payment is confirmed. */
-//const TL_TEMPORARY_TEST_BYPASS = false;
+const TL_TEMPORARY_TEST_BYPASS = false;
 // Temporary unlock test only: uncomment the next line and comment out the false line above.
- const TL_TEMPORARY_TEST_BYPASS = true;    
+// const TL_TEMPORARY_TEST_BYPASS = true;    
 const RAZORPAY_KEY_ID="rzp_live_SkoC6fqjfhi4WP";    
     
 const outputBox=document.getElementById("outputBox");
@@ -6692,8 +6692,31 @@ window.open(`https://wa.me/?text=${encodeURIComponent(shareText.innerText)}`);
       const link = document.createElement("a");
       link.href = `#download-source-${sourceId}`;
       link.textContent = sourceId;
-      link.style.cssText = "display:inline-block;margin:2px 5px 2px 0;padding:3px 8px;border:1px solid #64748b;border-radius:6px;color:#8ab4ff;text-decoration:none;font-weight:700;";
+      link.style.cssText = "display:inline-block;flex:0 0 auto;margin:0;padding:3px 7px;border:1px solid #64748b;border-radius:6px;color:#8ab4ff;text-decoration:none;font-weight:700;white-space:nowrap;";
       node.replaceWith(link);
+    });
+
+    // Backward-compatible repair: older rendered reports may contain a plain,
+    // concatenated SOURCE_XX text row instead of citation buttons. Rebuild the
+    // row from exact IDs already present; never create or infer an ID.
+    clone.querySelectorAll(".tlr-question-source-row").forEach(row => {
+      const raw = String(row.textContent || "");
+      const ids = [...new Set([...raw.matchAll(/SOURCE_\\d{1,3}/gi)]
+        .map(match => match[0].toUpperCase())
+        .filter(id => /^SOURCE_\\d{1,3}$/.test(id)))];
+      if (!ids.length) return;
+      const label = document.createElement("span");
+      label.className = "tlr-question-source-label";
+      label.textContent = "SOURCE REFERENCES";
+      row.replaceChildren(label);
+      row.style.cssText = "display:flex;align-items:center;flex-wrap:nowrap;gap:6px;overflow-x:auto;white-space:nowrap;margin:10px 0 8px;padding:9px 0;border-top:1px solid #333;border-bottom:1px solid #333;";
+      ids.forEach(sourceId => {
+        const link = document.createElement("a");
+        link.href = `#download-source-${sourceId}`;
+        link.textContent = sourceId;
+        link.style.cssText = "display:inline-block;flex:0 0 auto;margin:0;padding:3px 7px;border:1px solid #64748b;border-radius:6px;color:#8ab4ff;text-decoration:none;font-weight:700;white-space:nowrap;";
+        row.appendChild(link);
+      });
     });
     return clone.innerHTML.trim();
   }
