@@ -1,5 +1,5 @@
 /* ============================================================
-   CROSS EVIDENCE BRAIN v32 — DOMAIN-ANCHORED PRODUCT RESOLUTION + 3–30 REVIEWS
+   CROSS EVIDENCE BRAIN v33 — MULTI-PLATFORM REVIEW DISCOVERY + VERIFIED IDENTITY
    TruthLoop AI
 
    RESPONSIBILITY
@@ -7,11 +7,12 @@
    1. Get website evidence from PublicContentFetcher.
    2. Fetch LinkedIn when a person-profile URL is available.
    3. Fetch X when its public profile URL is found. Reddit collection is disabled.
-   4. Identify software products from PCF website evidence, resolve an exact
-      Capterra review URL in CEB, and collect 3–30 reviews within a $0.03 cap.
-   5. Preserve all collected evidence in one Universal Public Evidence Package
-      with canonical URLs, reviewer names, publication dates and timestamps.
-   6. Build deterministic cross-source intelligence using the retained PCF
+   4. Identify products from first-party PCF website evidence, then collect
+      identity-checked customer reviews from applicable supported platforms.
+   5. Keep product identity, review platform, reviewer, publication date and
+      individual review URL distinct; never infer missing matches.
+   6. Preserve all collected evidence in one Universal Public Evidence Package.
+   7. Build deterministic cross-source intelligence using the retained PCF
       website, additive website-scraper, LinkedIn, PCF GitHub and X evidence.
 
    Universal Package is a POSTMASTER:
@@ -37,10 +38,9 @@ import {
 
 const LINKEDIN_COMPANY_ACTOR_ID = "apisamurai~linkedin-scraper";
 const LINKEDIN_PERSON_ACTOR_ID = "constructive_calm~linkedin-profile-pro";
-const CAPTERRA_REVIEWS_ACTOR_ID = process.env.APIFY_CAPTERRA_REVIEWS_ACTOR_ID || "rjmacarthy~software-reviews-scraper";
-const CAPTERRA_MIN_REVIEWS_PER_PRODUCT = 3;
-const CAPTERRA_MAX_REVIEWS_PER_PRODUCT = 30;
-const CAPTERRA_MAX_TOTAL_CHARGE_USD = "0.03";
+const ALL_IN_ONE_REVIEWS_ACTOR_ID = "scrapercompany~all-in-one-reviews-scraper";
+const REVIEW_MAX_RECORDS_PER_PLATFORM = 25;
+const REVIEW_ACTOR_MAX_TOTAL_CHARGE_USD = "0.02";
 const APIFY_TIMEOUT_SECONDS = 60;
 const APIFY_MAX_TOTAL_CHARGE_USD = "0.05";
 const X_APIFY_ACTOR_ID = process.env.APIFY_X_ACTOR_ID || "simple.actor~x-profile-posts";
@@ -1633,7 +1633,7 @@ function isEditorialWebsiteTitle(value = "", sourceUrl = "") {
     return editorialTitle || editorialPath;
 }
 
-function collectCapterraProductCandidatesFromWebsite(pcfSources = [], primaryUrl = "") {
+function collectWebsiteProductCandidatesFromWebsite(pcfSources = [], primaryUrl = "") {
     const candidates = [];
     const rootHost = (() => {
         try { return new URL(primaryUrl).hostname.replace(/^www\./i, "").toLowerCase(); }
@@ -1746,220 +1746,295 @@ function collectCapterraProductCandidatesFromWebsite(pcfSources = [], primaryUrl
     return candidates.sort((a, b) => (b.signalScore || 0) - (a.signalScore || 0)).slice(0, 20);
 }
 
-async function resolveCapterraProductTargetsFromWebsite(websiteEvidenceSources = [], primaryUrl = "") {
-    const productCandidates = collectCapterraProductCandidatesFromWebsite(websiteEvidenceSources, primaryUrl);
-    const hasWebsiteScraperEvidence = websiteEvidenceSources.some(source =>
-        source?.sourceType === "website_scraper" || String(source?.sourceId || "").startsWith("WEBSITE_CRAWLER_")
-    );
-    const hasPcfEvidence = websiteEvidenceSources.some(source =>
-        source?.sourceType !== "website_scraper" && !String(source?.sourceId || "").startsWith("WEBSITE_CRAWLER_")
-    );
-    const sourceDiscoveryOrigin = hasWebsiteScraperEvidence
-        ? (hasPcfEvidence ? "pcf_plus_website_scraper" : "website_scraper_fallback")
-        : "pcf";
-    if (!productCandidates.length) return { targets: [], productCandidates: [], reason: "No product identity could be extracted from the first-party website domain." };
-    const resolved = [];
-    const allLinks = [];
-    const addLink = value => {
+function collectReviewPlatformLinks(websiteEvidenceSources = []) {
+    const values = [];
+    const add = value => {
         if (typeof value !== "string" || !value.trim()) return;
         const matches = value.match(/https?:\/\/[^\s"'<>\\)\]}]+/gi) || [];
-        for (const match of matches) allLinks.push(match.replace(/[),.;]+$/g, ""));
-        if (/^https?:\/\//i.test(value.trim())) allLinks.push(value.trim());
+        for (const match of matches) values.push(match.replace(/[),.;]+$/g, ""));
+        if (/^https?:\/\//i.test(value.trim())) values.push(value.trim());
     };
     for (const source of (Array.isArray(websiteEvidenceSources) ? websiteEvidenceSources : [])) {
         if (!source || typeof source !== "object") continue;
-        addLink(source.sourceUrl); addLink(source.canonicalUrl); addLink(source.url);
-        for (const key of ["visibleText", "content", "text", "markdown", "html", "rawHtml"]) addLink(source[key]);
-        for (const link of Array.isArray(source.links) ? source.links : []) addLink(typeof link === "string" ? link : (link?.url || link?.href || ""));
+        add(source.sourceUrl); add(source.canonicalUrl); add(source.url);
+        for (const key of ["visibleText", "content", "text", "markdown", "html", "rawHtml"]) add(source[key]);
+        for (const link of Array.isArray(source.links) ? source.links : []) add(typeof link === "string" ? link : (link?.url || link?.href || ""));
     }
-    const normalizeReviewUrl = raw => {
-        try {
-            const u = new URL(raw);
-            if (!/(^|\.)capterra\.(?:com|co\.uk|ca)$/i.test(u.hostname)) return "";
-            if (!/^\/p\/\d+\/[^/]+(?:\/reviews?)?\/?$/i.test(u.pathname)) return "";
-            const productPath = u.pathname.replace(/\/reviews?\/?$/i, "").replace(/\/$/, "");
-            return `https://www.capterra.com${productPath}/reviews/`;
-        } catch { return ""; }
-    };
-    const slugMatchesCandidate = (url, candidate) => {
-        try {
-            const u = new URL(url);
-            const parts = u.pathname.split("/").filter(Boolean);
-            const slug = normalizeCapterraIdentity(decodeURIComponent(parts[2] || "").replace(/-/g, " "));
-            const expected = normalizeCapterraIdentity(candidate.productName);
-            if (!slug || !expected) return false;
-            const genericProductWords = new Set(["platform", "software", "application", "app", "product", "tool", "tools", "solution", "suite"]);
-            const a = new Set(slug.split(" ").filter(x => x.length > 1 && !genericProductWords.has(x)));
-            const b = expected.split(" ").filter(x => x.length > 1 && !genericProductWords.has(x));
-            if (!a.size || !b.length) return false;
-            const overlap = b.filter(x => a.has(x)).length / Math.max(1, b.length);
-            return slug === expected || (b.length > 0 && overlap >= 0.8);
-        } catch { return false; }
-    };
-    const extractCapterraUrls = textValue => {
-        const value = String(textValue || "").replace(/\\u002F/g, "/").replace(/&amp;/g, "&").replace(/\\\//g, "/");
-        const matches = value.match(/https?:\/\/(?:www\.)?(?:capterra\.com|capterra\.co\.uk|capterra\.ca)\/p\/\d+\/[^\s"'<>)}\]]+/gi) || [];
-        return [...new Set(matches.map(raw => normalizeReviewUrl(raw.replace(/[),.;]+$/g, ""))).filter(Boolean))];
-    };
-    // First use direct Capterra references already present in the full PCF
-    // evidence payload, including URLs embedded in HTML/Markdown/text.
-    for (const candidate of productCandidates) {
-        const direct = allLinks.map(normalizeReviewUrl).filter(Boolean).find(url => slugMatchesCandidate(url, candidate));
-        if (direct) {
-            const evidenceUrlReadyAt = new Date().toISOString();
-            resolved.push({ ...candidate, url: direct, evidenceUrlReadyAt,
-                ...(sourceDiscoveryOrigin === "pcf" ? { pcfUrlReadyAt: evidenceUrlReadyAt } : {}),
-                sourceDiscoveryOrigin,
-                resolutionMethod: "website_evidence_embedded_capterra_link", reviewProductIdentityStatus: "verified" });
-            break;
-        }
-    }
-    // If no exact URL exists in the website evidence, use Jina's public SERP
-    // endpoint. This avoids the Capterra and DuckDuckGo endpoints that returned
-    // HTTP 403 in the deployed Vercel run. JINA_API_KEY is sent as a Bearer token;
-    // this search is separate from the paid Apify review Actor call.
-    if (!resolved.length) {
-        const jinaApiKey = String(process.env.JINA_API_KEY || "").trim();
-        const candidatePool = productCandidates.filter(item => (item.signalScore || 0) >= 50).slice(0, 5);
-
-        if (!jinaApiKey) {
-            console.warn("CEB_CAPTERRA_JINA_SEARCH_SKIPPED", JSON.stringify({
-                reason: "JINA_API_KEY is not configured in this deployment.",
-                candidateCount: candidatePool.length
-            }));
-        }
-
-        for (const candidate of (jinaApiKey ? candidatePool : [])) {
-            const query = `site:capterra.com/p ${candidate.productName} ${candidate.vendorName || ""} software reviews`;
-            const searchUrl = `https://s.jina.ai/${encodeURIComponent(query)}`;
-            let timer;
-            try {
-                const controller = new AbortController();
-                timer = setTimeout(() => controller.abort(), 12000);
-                const response = await fetch(searchUrl, {
-                    headers: {
-                        "Authorization": `Bearer ${jinaApiKey}`,
-                        "Accept": "text/plain",
-                        "User-Agent": "Mozilla/5.0 (compatible; TruthLoopEvidence/1.0)"
-                    },
-                    signal: controller.signal
-                });
-                if (!response.ok) {
-                    console.warn("CEB_CAPTERRA_RESOLUTION_HTTP", JSON.stringify({ productName: candidate.productName,
-                        provider: "jina_serp", status: response.status }));
-                    continue;
-                }
-                const resultText = await response.text();
-                const resultUrls = extractCapterraUrls(resultText);
-                const matched = resultUrls.find(url => slugMatchesCandidate(url, candidate));
-                console.log("CEB_CAPTERRA_JINA_SEARCH_RESULT", JSON.stringify({ productName: candidate.productName,
-                    status: response.status, resultUrlCount: resultUrls.length, matched: !!matched }));
-                if (matched) {
-                    const evidenceUrlReadyAt = new Date().toISOString();
-                    resolved.push({ ...candidate, url: matched, evidenceUrlReadyAt,
-                        ...(sourceDiscoveryOrigin === "pcf" ? { pcfUrlReadyAt: evidenceUrlReadyAt } : {}),
-                        sourceDiscoveryOrigin,
-                        resolutionMethod: "jina_public_serp_slug_match", reviewProductIdentityStatus: "verified",
-                        resolverEvidence: resultText.slice(0, 1200) });
-                    break;
-                }
-            } catch (error) {
-                console.warn("CEB_CAPTERRA_RESOLUTION_FAILED", JSON.stringify({ productName: candidate.productName,
-                    provider: "jina_serp", reason: error?.name === "AbortError" ? "timeout" : error?.message || String(error) }));
-            } finally { if (timer) clearTimeout(timer); }
-        }
-    }
-    console.log("CEB_CAPTERRA_PRODUCT_RESOLUTION", JSON.stringify({
-        websiteDomain: (() => { try { return new URL(primaryUrl).hostname.replace(/^www\./i, ""); } catch { return null; } })(),
-        websiteEvidenceSourceCount: Array.isArray(websiteEvidenceSources) ? websiteEvidenceSources.length : 0,
-        sourceDiscoveryOrigin,
-        websiteProductCandidates: productCandidates.map(item => ({ productName: item.productName, confidence: item.confidence,
-            score: item.signalScore, evidenceCount: item.evidenceCount, identityBasis: item.identityBasis })),
-        directCapterraLinkCount: allLinks.map(normalizeReviewUrl).filter(Boolean).length,
-        resolvedTargets: resolved.map(item => ({ productName: item.productName, url: item.url, resolutionMethod: item.resolutionMethod }))
-    }));
-    return { targets: resolved, productCandidates, reason: resolved.length ? null :
-        "Product identity was extracted, but no exact Capterra product review URL could be independently verified." };
+    return [...new Set(values.map(value => normalizeUrl(value)).filter(Boolean))];
 }
 
-async function fetchCapterraReviewsFromApify(productTargets = []) {
-    const targets = Array.isArray(productTargets) ? productTargets.slice(0, 1) : [];
-    if (!targets.length) return { success: false, reason: "No first-party-verified Capterra product review URL was discovered.", products: [], reviews: [], targets: [] };
-    const apiToken = process.env.APIFY_API_TOKEN || process.env.APIFY_TOKEN || "";
-    if (!apiToken) return { success: false, reason: "Missing APIFY_API_TOKEN.", products: [], reviews: [], targets };
-    const actorInput = {
-        productUrls: targets.map(item => item.url),
-        maxReviewsPerProduct: CAPTERRA_MAX_REVIEWS_PER_PRODUCT
+function reviewIdentityOverlap(left = "", right = "") {
+    const stop = new Set(["the", "and", "for", "with", "app", "software", "platform", "product", "cloud", "online", "official"]);
+    const a = normalizeCapterraIdentity(left).split(" ").filter(token => token.length > 1 && !stop.has(token));
+    const b = new Set(normalizeCapterraIdentity(right).split(" ").filter(token => token.length > 1 && !stop.has(token)));
+    if (!a.length || !b.size) return 0;
+    return a.filter(token => b.has(token)).length / a.length;
+}
+
+function reviewIdentitySimilarity(left = "", right = "") {
+    const normalizedLeft = normalizeCapterraIdentity(left);
+    const normalizedRight = normalizeCapterraIdentity(right);
+    if (!normalizedLeft || !normalizedRight) return 0;
+    if (normalizedLeft === normalizedRight) return 1;
+    const leftTokens = normalizedLeft.split(" ").filter(token => token.length > 1);
+    const rightTokens = normalizedRight.split(" ").filter(token => token.length > 1);
+    // A one-token brand cannot prove that a longer result is the same product.
+    if (leftTokens.length < 2 || rightTokens.length < 2) return 0;
+    return Math.min(reviewIdentityOverlap(left, right), reviewIdentityOverlap(right, left));
+}
+
+function getWebsiteDomain(value = "") {
+    try { return new URL(normalizeUrl(value)).hostname.replace(/^www\./i, "").toLowerCase(); }
+    catch { return ""; }
+}
+
+function sameWebsiteDomain(left = "", right = "") {
+    const a = getWebsiteDomain(left);
+    const b = getWebsiteDomain(right);
+    return !!a && !!b && (a === b || a.endsWith(`.${b}`) || b.endsWith(`.${a}`));
+}
+
+function makeReviewSourceUrl(platform, item, productUrl = "") {
+    const firstText = (...values) => {
+        for (const value of values) {
+            if (typeof value === "string" && value.trim()) return value.trim();
+            if (typeof value === "number" && Number.isFinite(value)) return String(value);
+        }
+        return "";
     };
-    const endpoint = `https://api.apify.com/v2/acts/${encodeURIComponent(CAPTERRA_REVIEWS_ACTOR_ID)}/run-sync-get-dataset-items?timeout=60&maxItems=${targets.length * (CAPTERRA_MAX_REVIEWS_PER_PRODUCT + 1)}&maxTotalChargeUsd=${CAPTERRA_MAX_TOTAL_CHARGE_USD}`;
-    const actorDispatchStartedAtMs = Date.now();
-    const actorDispatchTimestamp = new Date().toISOString();
-    const actorCorrelationId = `capterra-${actorDispatchStartedAtMs}-${targets[0]?.url ? Buffer.from(targets[0].url).toString("base64url").slice(0, 12) : "no-url"}`;
-    console.log("CEB_CAPTERRA_ACTOR_RECEIVED_URL", JSON.stringify({
-        timestamp: actorDispatchTimestamp,
-        correlationId: actorCorrelationId,
-        actorId: CAPTERRA_REVIEWS_ACTOR_ID,
-        url: targets[0].url,
-        productName: targets[0].productName || null,
-        vendorName: targets[0].vendorName || null,
-        evidenceUrlReadyAt: targets[0].evidenceUrlReadyAt || targets[0].pcfUrlReadyAt || null,
-        sourceDiscoveryOrigin: targets[0].sourceDiscoveryOrigin || "pcf",
-        handoffDurationMs: (targets[0].evidenceUrlReadyAt || targets[0].pcfUrlReadyAt)
-            ? Math.max(0, actorDispatchStartedAtMs - Date.parse(targets[0].evidenceUrlReadyAt || targets[0].pcfUrlReadyAt))
-            : null
-    }));
-    console.log("CEB_CAPTERRA_ACTOR_DISPATCH", JSON.stringify({ actorId: CAPTERRA_REVIEWS_ACTOR_ID, productUrls: actorInput.productUrls, maxReviewsPerProduct: actorInput.maxReviewsPerProduct, maxTotalChargeUsd: CAPTERRA_MAX_TOTAL_CHARGE_USD, timestamp: actorDispatchTimestamp, correlationId: actorCorrelationId }));
-    try {
-        const response = await fetch(endpoint, { method: "POST", headers: { Authorization: `Bearer ${apiToken}`, "Content-Type": "application/json" }, body: JSON.stringify(actorInput) });
-        console.log("CEB_CAPTERRA_ACTOR_RESPONSE", JSON.stringify({ timestamp: new Date().toISOString(), correlationId: actorCorrelationId, status: response.status, ok: response.ok, durationMs: Date.now() - actorDispatchStartedAtMs }));
+    const supplied = firstText(item?.reviewUrl, item?.review_url, item?.permalink, item?.permalinkUrl, item?.url, item?.link, item?.canonicalUrl);
+    if (supplied && /^https?:\/\//i.test(supplied)) return normalizeUrl(supplied);
+    const id = firstText(item?.reviewId, item?.review_id, item?.id, item?._id);
+    if (platform === "trustpilot" && id) return `https://www.trustpilot.com/reviews/${encodeURIComponent(id)}`;
+    // Google Play does not consistently expose a review permalink. Preserve the
+    // app listing as the navigable source and retain the provider review ID.
+    if (platform === "google_play" && productUrl) return normalizeUrl(productUrl);
+    return "";
+}
+
+async function fetchThirdPartyReviewsFromApify(productCandidates = [], primaryUrl = "", websiteEvidenceSources = []) {
+    const firstText = (...values) => {
+        for (const value of values) {
+            if (typeof value === "string" && value.trim()) return value.trim();
+            if (typeof value === "number" && Number.isFinite(value)) return String(value);
+        }
+        return "";
+    };
+    const empty = { success: false, status: "unavailable", products: [], reviews: [], platformStatuses: {}, productCandidates: [], employeeReviewStatus: { status: "not_supported_by_selected_actor", sources: ["Glassdoor", "AmbitionBox"] } };
+    const apiToken = process.env.APIFY_API_TOKEN || process.env.APIFY_TOKEN || "";
+    if (!apiToken) return { ...empty, reason: "Missing APIFY_API_TOKEN." };
+    const rootDomain = getWebsiteDomain(primaryUrl);
+    const rootLabel = rootDomain.split(".")[0].replace(/[-_]+/g, " ").trim();
+    const candidates = (Array.isArray(productCandidates) ? productCandidates : [])
+        .filter(item => item && item.productName && (item.signalScore || 0) >= 50 && item.confidence !== "low")
+        .slice(0, 1);
+    const links = collectReviewPlatformLinks(websiteEvidenceSources);
+    const statuses = {
+        trustpilot: { status: rootDomain ? "pending" : "not_applicable" },
+        capterra: { status: candidates.length ? "pending" : "not_applicable" },
+        g2: { status: "not_applicable", reason: "No first-party G2 product URL was found." },
+        google_play: { status: "not_applicable", reason: "No first-party app evidence or matching store listing was verified." },
+        apple_app_store: { status: "not_implemented_in_this_build", reason: "The exact All-in-One App Store request schema and response identity fields were not sufficiently verified; no request was sent." },
+        clutch: { status: "not_implemented_in_this_build", reason: "No sufficiently verified automatic company-to-Clutch identity route is wired in this build; no request was sent." },
+        bbb: { status: "not_implemented_in_this_build", reason: "BBB lookup is geography-dependent and its request schema was not wired in this build; no request was sent." },
+        employee_reviews: { status: "not_supported_by_selected_actor", reason: "The selected All-in-One Reviews Actor does not list Glassdoor or AmbitionBox." }
+    };
+    const requests = [];
+    const requestMeta = [];
+    const addRequest = (platform, endpoint, body, meta = {}) => {
+        requests.push({ endpoint, body });
+        requestMeta.push({ platform, endpoint, body, ...meta });
+    };
+    if (rootDomain) addRequest("trustpilot", "/v1/trustpilot/reviews", { domain: `www.${rootDomain}`, page: 1 }, { identity: rootDomain });
+    if (candidates.length) addRequest("capterra_search", "/v1/capterra/search", { query: candidates[0].productName }, { candidate: candidates[0] });
+
+    // G2 review collection only starts from a G2 URL already present in the
+    // first-party website evidence. Never guess an unverified product slug.
+    for (const candidate of candidates) {
+        const g2Link = links.find(url => {
+            try {
+                const parsed = new URL(url);
+                if (!/(^|\.)g2\.com$/i.test(parsed.hostname)) return false;
+                const match = parsed.pathname.match(/^\/products\/([^/]+)(?:\/reviews?)?\/?$/i);
+                return !!match && reviewIdentitySimilarity(candidate.productName, decodeURIComponent(match[1]).replace(/-/g, " ")) >= 0.8;
+            } catch { return false; }
+        });
+        if (g2Link) {
+            const match = new URL(g2Link).pathname.match(/^\/products\/([^/]+)/i);
+            addRequest("g2", "/v1/g2/reviews", { product: match[1], page: 1 }, { candidate, productUrl: g2Link });
+            statuses.g2 = { status: "pending", discoveredFrom: "first_party_website_link" };
+        }
+    }
+
+    // Google Play search is conditional: only investigate when the first-party
+    // website signals an Android/mobile app. Search results are not accepted
+    // until publisher/site identity corroborates the target domain.
+    const mobileEvidence = websiteEvidenceSources.some(source => /google play|android app|android application|mobile app|play\.google\.com/i.test(String(source?.visibleText || source?.content || source?.text || source?.title || ""))) || links.some(url => /play\.google\.com\/store\/apps\/details/i.test(url));
+    if (mobileEvidence && candidates.length) {
+        addRequest("google_play_search", "/v1/google_play/search", { q: candidates[0].productName, gl: "in", hl: "en" }, { candidate: candidates[0] });
+    }
+
+    const products = [];
+    const reviews = [];
+    const runActor = async (batch, phase) => {
+        if (!batch.length) return [];
+        const endpoint = `https://api.apify.com/v2/acts/${encodeURIComponent(ALL_IN_ONE_REVIEWS_ACTOR_ID)}/run-sync-get-dataset-items?token=${encodeURIComponent(apiToken)}&timeout=60&maxTotalChargeUsd=${REVIEW_ACTOR_MAX_TOTAL_CHARGE_USD}`;
+        const startedAt = Date.now();
+        console.log("CEB_REVIEW_ACTOR_DISPATCH", JSON.stringify({ actorId: ALL_IN_ONE_REVIEWS_ACTOR_ID, phase, requestCount: batch.length, endpoints: batch.map(item => item.endpoint), maxConcurrency: 1, maxRetries: 0, maxTotalChargeUsd: REVIEW_ACTOR_MAX_TOTAL_CHARGE_USD }));
+        const response = await fetch(endpoint, {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ requests: batch, includeErrors: true, maxConcurrency: 1, maxRetries: 0 })
+        });
         const raw = await response.text();
         if (!response.ok) {
             let payload = {}; try { payload = JSON.parse(raw); } catch {}
-            const reason = payload?.error?.message || payload?.message || raw.slice(0, 500) || `HTTP ${response.status}`;
-            console.warn("CEB_CAPTERRA_ACTOR_FAILED", JSON.stringify({ status: response.status, reason }));
-            return { success: false, reason: String(reason), products: [], reviews: [], targets };
+            throw new Error(payload?.error?.message || payload?.message || raw.slice(0, 500) || `HTTP ${response.status}`);
         }
-        let rows; try { rows = JSON.parse(raw); } catch { return { success: false, reason: "Capterra Actor returned invalid JSON.", products: [], reviews: [], targets }; }
+        let rows; try { rows = JSON.parse(raw); } catch { throw new Error("All-in-One Reviews Actor returned invalid JSON."); }
         if (!Array.isArray(rows)) rows = Array.isArray(rows?.items) ? rows.items : [];
-        const productByUrl = new Map(targets.map(item => [item.url, item]));
-        const products = rows.filter(row => row?.type === "product").filter(row => productByUrl.has(row.productUrl || row.url)).slice(0, targets.length);
-        const seen = new Set();
-        const reviews = rows.filter(row => row && row.type === "review" && row.source === "capterra").filter(row => {
-            const productUrl = row.productUrl || "";
-            const target = productByUrl.get(productUrl);
-            if (!target) return false;
-            const expected = normalizeCapterraIdentity(target.productName);
-            const actual = normalizeCapterraIdentity(row.productName);
-            if (!expected || !actual || (expected !== actual && !actual.includes(expected) && !expected.includes(actual))) return false;
-            const key = String(row.reviewId || row.id || row.reviewUrl || row.url || "");
-            if (!key || seen.has(key)) return false;
-            seen.add(key);
-            return true;
-        }).slice(0, targets.length * CAPTERRA_MAX_REVIEWS_PER_PRODUCT).map(row => ({
-            ...row,
-            source: "capterra",
-            evidenceStream: "capterra_reviews",
-            sourceId: `capterra:${row.reviewId || row.id || Buffer.from(String(row.reviewUrl || row.url)).toString("base64url").slice(0, 32)}`,
-            sourceType: "capterra_review",
-            url: row.reviewUrl || row.url || row.productUrl,
-            collectedAt: row.scrapedAt || new Date().toISOString(),
-            traceabilityStatus: row.reviewUrl || row.url ? "actor_dataset_item_with_review_permalink" : "actor_dataset_item_without_review_permalink",
-            reviewerName: row.reviewerName || row.authorName || row.reviewer || row.author || row.userName || row.user?.name || null,
-            publishedAt: row.publishedAt || row.datePublished || row.reviewDate || row.date || row.createdAt || null,
-            originalSite: row.originalSite || null,
-            reviewSource: row.reviewSource || null,
-            actorCorrelationId
-        }));
-        const matchedProductUrls = new Set(reviews.map(row => row.productUrl));
-        const validProducts = products.filter(product => matchedProductUrls.has(product.productUrl || product.url));
-        console.log("CEB_CAPTERRA_EVIDENCE_AUDIT", JSON.stringify({ actorRows: rows.length, productMetadataRows: products.length, matchedProducts: validProducts.length, reviewRecords: reviews.length, maxReviewsPerProduct: CAPTERRA_MAX_REVIEWS_PER_PRODUCT, sourceUrlsRetained: reviews.filter(row => !!row.reviewUrl).length, traceabilityPreserved: reviews.every(row => !!row.reviewUrl && !!row.reviewId) }));
-        const minimumMet = reviews.length >= CAPTERRA_MIN_REVIEWS_PER_PRODUCT;
-        return { success: minimumMet, minimumMet, minimumReviews: CAPTERRA_MIN_REVIEWS_PER_PRODUCT, products: validProducts, reviews, targets,
-            reason: minimumMet ? null : `Only ${reviews.length} verified review(s) returned; minimum required is ${CAPTERRA_MIN_REVIEWS_PER_PRODUCT}.`,
-            status: minimumMet ? "collected" : (reviews.length ? "below_minimum" : "unavailable") };
+        console.log("CEB_REVIEW_ACTOR_RESPONSE", JSON.stringify({ phase, status: response.status, rows: rows.length, durationMs: Date.now() - startedAt }));
+        return rows;
+    };
+
+    const productFromCapterra = row => {
+        const candidate = candidates[0];
+        if (!candidate) return null;
+        const ranked = (Array.isArray(row?.products) ? row.products : []).map(p => {
+            const title = firstText(p?.name, p?.productName, p?.title);
+            const vendor = firstText(p?.vendor, p?.vendorName, p?.companyName);
+            const titleScore = reviewIdentitySimilarity(candidate.productName, title);
+            const vendorScore = reviewIdentityOverlap(rootLabel, vendor);
+            const vendorCompatible = !vendor || !rootLabel || vendorScore >= 0.4;
+            return { p, title, vendor, titleScore, vendorScore, vendorCompatible };
+        }).filter(item => item.titleScore >= 0.8 && item.vendorCompatible)
+          .sort((a, b) => (b.titleScore + b.vendorScore * 0.15) - (a.titleScore + a.vendorScore * 0.15));
+        const best = ranked[0];
+        if (!best) return null;
+        const p = best.p;
+        const id = firstText(p.product_id, p.productId, p.id);
+        const url = normalizeUrl(firstText(p.link, p.url, p.productUrl, p.reviews_link, p.reviewUrl));
+        if (!id && !url) return null;
+        return { platform: "capterra", productName: best.title, vendorName: best.vendor || candidate.vendorName || rootLabel, productId: id || null, productUrl: url, url, averageRating: p.rating ?? null, aggregateReviewCount: p.reviews_count ?? p.reviewCount ?? null, identityStatus: "verified", identityMethod: "first_party_product_name_match", identityScore: best.titleScore, raw: p };
+    };
+    const productFromGooglePlay = row => {
+        const app = (Array.isArray(row?.apps) ? row.apps : [])[0];
+        if (!app) return null;
+        const candidate = candidates[0];
+        const title = firstText(app.title, app.name, app.app_name);
+        const developer = firstText(app.developer, app.developer_name, app.developerName);
+        const website = firstText(app.website, app.developer_website, app.developerWebsite);
+        const titleScore = reviewIdentityOverlap(candidate?.productName, title);
+        const developerScore = reviewIdentityOverlap(rootLabel, developer);
+        const domainMatch = website && sameWebsiteDomain(website, `https://${rootDomain}`);
+        if (!candidate || (titleScore < 0.7 && !domainMatch) || (!domainMatch && developerScore < 0.6)) return null;
+        const appId = firstText(app.app_id, app.appId, app.id);
+        const url = normalizeUrl(firstText(app.link, app.url, app.app_url)) || (appId ? `https://play.google.com/store/apps/details?id=${encodeURIComponent(appId)}` : "");
+        if (!appId || !url) return null;
+        return { platform: "google_play", productName: title, vendorName: developer || null, productId: appId, productUrl: url, url, averageRating: app.rating ?? null, aggregateReviewCount: app.reviews_count ?? app.reviewCount ?? null, identityStatus: "verified", identityMethod: domainMatch ? "publisher_website_domain_match" : "product_and_publisher_name_match", identityScore: domainMatch ? 1 : Math.min(titleScore, developerScore), raw: app };
+    };
+
+    try {
+        const firstRows = await runActor(requests, "discovery_and_direct_reviews");
+        const secondRequests = [];
+        for (let i = 0; i < requestMeta.length; i++) {
+            const meta = requestMeta[i];
+            const endpointRows = firstRows.filter(item => item?.endpoint === meta.endpoint);
+            const row = endpointRows.find(item => {
+                const input = item?.input;
+                if (!input || typeof input !== "object") return false;
+                const expected = Object.entries(meta.body).filter(([key]) => key !== "page" && key !== "gl" && key !== "hl");
+                return expected.length > 0 && expected.every(([key, value]) => String(input[key] ?? "") === String(value));
+            }) || (endpointRows.length === 1 && !endpointRows[0]?.input ? endpointRows[0] : null);
+            const statusKey = meta.platform === "capterra_search" ? "capterra" : meta.platform;
+            if (!row) {
+                statuses[statusKey] = { status: "unavailable", reason: "Actor returned no uniquely matching result for this endpoint request; response was not attributed by position." };
+                continue;
+            }
+            if (row?.error) { statuses[statusKey] = { status: "failed", reason: String(row.error).slice(0, 240) }; continue; }
+            if (meta.platform === "trustpilot") {
+                const business = row?.business || {};
+                const returnedDomain = firstText(business.domain, getWebsiteDomain(business.website));
+                if (!returnedDomain || !(returnedDomain === meta.identity || returnedDomain.endsWith(`.${meta.identity}`) || meta.identity.endsWith(`.${returnedDomain}`))) {
+                    statuses.trustpilot = { status: "unverified_match", reason: "Trustpilot business domain did not match the submitted website domain." };
+                    continue;
+                }
+                const product = { platform: "trustpilot", productName: firstText(business.name, rootLabel), vendorName: firstText(business.name, rootLabel), productUrl: `https://www.trustpilot.com/review/${meta.identity}`, url: `https://www.trustpilot.com/review/${meta.identity}`, averageRating: business.trust_score ?? business.stars ?? null, aggregateReviewCount: business.total_reviews ?? null, identityStatus: "verified", identityMethod: "exact_website_domain" };
+                products.push(product);
+                for (const review of (Array.isArray(row?.reviews) ? row.reviews : []).slice(0, REVIEW_MAX_RECORDS_PER_PLATFORM)) {
+                    const reviewId = firstText(review.review_id, review.reviewId, review.id);
+                    const reviewUrl = makeReviewSourceUrl("trustpilot", review, product.productUrl);
+                    if (!reviewUrl) continue;
+                    reviews.push({ platform: "trustpilot", source: "trustpilot", sourceType: "trustpilot_review", evidenceStream: "trustpilot_reviews", productName: product.productName, vendorName: product.vendorName, reviewId, sourceId: `trustpilot:${reviewId || Buffer.from(reviewUrl).toString("base64url").slice(0, 24)}`, reviewUrl, url: reviewUrl, reviewerName: firstText(review.author, review.reviewer, review.name) || null, reviewTitle: firstText(review.title, review.headline) || "Trustpilot customer review", title: firstText(review.title, review.headline) || "Trustpilot customer review", reviewText: firstText(review.text, review.content, review.body), content: firstText(review.text, review.content, review.body), publishedAt: firstText(review.date, review.publishedAt, review.createdAt) || null, rating: review.rating ?? null, collectedAt: row.scraped_at || new Date().toISOString(), requestId: row.request_id || null });
+                }
+                statuses.trustpilot = { status: reviews.some(item => item.platform === "trustpilot") ? "collected" : "no_reviews_returned", identityStatus: "verified", returnedReviews: (row.reviews || []).length };
+            } else if (meta.platform === "capterra_search") {
+                const product = productFromCapterra(row);
+                if (!product) { statuses.capterra = { status: "unverified_match", reason: "Capterra search returned no product whose name sufficiently matched the first-party product identity." }; continue; }
+                products.push(product);
+                secondRequests.push({ endpoint: "/v1/capterra/reviews", body: { product: product.productId || product.productUrl, page: 1 } });
+                statuses.capterra = { status: "product_verified_reviews_pending", identityStatus: "verified", productName: product.productName };
+            } else if (meta.platform === "g2") {
+                const nested = Array.isArray(row?.reviews) ? row.reviews : [];
+                const product = { platform: "g2", productName: meta.candidate.productName, productUrl: meta.productUrl, url: meta.productUrl, vendorName: meta.candidate.vendorName || rootLabel, identityStatus: "verified", identityMethod: "first_party_g2_product_url" };
+                products.push(product);
+                for (const review of nested.slice(0, REVIEW_MAX_RECORDS_PER_PLATFORM)) {
+                    const reviewUrl = makeReviewSourceUrl("g2", review, meta.productUrl);
+                    if (!reviewUrl) continue;
+                    const reviewId = firstText(review.review_id, review.reviewId, review.id);
+                    reviews.push({ platform: "g2", source: "g2", sourceType: "g2_review", evidenceStream: "g2_reviews", productName: product.productName, vendorName: product.vendorName, reviewId, sourceId: `g2:${reviewId || Buffer.from(reviewUrl).toString("base64url").slice(0, 24)}`, reviewUrl, url: reviewUrl, reviewerName: firstText(review.author, review.reviewer, review.reviewer_name) || null, title: firstText(review.title, review.headline) || "G2 customer review", reviewTitle: firstText(review.title, review.headline) || "G2 customer review", content: firstText(review.text, review.content, review.review, review.pros, review.cons), publishedAt: firstText(review.date, review.publishedAt, review.createdAt) || null, rating: review.rating ?? review.stars ?? null, collectedAt: row.scraped_at || new Date().toISOString(), requestId: row.request_id || null });
+                }
+                statuses.g2 = { status: nested.length ? "collected" : "no_reviews_returned", identityStatus: "verified", returnedReviews: nested.length };
+            } else if (meta.platform === "google_play_search") {
+                const product = productFromGooglePlay(row);
+                if (!product) { statuses.google_play = { status: "unverified_match", reason: "Google Play search did not return an app with a corroborated publisher/site identity." }; continue; }
+                products.push(product);
+                secondRequests.push({ endpoint: "/v1/google_play/reviews", body: { app_id: product.productId, page: 1, gl: "in", hl: "en" } });
+                statuses.google_play = { status: "app_verified_reviews_pending", identityStatus: "verified", productName: product.productName, identityMethod: product.identityMethod };
+            }
+        }
+        if (secondRequests.length) {
+            const secondRows = await runActor(secondRequests, "verified_review_collection");
+            for (const row of secondRows) {
+                if (row?.error) {
+                    const platform = row?.endpoint === "/v1/capterra/reviews" ? "capterra" : row?.endpoint === "/v1/google_play/reviews" ? "google_play" : "unknown";
+                    statuses[platform] = { status: "failed", reason: String(row.error).slice(0, 240) };
+                    continue;
+                }
+                if (row?.endpoint === "/v1/capterra/reviews") {
+                    const productRow = row.product || {};
+                    const product = products.find(item => item.platform === "capterra" && (!productRow.product_id || item.productId === String(productRow.product_id)));
+                    if (!product) continue;
+                    const rawReviews = Array.isArray(row.reviews) ? row.reviews : [];
+                    for (const review of rawReviews.slice(0, REVIEW_MAX_RECORDS_PER_PLATFORM)) {
+                        const reviewUrl = makeReviewSourceUrl("capterra", review, product.productUrl);
+                        if (!reviewUrl || reviewUrl === product.productUrl) continue;
+                        const reviewId = firstText(review.review_id, review.reviewId, review.id);
+                        reviews.push({ platform: "capterra", source: "capterra", sourceType: "capterra_review", evidenceStream: "capterra_reviews", productName: product.productName, vendorName: product.vendorName, reviewId, sourceId: `capterra:${reviewId || Buffer.from(reviewUrl).toString("base64url").slice(0, 24)}`, reviewUrl, url: reviewUrl, reviewerName: firstText(review.reviewer, review.reviewer_name, review.author, review.authorName) || null, title: firstText(review.title, review.headline) || "Capterra customer review", reviewTitle: firstText(review.title, review.headline) || "Capterra customer review", content: [firstText(review.text, review.content, review.review), firstText(review.pros) ? `Pros: ${firstText(review.pros)}` : "", firstText(review.cons) ? `Cons: ${firstText(review.cons)}` : ""].filter(Boolean).join("\n"), publishedAt: firstText(review.date, review.publishedAt, review.createdAt) || null, rating: review.rating ?? review.overall_rating ?? null, collectedAt: row.scraped_at || new Date().toISOString(), requestId: row.request_id || null });
+                    }
+                    statuses.capterra = { status: reviews.some(item => item.platform === "capterra") ? "collected" : "no_review_permalink_returned", identityStatus: "verified", returnedReviews: rawReviews.length };
+                } else if (row?.endpoint === "/v1/google_play/reviews") {
+                    const appId = firstText(row?.input?.app_id, row?.input?.appId);
+                    const product = products.find(item => item.platform === "google_play" && item.productId === appId) || products.find(item => item.platform === "google_play");
+                    if (!product) continue;
+                    const rawReviews = Array.isArray(row.reviews) ? row.reviews : [];
+                    for (const review of rawReviews.slice(0, REVIEW_MAX_RECORDS_PER_PLATFORM)) {
+                        const reviewUrl = makeReviewSourceUrl("google_play", review, product.productUrl);
+                        const reviewId = firstText(review.review_id, review.reviewId, review.id);
+                        if (!reviewUrl || !reviewId) continue;
+                        reviews.push({ platform: "google_play", source: "google_play", sourceType: "google_play_review", evidenceStream: "google_play_reviews", productName: product.productName, vendorName: product.vendorName, reviewId, sourceId: `google_play:${reviewId}`, reviewUrl, url: reviewUrl, reviewerName: firstText(review.author, review.reviewer, review.userName) || null, title: "Google Play customer review", reviewTitle: "Google Play customer review", content: firstText(review.text, review.content, review.review), publishedAt: firstText(review.date, review.publishedAt, review.createdAt) || null, rating: review.rating ?? review.stars ?? null, collectedAt: row.scraped_at || new Date().toISOString(), requestId: row.request_id || null });
+                    }
+                    statuses.google_play = { status: reviews.some(item => item.platform === "google_play") ? "collected" : "no_review_records_returned", identityStatus: "verified", returnedReviews: rawReviews.length };
+                }
+            }
+        }
+        const platformsWithReviews = [...new Set(reviews.map(item => item.platform))];
+        const status = reviews.length ? "collected" : (Object.values(statuses).some(item => item.status === "failed") ? "partial_failure" : "no_verified_reviews");
+        console.log("CEB_MULTI_PLATFORM_REVIEW_AUDIT", JSON.stringify({ actorId: ALL_IN_ONE_REVIEWS_ACTOR_ID, discoveryCandidates: candidates.map(item => item.productName), productsVerified: products.length, reviewRecords: reviews.length, platformsWithReviews, platformStatuses: statuses, traceability: reviews.every(item => !!item.url && !!item.reviewId) }));
+        return { success: reviews.length > 0, status, products, reviews, platformStatuses: statuses, productCandidates: candidates, employeeReviewStatus: statuses.employee_reviews, actorId: ALL_IN_ONE_REVIEWS_ACTOR_ID, requestCount: requests.length + secondRequests.length, maxTotalChargeUsdPerRun: REVIEW_ACTOR_MAX_TOTAL_CHARGE_USD, reason: reviews.length ? null : "No verified individual review records were returned by applicable sources." };
     } catch (error) {
-        console.error("CEB_CAPTERRA_ACTOR_EXCEPTION", error?.message || String(error));
-        return { success: false, reason: error?.message || "Capterra Actor request failed.", products: [], reviews: [], targets };
+        console.error("CEB_MULTI_PLATFORM_REVIEW_EXCEPTION", error?.message || String(error));
+        return { ...empty, status: "failed", reason: error?.message || "All-in-One Reviews Actor request failed.", products, reviews, platformStatuses: statuses, productCandidates: candidates, actorId: ALL_IN_ONE_REVIEWS_ACTOR_ID };
     }
 }
 
@@ -3988,6 +4063,7 @@ function buildUniversalPackage({
     xEvidence = null,
     redditEvidence = null,
     capterraEvidence = null,
+    reviewEvidence = null,
     signalResult = null,
     crossEvidenceIntelligence = null
 } = {}) {
@@ -4112,8 +4188,8 @@ function buildUniversalPackage({
         ...(universalXEvidence?.posts || []).map(item => item?.url || item?.sourceUrl),
         universalRedditEvidence?.sourceUrl,
         ...(universalRedditEvidence?.posts || []).map(item => item?.url || item?.sourceUrl),
-        ...(Array.isArray(capterraEvidence?.reviews) ? capterraEvidence.reviews.map(item => item?.reviewUrl || item?.url) : []),
-        ...(Array.isArray(capterraEvidence?.products) ? capterraEvidence.products.map(item => item?.productUrl || item?.url) : [])
+        ...(Array.isArray(reviewEvidence?.reviews) ? reviewEvidence.reviews.map(item => item?.reviewUrl || item?.url) : (Array.isArray(capterraEvidence?.reviews) ? capterraEvidence.reviews.map(item => item?.reviewUrl || item?.url) : [])),
+        ...(Array.isArray(reviewEvidence?.products) ? reviewEvidence.products.map(item => item?.productUrl || item?.url) : (Array.isArray(capterraEvidence?.products) ? capterraEvidence.products.map(item => item?.productUrl || item?.url) : []))
     ].filter(Boolean);
 
     console.log(
@@ -4129,8 +4205,8 @@ function buildUniversalPackage({
             xPosts: universalXEvidence?.posts?.length || 0,
             redditProfile: !!universalRedditEvidence,
             redditPosts: universalRedditEvidence?.posts?.length || 0,
-            capterraProducts: capterraEvidence?.products?.length || 0,
-            capterraReviews: capterraEvidence?.reviews?.length || 0,
+            reviewProducts: reviewEvidence?.products?.length || capterraEvidence?.products?.length || 0,
+            thirdPartyReviews: reviewEvidence?.reviews?.length || capterraEvidence?.reviews?.length || 0,
             signalSignals: Object.keys(universalSignals || {}).length,
             compression: false
         })
@@ -4217,22 +4293,31 @@ function buildUniversalPackage({
 
         xEvidence: universalXEvidence,
         redditEvidence: universalRedditEvidence,
-        capterraEvidence: capterraEvidence && typeof capterraEvidence === "object" ? {
-            source: "apify-capterra-reviews-scraper",
-            actorId: CAPTERRA_REVIEWS_ACTOR_ID,
-            products: Array.isArray(capterraEvidence.products) ? capterraEvidence.products : [],
-            reviews: Array.isArray(capterraEvidence.reviews) ? capterraEvidence.reviews.slice(0, CAPTERRA_MAX_REVIEWS_PER_PRODUCT) : [],
-            targets: Array.isArray(capterraEvidence.targets) ? capterraEvidence.targets : [],
-            productCandidates: Array.isArray(capterraEvidence.productCandidates) ? capterraEvidence.productCandidates : [],
-            minimumReviews: CAPTERRA_MIN_REVIEWS_PER_PRODUCT,
-            maximumReviews: CAPTERRA_MAX_REVIEWS_PER_PRODUCT,
-            maxTotalChargeUsd: CAPTERRA_MAX_TOTAL_CHARGE_USD,
-            reviewCount: Array.isArray(capterraEvidence.reviews) ? capterraEvidence.reviews.length : 0,
-            minimumMet: !!capterraEvidence.minimumMet,
+        reviewEvidence: reviewEvidence && typeof reviewEvidence === "object" ? {
+            source: "apify-all-in-one-reviews-scraper",
+            actorId: ALL_IN_ONE_REVIEWS_ACTOR_ID,
+            products: Array.isArray(reviewEvidence.products) ? reviewEvidence.products : [],
+            reviews: Array.isArray(reviewEvidence.reviews) ? reviewEvidence.reviews : [],
+            productCandidates: Array.isArray(reviewEvidence.productCandidates) ? reviewEvidence.productCandidates : [],
+            platformStatuses: reviewEvidence.platformStatuses || {},
+            employeeReviewStatus: reviewEvidence.employeeReviewStatus || { status: "not_supported_by_selected_actor", sources: ["Glassdoor", "AmbitionBox"] },
+            requestCount: reviewEvidence.requestCount || 0,
+            maxTotalChargeUsdPerRun: reviewEvidence.maxTotalChargeUsdPerRun || REVIEW_ACTOR_MAX_TOTAL_CHARGE_USD,
+            reviewCount: Array.isArray(reviewEvidence.reviews) ? reviewEvidence.reviews.length : 0,
             collectedAt: new Date().toISOString(),
-            status: capterraEvidence.status || (capterraEvidence.success ? "collected" : "unavailable"),
-            reason: capterraEvidence.reason || null
-        } : { source: "apify-capterra-reviews-scraper", products: [], reviews: [], targets: [], status: "unavailable", reason: "No Capterra collection result." },
+            status: reviewEvidence.status || (reviewEvidence.success ? "collected" : "unavailable"),
+            reason: reviewEvidence.reason || null
+        } : { source: "apify-all-in-one-reviews-scraper", actorId: ALL_IN_ONE_REVIEWS_ACTOR_ID, products: [], reviews: [], platformStatuses: {}, status: "unavailable", reason: "No third-party review collection result." },
+        // Backward compatibility for any consumers still reading Capterra-only keys.
+        capterraEvidence: {
+            source: "apify-all-in-one-reviews-scraper",
+            actorId: ALL_IN_ONE_REVIEWS_ACTOR_ID,
+            products: (reviewEvidence?.products || []).filter(item => item?.platform === "capterra"),
+            reviews: (reviewEvidence?.reviews || []).filter(item => item?.platform === "capterra"),
+            targets: [], productCandidates: reviewEvidence?.productCandidates || [],
+            status: reviewEvidence?.platformStatuses?.capterra?.status || "not_applicable",
+            reason: reviewEvidence?.platformStatuses?.capterra?.reason || null
+        },
 
         sourceLinks:
             [...new Set(allSourceUrls)],
@@ -4369,7 +4454,7 @@ console.log(
 
     let websiteSources = [];
     let publicWebSearch = {};
-    let capterraEvidence = { success: false, products: [], reviews: [], targets: [], reason: "Not yet collected." };
+    let reviewEvidence = { success: false, status: "unavailable", products: [], reviews: [], platformStatuses: {}, reason: "Not yet collected." };
     let websiteScraperSources = [];
     let websiteTopicCollectionStatus = {};
     let linkedinSource = null;
@@ -4824,30 +4909,16 @@ console.log(
     }
 
     /* ------------------------------------------------------------
-       CAPTERRA REVIEWS — CEB-OWNED PRODUCT IDENTIFICATION
-       Product identity is extracted from PCF website evidence or, when PCF
-       fails, validated Apify Website Scraper fallback evidence. Only an exact
-       product-matched Capterra review URL is passed to the Actor.
+       THIRD-PARTY REVIEWS — CEB-OWNED PRODUCT IDENTIFICATION
+       Product candidates come from first-party PCF evidence. The All-in-One
+       Actor is only given verified candidate/domain inputs; search results are
+       matched back to the first-party identity before review collection.
        ------------------------------------------------------------ */
-    const capterraDiscoverySources = [...websiteSources, ...websiteScraperSources];
-    console.log("CEB_CAPTERRA_DISCOVERY_INPUT", JSON.stringify({
-        primaryUrl,
-        pcfWebsiteSources: websiteSources.length,
-        websiteScraperSources: websiteScraperSources.length,
-        totalDiscoverySources: capterraDiscoverySources.length,
-        evidenceOrigin: websiteScraperSources.length && !websiteSources.length ? "website_scraper_fallback" :
-            (websiteScraperSources.length ? "pcf_plus_website_scraper" : "pcf")
-    }));
-    const capterraResolution = await resolveCapterraProductTargetsFromWebsite(capterraDiscoverySources, primaryUrl);
-    const capterraTargets = capterraResolution.targets;
-    if (capterraTargets.length) {
-        capterraEvidence = await fetchCapterraReviewsFromApify(capterraTargets);
-        capterraEvidence.productCandidates = capterraResolution.productCandidates;
-    } else {
-        capterraEvidence = { success: false, minimumMet: false, products: [], reviews: [], targets: [],
-            productCandidates: capterraResolution.productCandidates, status: "unavailable", reason: capterraResolution.reason };
-        console.log("CEB_CAPTERRA_ACTOR_SKIPPED", JSON.stringify({ reason: capterraEvidence.reason, websiteSources: websiteSources.length, productCandidates: capterraResolution.productCandidates.map(item => item.productName) }));
-    }
+    const reviewDiscoverySources = [...websiteSources, ...websiteScraperSources];
+    const reviewProductCandidates = collectWebsiteProductCandidatesFromWebsite(reviewDiscoverySources, primaryUrl);
+    console.log("CEB_REVIEW_DISCOVERY_INPUT", JSON.stringify({ primaryUrl, pcfWebsiteSources: websiteSources.length, websiteScraperSources: websiteScraperSources.length, productCandidates: reviewProductCandidates.slice(0, 5).map(item => ({ productName: item.productName, confidence: item.confidence, signalScore: item.signalScore })) }));
+    reviewEvidence = await fetchThirdPartyReviewsFromApify(reviewProductCandidates, primaryUrl, reviewDiscoverySources);
+    reviewEvidence.productCandidates = reviewProductCandidates;
 
     /* ------------------------------------------------------------
        LINKEDIN APIFY COLLECTION
@@ -4956,7 +5027,8 @@ console.log(
             githubEvidence,
             xEvidence,
             redditEvidence,
-            capterraEvidence,
+            capterraEvidence: null,
+            reviewEvidence,
             signalResult,
             crossEvidenceIntelligence: signalResult?.crossEvidenceIntelligence || null
         });
@@ -5096,7 +5168,7 @@ console.log(
             packageType:
                 "CrossEvidencePackage",
 
-            version: "24.0",
+            version: "25.0",
 
             universalPackage,
 
