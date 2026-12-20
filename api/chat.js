@@ -3012,7 +3012,7 @@ if (loopLevel === 7 && String(reply || "").trim()) {
       ? lines.slice(answerStart, statusLineIndex > answerStart ? statusLineIndex : end).join("\n")
       : "";
     const answerEmittedIds = [...new Set(
-      [...answerTextForRecovery.matchAll(/\bSOURCE_\d{1,3}\b/gi)].map(m => m[0].toUpperCase())
+      [...answerTextForRecovery.matchAll(/SOURCE_\d{1,3}/gi)].map(m => m[0].toUpperCase())
     )];
     const answerValidIds = answerEmittedIds.filter(id => knownQuestionSourceIds.has(id));
     invalidQuestionReferences += answerEmittedIds.filter(id => !knownQuestionSourceIds.has(id)).length;
@@ -3026,7 +3026,7 @@ if (loopLevel === 7 && String(reply || "").trim()) {
       repairedQuestionReferences++;
     } else {
       const original = String(lines[sourceLineIndex] || "");
-      const emitted = [...original.matchAll(/\bSOURCE_\d{1,3}\b/gi)].map(m => m[0].toUpperCase());
+      const emitted = [...original.matchAll(/SOURCE_\d{1,3}/gi)].map(m => m[0].toUpperCase());
       const valid = [...new Set(emitted.filter(id => knownQuestionSourceIds.has(id)))];
       invalidQuestionReferences += emitted.filter(id => !knownQuestionSourceIds.has(id)).length;
       const resolved = valid.length ? valid : answerValidIds;
@@ -3041,7 +3041,7 @@ if (loopLevel === 7 && String(reply || "").trim()) {
     const finalBlockText = lines.slice(start + 1, end + 1).join("\n");
     const finalStatusMatch = finalBlockText.match(/^\s*Evidence Status\s*:\s*(SUPPORTED|PARTIALLY SUPPORTED)/im);
     const finalSourceLine = lines[sourceLineIndex] || "";
-    const hasValidQuestionSource = [...finalSourceLine.matchAll(/\bSOURCE_\d{1,3}\b/gi)]
+    const hasValidQuestionSource = [...finalSourceLine.matchAll(/SOURCE_\d{1,3}/gi)]
       .some(match => knownQuestionSourceIds.has(match[0].toUpperCase()));
     if (!hasValidQuestionSource && finalStatusMatch) {
       for (let j = start + 1; j <= sourceLineIndex; j++) {
@@ -3167,7 +3167,7 @@ if (loopLevel === 7) {
   for (const title of canonicalPreviewTitles) {
     const block = String(sectionBlocks.get(title) || "");
     const ids = new Set(
-      [...block.matchAll(/\bSOURCE_\d{1,3}\b/gi)]
+      [...block.matchAll(/SOURCE_\d{1,3}/gi)]
         .map(match => String(match[0] || "").toUpperCase())
         .filter(id => knownPreviewSourceIds.has(id))
     );
@@ -3286,7 +3286,7 @@ if (loopLevel === 7) {
           : normalizeTwoLinePreview(answerText);
         if (!text) continue;
         const sourceLine = sourceIndex >= 0 ? questionLines[sourceIndex] : "";
-        const usedIds = [...new Set([...sourceLine.matchAll(/\bSOURCE_\d{1,3}\b/gi)]
+        const usedIds = [...new Set([...sourceLine.matchAll(/SOURCE_\d{1,3}/gi)]
           .map(match => String(match[0] || "").toUpperCase())
           .filter(id => knownPreviewSourceIds.has(id) && (sectionSourceIds.get(title) || new Set()).has(id)))].slice(0,6);
         if ((status === "SUPPORTED" || status === "PARTIALLY SUPPORTED") && !usedIds.length) continue;
