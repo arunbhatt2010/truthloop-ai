@@ -1675,6 +1675,7 @@ Verification Gap: [What remains unverified and why; write “None material to th
 - Number the questions Q01 through Q55 in the exact order shown in the question bank. Each of the 11 categories must contain exactly its five assigned question blocks.
 - The Answer must be based only on actual retained source content in this investigation. Keep subject-published claims, independent records, third-party statements, and your interpretation distinct.
 - SUPPORTED means the available public evidence directly and sufficiently establishes the answer's material point(s). PARTIALLY SUPPORTED means some material point(s) are established but important parts remain unverified. NOT ESTABLISHED means the examined public evidence does not support a reliable answer.
+- Status calibration is question-specific: if the evidence directly establishes one material part of a multi-part question but not the rest, use PARTIALLY SUPPORTED, not NOT ESTABLISHED. Do not use NOT ESTABLISHED merely because the answer is incomplete, lacks independent corroboration, or cannot establish every clause; explain the unresolved clause in Verification Gap. Use NOT ESTABLISHED only when no material part of the question can be reliably answered from the examined records. Do not upgrade a weak implication to PARTIALLY SUPPORTED merely to reduce the count.
 - For SUPPORTED and PARTIALLY SUPPORTED answers, place every directly relevant, valid SOURCE_XX ID on that question's own Source References line. Do not put citations at the end of a category, do not borrow IDs from another question, and do not put IDs in an unrelated answer.
 - Only cite source IDs that exist in the current sourceRegistry/sourceCitationIndex and whose actual retained content directly supports a factual statement in that specific answer. A valid ID that is merely related to the company is not enough.
 - If no reliable answer can be established, write: “We could not find sufficient publicly available evidence to provide a reliable answer to this question. This does not mean such information does not exist; it means we could not establish it from the sources examined during this investigation.” Use Evidence Status: NOT ESTABLISHED. Use Source References: None — no examined source directly establishes a reliable answer. Then state the specific verification gap without implying global absence.
@@ -3000,44 +3001,58 @@ if (loopLevel === 7 && String(reply || "").trim()) {
         break;
       }
     }
+    const blockTextForRecovery = lines.slice(start + 1, end).join("\n");
+    const answerStart = lines.findIndex((line, lineIndex) =>
+      lineIndex > start && lineIndex < end && /^\s*Answer\s*:/i.test(String(line || ""))
+    );
+    const statusLineIndex = lines.findIndex((line, lineIndex) =>
+      lineIndex > start && lineIndex < end && /^\s*Evidence Status\s*:/i.test(String(line || ""))
+    );
+    const answerTextForRecovery = answerStart >= 0
+      ? lines.slice(answerStart, statusLineIndex > answerStart ? statusLineIndex : end).join("\n")
+      : "";
+    const answerEmittedIds = [...new Set(
+      [...answerTextForRecovery.matchAll(/\bSOURCE_\d{1,3}\b/gi)].map(m => m[0].toUpperCase())
+    )];
+    const answerValidIds = answerEmittedIds.filter(id => knownQuestionSourceIds.has(id));
+    invalidQuestionReferences += answerEmittedIds.filter(id => !knownQuestionSourceIds.has(id)).length;
+
     if (sourceLineIndex < 0) {
-      const blockText = lines.slice(start + 1, end).join("\n");
-      const statusMatch = blockText.match(/^\s*Evidence Status\s*:\s*(SUPPORTED|PARTIALLY SUPPORTED|NOT ESTABLISHED)/im);
-      const fallback = "Source References: None — no collected source was explicitly mapped to this answer.";
-      lines.splice(end, 0, fallback);
+      const recoveredLine = answerValidIds.length
+        ? `Source References: ${answerValidIds.join(" ")}`
+        : "Source References: None — no examined source was explicitly mapped to this answer.";
+      lines.splice(end, 0, recoveredLine);
       sourceLineIndex = end;
       repairedQuestionReferences++;
-      if (statusMatch && /^(SUPPORTED|PARTIALLY SUPPORTED)$/i.test(statusMatch[1])) {
-        for (let j = start + 1; j < sourceLineIndex; j++) {
-          if (/^\s*Evidence Status\s*:/i.test(String(lines[j] || ""))) {
-            lines[j] = "Evidence Status: NOT ESTABLISHED";
-          }
-          if (/^\s*Answer\s*:/i.test(String(lines[j] || ""))) {
-            lines[j] = "Answer: The report did not provide a valid source reference that directly establishes an answer to this question.";
-          }
-        }
-      }
     } else {
       const original = String(lines[sourceLineIndex] || "");
       const emitted = [...original.matchAll(/\bSOURCE_\d{1,3}\b/gi)].map(m => m[0].toUpperCase());
       const valid = [...new Set(emitted.filter(id => knownQuestionSourceIds.has(id)))];
       invalidQuestionReferences += emitted.filter(id => !knownQuestionSourceIds.has(id)).length;
-      if (valid.length) {
-        lines[sourceLineIndex] = `Source References: ${valid.join(" ")}`;
+      const resolved = valid.length ? valid : answerValidIds;
+      if (resolved.length) {
+        lines[sourceLineIndex] = `Source References: ${[...new Set(resolved)].join(" ")}`;
+        if (!valid.length) repairedQuestionReferences++;
       } else if (emitted.length) {
-        lines[sourceLineIndex] = "Source References: None — the supplied IDs were not present in the current source registry.";
+        lines[sourceLineIndex] = "Source References: None — supplied IDs were not present in the current source registry.";
       }
-      if (!valid.length) {
-        const blockText = lines.slice(start + 1, end + (sourceLineIndex === end ? 1 : 0)).join("\n");
-        const statusMatch = blockText.match(/^\s*Evidence Status\s*:\s*(SUPPORTED|PARTIALLY SUPPORTED)/im);
-        if (statusMatch) {
-          for (let j = start + 1; j <= sourceLineIndex; j++) {
-            if (/^\s*Evidence Status\s*:/i.test(String(lines[j] || ""))) lines[j] = "Evidence Status: NOT ESTABLISHED";
-            if (/^\s*Answer\s*:/i.test(String(lines[j] || ""))) lines[j] = "Answer: The report did not provide a valid source reference that directly establishes an answer to this question.";
-          }
-          repairedQuestionReferences++;
+    }
+
+    const finalBlockText = lines.slice(start + 1, end + 1).join("\n");
+    const finalStatusMatch = finalBlockText.match(/^\s*Evidence Status\s*:\s*(SUPPORTED|PARTIALLY SUPPORTED)/im);
+    const finalSourceLine = lines[sourceLineIndex] || "";
+    const hasValidQuestionSource = [...finalSourceLine.matchAll(/\bSOURCE_\d{1,3}\b/gi)]
+      .some(match => knownQuestionSourceIds.has(match[0].toUpperCase()));
+    if (!hasValidQuestionSource && finalStatusMatch) {
+      for (let j = start + 1; j <= sourceLineIndex; j++) {
+        if (/^\s*Evidence Status\s*:/i.test(String(lines[j] || ""))) {
+          lines[j] = "Evidence Status: NOT ESTABLISHED";
+        }
+        if (/^\s*Answer\s*:/i.test(String(lines[j] || ""))) {
+          lines[j] = "Answer: The examined evidence did not provide a traceable source reference sufficient to establish this answer.";
         }
       }
+      repairedQuestionReferences++;
     }
   }
   reply = lines.join("\n").replace(/\n{3,}/g, "\n\n").trim();
