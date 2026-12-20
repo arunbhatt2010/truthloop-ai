@@ -6314,14 +6314,14 @@ function getQuestionLocalSourceIds(reportText, questionId){
   const end = startIndex + 1 < starts.length ? starts[startIndex + 1].index : lines.length;
   const block = lines.slice(start, end);
   const sourceLine = block.find(line => /^\s*Source References\s*:/i.test(line)) || "";
-  const sourceLineIds = [...sourceLine.matchAll(/\bSOURCE_\d{1,3}\b/gi)]
+  const sourceLineIds = [...sourceLine.matchAll(/SOURCE_\d{1,3}/gi)]
     .map(match => match[0].toUpperCase());
   const answerIndex = block.findIndex(line => /^\s*Answer\s*:/i.test(line));
   const statusIndex = block.findIndex((line, index) => index > answerIndex && /^\s*Evidence Status\s*:/i.test(line));
   const answerText = answerIndex >= 0
     ? block.slice(answerIndex, statusIndex > answerIndex ? statusIndex : block.length).join("\n")
     : "";
-  const answerIds = [...answerText.matchAll(/\bSOURCE_\d{1,3}\b/gi)]
+  const answerIds = [...answerText.matchAll(/SOURCE_\d{1,3}/gi)]
     .map(match => match[0].toUpperCase());
   return new Set([...new Set(sourceLineIds.length ? sourceLineIds : answerIds)]
     .filter(id => !!getLoop7EvidenceSource(id)));
@@ -6502,8 +6502,8 @@ function renderLoop7Report(report){
       : rawStatus.includes("SUPPORTED") ? "SUPPORTED" : "NOT ESTABLISHED";
     const gap = getField(lines, "Verification Gap") || (status === "SUPPORTED" ? "None material to this answer was stated." : "The report did not provide a specific verification gap.");
     const sourceLine = lines.find(line => /^\s*Source References\s*:/i.test(line)) || "";
-    const sourceLineIds = [...sourceLine.matchAll(/\bSOURCE_\d{1,3}\b/gi)].map(match => match[0].toUpperCase());
-    const answerLineIds = [...String(answer || "").matchAll(/\bSOURCE_\d{1,3}\b/gi)].map(match => match[0].toUpperCase());
+    const sourceLineIds = [...sourceLine.matchAll(/SOURCE_\d{1,3}/gi)].map(match => match[0].toUpperCase());
+    const answerLineIds = [...String(answer || "").matchAll(/SOURCE_\d{1,3}/gi)].map(match => match[0].toUpperCase());
     const citedIds = [...new Set(sourceLineIds.length ? sourceLineIds : answerLineIds)]
       .filter(sourceId => !!getLoop7EvidenceSource(sourceId));
     const sourceChips = citedIds.map(sourceId => {
@@ -6539,7 +6539,7 @@ function renderLoop7Report(report){
     });
     const preface = starts.length ? lines.slice(0, starts[0].index).join("\n").trim() : "";
     const prefaceHtml = preface
-      ? `<div class="tlr-category-note">${richText(preface.replace(/\bSOURCE_\d{1,3}\b/gi,""))}</div>`
+      ? `<div class="tlr-category-note">${richText(preface.replace(/SOURCE_\d{1,3}/gi,""))}</div>`
       : "";
     const questionHtml = category.questions.map(question => renderQuestionBlock(question, blocks.get(question.id) || "")).join("");
     return `${prefaceHtml}${questionHtml}`;
@@ -6548,7 +6548,7 @@ function renderLoop7Report(report){
   const sourceCount = Array.isArray(evidenceSourceRegistry) ? evidenceSourceRegistry.length : 0;
   const sourceTypes = new Set((Array.isArray(evidenceSourceRegistry) ? evidenceSourceRegistry : []).map(item => String(item?.sourceType || "").toLowerCase()).filter(Boolean));
   const primaryText = (parsed.bodies.find(body => body.trim()) || categoryReport)
-    .replace(/\bSOURCE_\d{1,3}\b/gi, " ")
+    .replace(/SOURCE_\d{1,3}/gi, " ")
     .replace(/<[^>]+>/g, " ").replace(/\s+/g, " ").trim();
   const primaryPatternMatch = primaryText.match(/(?:Finding|Pattern):\s*([^.!?]+[.!?])/i);
   const primaryPattern = primaryPatternMatch ? primaryPatternMatch[1].trim().slice(0,220) : "Review the 55 question-by-question evidence findings below";
