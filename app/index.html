@@ -2837,9 +2837,9 @@ START NEW PATTERN
     
 const API_URL="/api/chat";
 /* Production mode: Loop 7 reports remain behind the paywall until payment is confirmed. */
-//const TL_TEMPORARY_TEST_BYPASS = false;
+const TL_TEMPORARY_TEST_BYPASS = false;
 // Temporary unlock test only: uncomment the next line and comment out the false line above.
- const TL_TEMPORARY_TEST_BYPASS = true;    
+// const TL_TEMPORARY_TEST_BYPASS = true;    
 const RAZORPAY_KEY_ID="rzp_live_SkoC6fqjfhi4WP";    
     
 const outputBox=document.getElementById("outputBox");
@@ -6158,7 +6158,7 @@ function renderEvidenceSources(){
           <details class="tlr-source-card">
             <summary>
               <div class="tlr-source-display">
-                <span class="tlr-source-id">${escapeHtml(sourceId)}</span>
+                <button type="button" class="tlr-citation tlr-source-id" data-source-id="${escapeHtml(sourceId)}" title="Open source details for ${escapeHtml(sourceId)}">${escapeHtml(sourceId)}</button>
                 <span class="tlr-source-label">→ ${escapeHtml(label)}</span>
               </div>
               <div class="tlr-source-title">${escapeHtml(title)}</div>
@@ -6376,7 +6376,34 @@ function renderLoop7Report(report){
       confidenceBlock = `REPORT-LEVEL CONFIDENCE\n${rawReport.slice(fallbackConfidenceAt).trim()}`;
     }
   }
-  const parsed = parseLoop7ReportSections(categoryReport, sections);
+  let parsed = parseLoop7ReportSections(categoryReport, sections);
+
+  // Model output may correctly emit Q01–Q55 without repeating category headings.
+  // Reconstruct the eleven category bodies from the canonical question numbering.
+  if (!parsed.hasRecognizedHeadings) {
+    const reportLines = String(categoryReport || "").replace(/\\r/g, "").split("\\n");
+    const questionStarts = [];
+    reportLines.forEach((line, index) => {
+      const match = String(line || "").match(/^\\s*(?:#{1,6}\\s*)?(?:\\*\\*)?(Q\\d{2})\\s*\\./i);
+      if (match) questionStarts.push({ id: match[1].toUpperCase(), index });
+    });
+    if (questionStarts.length >= 45) {
+      const questionBlocks = new Map();
+      questionStarts.forEach((item, index) => {
+        const next = index + 1 < questionStarts.length ? questionStarts[index + 1].index : reportLines.length;
+        questionBlocks.set(item.id, reportLines.slice(item.index, next).join("\\n").trim());
+      });
+      const categoryBodies = LOOP7_REPORT_CATEGORIES.map(category =>
+        category.questions.map(question => questionBlocks.get(question.id) || "").filter(Boolean).join("\\n\\n")
+      );
+      parsed = {
+        bodies: categoryBodies,
+        preface: "",
+        hasRecognizedHeadings: true,
+        recognizedSectionCount: categoryBodies.filter(body => body).length
+      };
+    }
+  }
 
   const richText = value => escapeHtml(String(value || "").trim())
     .replace(/\[\[highlight\]\]([\s\S]*?)\[\[end\]\]/gi, '<span class="truthHighlight">$1</span>')
@@ -6404,8 +6431,10 @@ function renderLoop7Report(report){
       : rawStatus.includes("NOT ESTABLISHED") ? "NOT ESTABLISHED"
       : rawStatus.includes("SUPPORTED") ? "SUPPORTED" : "NOT ESTABLISHED";
     const gap = getField(lines, "Verification Gap") || (status === "SUPPORTED" ? "None material to this answer was stated." : "The report did not provide a specific verification gap.");
-    const sourceLine = lines.find(line => /^\s*Source References\s*:/i.test(line)) || "";
-    const citedIds = [...new Set([...sourceLine.matchAll(/\bSOURCE_\d{1,3}\b/gi)].map(match => match[0].toUpperCase()))]
+    const sourceLine = lines.find(line => /^\\s*Source References\\s*:/i.test(line)) || "";
+    const sourceLineIds = [...sourceLine.matchAll(/\\bSOURCE_\\d{1,3}\\b/gi)].map(match => match[0].toUpperCase());
+    const answerLineIds = [...String(answer || "").matchAll(/\\bSOURCE_\\d{1,3}\\b/gi)].map(match => match[0].toUpperCase());
+    const citedIds = [...new Set(sourceLineIds.length ? sourceLineIds : answerLineIds)]
       .filter(sourceId => !!getLoop7EvidenceSource(sourceId));
     const sourceChips = citedIds.map(sourceId => {
       const source = getLoop7EvidenceSource(sourceId);
@@ -6584,6 +6613,18 @@ window.open(`https://wa.me/?text=${encodeURIComponent(shareText.innerText)}`);
 
     const clone = source.cloneNode(true);
     clone.querySelectorAll("h2").forEach(node => node.remove());
+    clone.querySelectorAll(".tlr-citation[data-source-id]").forEach(node => {
+      const sourceId = String(node.getAttribute("data-source-id") || "").toUpperCase();
+      if (!/^SOURCE_\\d{1,3}$/.test(sourceId)) {
+        node.replaceWith(document.createTextNode(node.textContent || ""));
+        return;
+      }
+      const link = document.createElement("a");
+      link.href = `#download-source-${sourceId}`;
+      link.textContent = sourceId;
+      link.style.cssText = "display:inline-block;margin:2px 5px 2px 0;padding:3px 8px;border:1px solid #64748b;border-radius:6px;color:#8ab4ff;text-decoration:none;font-weight:700;";
+      node.replaceWith(link);
+    });
     return clone.innerHTML.trim();
   }
 
@@ -6598,7 +6639,7 @@ window.open(`https://wa.me/?text=${encodeURIComponent(shareText.innerText)}`);
       : "";
 
     return `
-      <div style="
+      <div id="download-source-${escapeHtml(sourceId)}" style="
         margin:12px 0;
         padding:14px;
         border:1px solid #333;
@@ -6607,7 +6648,7 @@ window.open(`https://wa.me/?text=${encodeURIComponent(shareText.innerText)}`);
         line-height:1.75;
       ">
         <div style="font-weight:800;color:#ffcc66;">
-          ${escapeHtml(sourceId)}
+          <a href="#download-source-${escapeHtml(sourceId)}" style="color:#ffcc66;text-decoration:underline;">${escapeHtml(sourceId)}</a>
         </div>
         <div><b>Type:</b> ${escapeHtml(type)}</div>
         <div><b>Title:</b> ${escapeHtml(title)}</div>
