@@ -3121,6 +3121,48 @@ if (loopLevel === 7) {
     sectionBlocks.set(title, String(reply || "").slice(from + title.length, to));
   }
 
+  // Canonical fallback: many provider responses emit Q01-Q55 continuously
+  // without repeating the eleven category headings. Rebuild category blocks
+  // from the authoritative question map, rather than depending on headings.
+  const questionLinesForPreview = String(reply || "")
+    .replace(/\r\n?/g, "\n")
+    .replace(/<br\s*\/?\s*>/gi, "\n")
+    .split("\n");
+  const previewQuestionStarts = [];
+  questionLinesForPreview.forEach((line, index) => {
+    const match = String(line || "").match(/^\s*(?:#{1,6}\s*)?(?:\*\*)?Q(\d{1,2})\s*[.)]\s*/i);
+    if (match) previewQuestionStarts.push({
+      id: `Q${String(Number(match[1])).padStart(2, "0")}`,
+      index
+    });
+  });
+  const previewQuestionBlocks = new Map();
+  previewQuestionStarts.forEach((item, index) => {
+    const next = index + 1 < previewQuestionStarts.length
+      ? previewQuestionStarts[index + 1].index
+      : questionLinesForPreview.length;
+    previewQuestionBlocks.set(
+      item.id,
+      questionLinesForPreview.slice(item.index, next).join("\n").trim()
+    );
+  });
+  const questionMappedCategoryCount = new Map(canonicalPreviewTitles.map(title => [title, 0]));
+  for (const title of canonicalPreviewTitles) {
+    const category = LOOP7_REPORT_CATEGORIES.find(item => item.title === title);
+    const categoryQuestionBlocks = (category?.questions || [])
+      .map(question => previewQuestionBlocks.get(String(question.id || "").toUpperCase()) || "")
+      .filter(Boolean);
+    if (categoryQuestionBlocks.length) {
+      sectionBlocks.set(title, categoryQuestionBlocks.join("\n\n"));
+      questionMappedCategoryCount.set(title, categoryQuestionBlocks.length);
+    }
+  }
+  console.log("LOOP7_FREE_PREVIEW_QUESTION_MAP", JSON.stringify({
+    questionBlocksFound: previewQuestionStarts.length,
+    mappedCategories: [...questionMappedCategoryCount.entries()].filter(([, count]) => count > 0).length,
+    mappedQuestions: [...questionMappedCategoryCount.values()].reduce((sum, count) => sum + count, 0)
+  }));
+
   const sectionSourceIds = new Map();
   for (const title of canonicalPreviewTitles) {
     const block = String(sectionBlocks.get(title) || "");
@@ -3134,7 +3176,11 @@ if (loopLevel === 7) {
 
   const normalizePreviewText = value => String(value || "")
     .replace(/\r/g, "")
+    // Remove citation-only parentheticals before stripping remaining inline IDs.
+    .replace(/\(\s*\[?SOURCE_\d{1,3}\]?\s*(?:[,;|/]\s*\[?SOURCE_\d{1,3}\]?\s*)*\)/gi, "")
     .replace(/\s*\[?SOURCE_\d{1,3}\]?\s*/gi, " ")
+    .replace(/\(\s*\)/g, "")
+    .replace(/,\s*\)/g, ")")
     .replace(/\[\[highlight\]\]|\[\[end\]\]/gi, "")
     .replace(/^\s*[-*•]+\s*/gm, "")
     .replace(/[ \t]+/g, " ")
@@ -3142,22 +3188,43 @@ if (loopLevel === 7) {
     .replace(/[ \t]*\n[ \t]*/g, "\n")
     .trim();
 
+  const splitPreviewSentences = value => {
+    // Split only at sentence-ending punctuation followed by a likely new
+    // sentence. Protect common abbreviations (e.g., i.e., U.S.) so preview
+    // text never gets cut at the first dot in an abbreviation.
+    const protectedText = String(value || "").replace(/\b(e\.g|i\.e|U\.S|U\.K|Mr|Mrs|Dr|Prof|Inc|Ltd)\./gi,
+      value => value.replace(/\./g, "\u0000"));
+    return protectedText
+      .split(/(?<=[.!?।])\s+(?=[A-Z“"'])/)
+      .map(sentence => sentence.replace(/\u0000/g, ".").trim())
+      .filter(Boolean);
+  };
+  const shortenPreviewLine = line => {
+    if (line.length <= 230) return line;
+    const trimmed = line.slice(0, 227);
+    const lastSpace = trimmed.lastIndexOf(" ");
+    return `${trimmed.slice(0, lastSpace > 140 ? lastSpace : 227).trim()}…`;
+  };
   const normalizeTwoLinePreview = value => {
-    let text = normalizePreviewText(value);
+    const text = normalizePreviewText(value);
     let lines = text.split(/\n+/).map(line => line.trim()).filter(Boolean);
     if (lines.length < 2) {
-      const sentences = text.match(/[^.!?।]+[.!?।]?/g) || [];
-      const cleanSentences = sentences.map(sentence => sentence.trim()).filter(Boolean);
+      const cleanSentences = splitPreviewSentences(text);
       if (cleanSentences.length >= 2) lines = cleanSentences.slice(0, 2);
     }
     if (lines.length < 2) return "";
-    const shorten = line => {
-      if (line.length <= 195) return line;
-      const trimmed = line.slice(0, 192);
-      const lastSpace = trimmed.lastIndexOf(" ");
-      return `${trimmed.slice(0, lastSpace > 120 ? lastSpace : 192).trim()}…`;
-    };
-    return lines.slice(0, 2).map(shorten).join("\n").slice(0, 420).trim();
+    return lines.slice(0, 2).map(shortenPreviewLine).join("\n").slice(0, 480).trim();
+  };
+  const normalizeNotEstablishedPreview = value => {
+    const text = normalizePreviewText(value);
+    const sentences = splitPreviewSentences(text);
+    if (sentences.length >= 2) {
+      // Show the central limitation and the explicit verification gap. This
+      // avoids truncating away the key reason the answer remains unestablished.
+      return [sentences[0], sentences[sentences.length - 1]]
+        .map(shortenPreviewLine).join("\n").slice(0, 480).trim();
+    }
+    return normalizeTwoLinePreview(text);
   };
 
   const validatePreviewCandidates = candidates => {
@@ -3214,7 +3281,9 @@ if (loopLevel === 7) {
             const absoluteIndex=answerIndex+1+index;
             return (sourceIndex<0 || absoluteIndex<sourceIndex) && !/^\s*(?:Evidence Status|Verification Gap)\s*:/i.test(line);
           })].join("\n");
-        const text = normalizeTwoLinePreview(answerText);
+        const text = status === "NOT ESTABLISHED"
+          ? normalizeNotEstablishedPreview(answerText)
+          : normalizeTwoLinePreview(answerText);
         if (!text) continue;
         const sourceLine = sourceIndex >= 0 ? questionLines[sourceIndex] : "";
         const usedIds = [...new Set([...sourceLine.matchAll(/\bSOURCE_\d{1,3}\b/gi)]
@@ -3225,7 +3294,20 @@ if (loopLevel === 7) {
       }
     }
     return ["SUPPORTED", "PARTIALLY SUPPORTED", "NOT ESTABLISHED"]
-      .map(status => byStatus.get(status)[0])
+      .map(status => {
+        const candidates = byStatus.get(status) || [];
+        // For NOT ESTABLISHED, prefer a question that cites relevant examined
+        // records which still do not establish the specific proposition. This
+        // lets users inspect the evidence gap without pretending the sources
+        // prove the unsupported claim. Fall back to a no-source gap only when
+        // no cited NOT ESTABLISHED question exists.
+        if (status === "NOT ESTABLISHED") {
+          return candidates.find(item => Array.isArray(item.sourceIds) && item.sourceIds.length > 0)
+            || candidates[0]
+            || null;
+        }
+        return candidates[0] || null;
+      })
       .filter(Boolean);
   };
   // Backward compatibility only: strip a legacy inline marker block if an
