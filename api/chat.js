@@ -1104,6 +1104,298 @@ let investigationState = {
       }
     }
 
+    const LOOP7_REPORT_CATEGORIES = [
+  {
+    "id": "team",
+    "title": "01. TEAM",
+    "questions": [
+      {
+        "id": "Q01",
+        "text": "What is the background of the founders and how do they complement each other?"
+      },
+      {
+        "id": "Q02",
+        "text": "Are the founders passionate, experienced, and aligned with the company’s mission beyond financial success?"
+      },
+      {
+        "id": "Q03",
+        "text": "Have the founders demonstrated the ability to execute their vision and deliver the first iteration of the product?"
+      },
+      {
+        "id": "Q04",
+        "text": "How have the founders shown resilience, learning and adaptability in the face of challenges?"
+      },
+      {
+        "id": "Q05",
+        "text": "What is the team’s track record with hiring, retaining, and motivating talent?"
+      }
+    ]
+  },
+  {
+    "id": "market",
+    "title": "02. MARKET",
+    "questions": [
+      {
+        "id": "Q06",
+        "text": "How large is the market opportunity?"
+      },
+      {
+        "id": "Q07",
+        "text": "How fast is the market growing?"
+      },
+      {
+        "id": "Q08",
+        "text": "What makes this particular market attractive right now?"
+      },
+      {
+        "id": "Q09",
+        "text": "How compelling is the pain point that is being addressed and is it a priority for the target customer?"
+      },
+      {
+        "id": "Q10",
+        "text": "What dynamics exist within the market that favor startups over incumbents?"
+      }
+    ]
+  },
+  {
+    "id": "solution",
+    "title": "03. SOLUTION",
+    "questions": [
+      {
+        "id": "Q11",
+        "text": "What is required to get this product into the hands of potential customers?"
+      },
+      {
+        "id": "Q12",
+        "text": "What makes this product unique and defensible (e.g., proprietary technology, business models, patents)?"
+      },
+      {
+        "id": "Q13",
+        "text": "How quickly can the product iterate and improve based on customer feedback and market needs?"
+      },
+      {
+        "id": "Q14",
+        "text": "Does the product’s technology stack allow for scalability and agility?"
+      },
+      {
+        "id": "Q15",
+        "text": "How does the product stand out compared to existing solutions and competitors?"
+      }
+    ]
+  },
+  {
+    "id": "businessModel",
+    "title": "04. BUSINESS MODEL",
+    "questions": [
+      {
+        "id": "Q16",
+        "text": "How does the company plan on making money?"
+      },
+      {
+        "id": "Q17",
+        "text": "Is the company’s business model scalable and repeatable?"
+      },
+      {
+        "id": "Q18",
+        "text": "How much capital is required to achieve key milestones & get to profitability?"
+      },
+      {
+        "id": "Q19",
+        "text": "What are the projected revenue and expenses, and what key assumptions are being made?"
+      },
+      {
+        "id": "Q20",
+        "text": "What are the gross margins and how will they evolve as the company scales?"
+      }
+    ]
+  },
+  {
+    "id": "competition",
+    "title": "05. COMPETITION",
+    "questions": [
+      {
+        "id": "Q21",
+        "text": "How does the company differentiate itself from new & existing solutions?"
+      },
+      {
+        "id": "Q22",
+        "text": "What are the barriers to entry for new competitors, and how does this company navigate them?"
+      },
+      {
+        "id": "Q23",
+        "text": "How does the company plan to protect its market position from competitors?"
+      },
+      {
+        "id": "Q24",
+        "text": "Can the company sustain its competitive advantage as it scales?"
+      },
+      {
+        "id": "Q25",
+        "text": "Can this market sustain multiple competitors, or is it a winner-take-all scenario?"
+      }
+    ]
+  },
+  {
+    "id": "customerValidation",
+    "title": "06. CUSTOMER VALIDATION",
+    "questions": [
+      {
+        "id": "Q26",
+        "text": "Has the company validated demand through paying customers or strong user adoption metrics?"
+      },
+      {
+        "id": "Q27",
+        "text": "What feedback has been collected from early adopters, and how has it shaped the solution?"
+      },
+      {
+        "id": "Q28",
+        "text": "How satisfied are customers with the solution and how does the company plan on improving engagement and retention?"
+      },
+      {
+        "id": "Q29",
+        "text": "Have customers demonstrated a willingness to pay for the solution?"
+      },
+      {
+        "id": "Q30",
+        "text": "What is the strategy for acquiring new customers?"
+      }
+    ]
+  },
+  {
+    "id": "scalabilityGrowth",
+    "title": "07. SCALABILITY & GROWTH",
+    "questions": [
+      {
+        "id": "Q31",
+        "text": "Is the business model scalable, & what are the key levers for growth?"
+      },
+      {
+        "id": "Q32",
+        "text": "What infrastructure, resources, or partnerships are needed to scale effectively?"
+      },
+      {
+        "id": "Q33",
+        "text": "What are the biggest challenges or risks in scaling, and how does the company plan to mitigate them?"
+      },
+      {
+        "id": "Q34",
+        "text": "How does the company approach geographic or market segment expansion?"
+      },
+      {
+        "id": "Q35",
+        "text": "What key metrics will signal that the company is scaling successfully?"
+      }
+    ]
+  },
+  {
+    "id": "risks",
+    "title": "08. RISKS",
+    "questions": [
+      {
+        "id": "Q36",
+        "text": "What are the top risks facing this company, and how are they being mitigated?"
+      },
+      {
+        "id": "Q37",
+        "text": "Are there significant regulatory, legal, or compliance concerns to address?"
+      },
+      {
+        "id": "Q38",
+        "text": "How resilient is the company to economic downturns or industry-specific challenges?"
+      },
+      {
+        "id": "Q39",
+        "text": "How diversified is the customer base, and is there any concentration risk?"
+      },
+      {
+        "id": "Q40",
+        "text": "How does the company handle unexpected challenges or setbacks?"
+      }
+    ]
+  },
+  {
+    "id": "exit",
+    "title": "09. EXIT",
+    "questions": [
+      {
+        "id": "Q41",
+        "text": "What is the long-term vision for the company, including potential exit options?"
+      },
+      {
+        "id": "Q42",
+        "text": "How much capital will be required to get to a point where the company is revenue generating and profitable?"
+      },
+      {
+        "id": "Q43",
+        "text": "Have the founders identified potential acquirers or paths for an exit?"
+      },
+      {
+        "id": "Q44",
+        "text": "What is the timeline for potential exit opportunities (e.g., acquisition or IPO)?"
+      },
+      {
+        "id": "Q45",
+        "text": "What external factors (e.g., economic conditions, regulatory changes) might impact the timing, size or type of exit?"
+      }
+    ]
+  },
+  {
+    "id": "investmentTerms",
+    "title": "10. INVESTMENT TERMS",
+    "questions": [
+      {
+        "id": "Q46",
+        "text": "How does the company plan to maintain transparency and communication with investors?"
+      },
+      {
+        "id": "Q47",
+        "text": "Are notable co-investors or industry leaders involved, and what value do they bring?"
+      },
+      {
+        "id": "Q48",
+        "text": "How aligned are the founders’ incentives with those of the investors?"
+      },
+      {
+        "id": "Q49",
+        "text": "What are the terms of the current deal, and how is the valuation justified?"
+      },
+      {
+        "id": "Q50",
+        "text": "Is there a clear plan for follow-on funding rounds, and how will existing investors be involved?"
+      }
+    ]
+  },
+  {
+    "id": "portfolioFit",
+    "title": "11. PORTFOLIO FIT",
+    "questions": [
+      {
+        "id": "Q51",
+        "text": "Does this opportunity align with your investment thesis or portfolio strategy?"
+      },
+      {
+        "id": "Q52",
+        "text": "Can you provide unique value to the startup beyond capital (e.g., connections, expertise)?"
+      },
+      {
+        "id": "Q53",
+        "text": "Do you have unique knowledge or insights about this industry that would allow you to make a more informed investment decision?"
+      },
+      {
+        "id": "Q54",
+        "text": "Will this investment further your personal or professional goals as an investor (e.g., social impact, sustainability)?"
+      },
+      {
+        "id": "Q55",
+        "text": "Does this opportunity align with your risk appetite, expected returns and investment time horizon?"
+      }
+    ]
+  }
+];
+    const loop7QuestionFrameworkText = LOOP7_REPORT_CATEGORIES.map(category =>
+      `${category.title}\n${category.questions.map(question => `${question.id}. ${question.text}`).join("\n")}`
+    ).join("\n\n");
+
     let loop7Instruction = "";
     let loop7EvidenceSourceIndexCompact = [];
     let loop7EvidenceRegistryCompact = [];
@@ -1265,15 +1557,15 @@ The Loop 7 user payload must carry truthLoopPackage exactly once. Do not send th
 
 EVIDENCE HIERARCHY — WEBSITE-FIRST, SUPPORTING SOURCES SECOND
 PRIMARY EVIDENCE BASE: THE SUBJECT'S OFFICIAL WEBSITE
-- The subject's official website is the primary evidence base for the investigation and must form the foundation of all eight report sections. Examine the actual retained website page content, not just the domain name, page title, URL, metadata, or scraper labels.
+- The subject's official website is the primary evidence base for the investigation and must be examined as the primary public-evidence base across all 55 question answers. Examine the actual retained website page content, not just the domain name, page title, URL, metadata, or scraper labels.
 - Identify the official website only from the supplied subject URL or from a clearly established official domain in the collected evidence. Do not guess that a domain belongs to the subject. If official-site identity is uncertain, state that limitation.
-- First examine the available official-website evidence relevant to each section. Build the core company narrative from what the official website actually states, documents, publishes, or links to.
+- For each of the 55 questions, first examine the available official-website evidence relevant to that question. Build the core company narrative from what the official website actually states, documents, publishes, or links to.
 - Treat official-website statements as company-published claims or disclosures. A statement on the company's own website is traceable primary evidence of what the company represents publicly; it is not, by itself, independent proof that the claimed outcome occurred.
 
 SUPPORTING PUBLIC SOURCES: LINKEDIN, X, GITHUB, CAPTERRA REVIEWS AND OTHER EXTERNAL RECORDS
 - LinkedIn, X, GitHub and other public-platform records are supporting sources. Use them to corroborate, qualify, challenge or add dated context to website-based claims. They must not silently replace missing official-website evidence or be presented as content found on the website.
 - Capterra customer-review records, when present under compressedEvidencePackage.loop7Package.evidenceUniverse.capterraReviews, are third-party review evidence about the specifically matched product. Examine the actual reviewText, pros, cons, problemsSolved, rating, reviewDate, reviewerRole, usageDuration and incentive fields when present; do not infer missing details.
-- Use Capterra reviews primarily in Section 05, Independent Validation & Relationships, and in other existing sections only when a review directly supports a material product capability, operational issue or dated change. Do not create a ninth section or force reviews into unrelated findings.
+- Use Capterra reviews primarily for the CUSTOMER VALIDATION questions, and elsewhere only when a review directly supports a material product capability, operational issue or dated change. Do not force reviews into unrelated answers.
 - Attribute each review accurately as a review published on Capterra. If originalSite identifies G2 or another originating platform, disclose that it is a syndicated/originating-site attribution where relevant; do not count the Capterra copy and its stated originating record as two independent reviews or two independent confirmations.
 - Treat review text as an individual reviewer's reported experience, not an audited fact or representative customer survey. Distinguish a single anecdote from repeated themes across distinct review records. Do not extrapolate market-wide satisfaction, retention, adoption, product quality or customer outcomes from a small sample.
 - Preserve the review's product identity boundary. Use reviews only for the exact product matched by the evidence pipeline; do not transfer feedback to another product, the whole company, or a founder personally without direct evidence.
@@ -1281,15 +1573,15 @@ SUPPORTING PUBLIC SOURCES: LINKEDIN, X, GITHUB, CAPTERRA REVIEWS AND OTHER EXTER
 - Capterra product summary/metadata rows establish only the product-page identity and metadata they actually contain. They are not themselves customer testimonials or independent proof of product performance.
 - Supporting sources may directly establish facts about their own records (for example, a dated post, public profile statement, repository, release or contribution). Clearly identify the platform and the exact fact it supports. Do not treat a profile description, post, repository count, star count or platform association alone as proof of company performance or an individual's responsibility.
 - A supporting source may reveal a genuine contradiction with an official-website claim. When it does, show both sides and cite both records. Do not suppress an adverse or positive supporting source because the website is primary.
-- In Section 05, Independent Validation & Relationships, use external records to assess whether a website-published customer, partner, investor, certification or achievement claim is independently corroborated. A company website cannot independently validate its own claim.
+- For CUSTOMER VALIDATION and INVESTMENT TERMS questions, use external records to assess whether a website-published customer, partner, investor, certification or achievement claim is independently corroborated. A company website cannot independently validate its own claim.
 - If no relevant external/supporting source was collected, do NOT list platform names one by one (for example, do not write that LinkedIn, X, GitHub or third-party reviews were not found). Do not turn an empty source pool into a long negative inventory or imply that the investigation found nothing.
 - State the limitation once, in concise, professional language, scoped strictly to the collected evidence. Attribute the claim and identify the missing verification directly. For example: "The official website states [specific claim]; no independent record in the collected evidence verifies whether [specific outcome] occurred." Use only the exact claim and outcome supported by the source; do not imply that the company's positioning is substantiated merely because it appears on its own website.
 - If independent validation could not be established, say exactly that. Do not soften the gap with praise, reassurance, or language implying that the underlying claim is otherwise supported.
 - Do not suppress a material contradiction, adverse external record, or relevant platform-specific finding when such evidence was actually collected. Name a platform only when a specific collected record from that platform is materially relevant to the finding.
 
 NO ARTIFICIAL SOURCE QUOTAS OR EXCLUSIVITY
-- Do not require seven different sources, one source per section, or any minimum source count. There is no source-count target.
-- The same valid source may be cited in more than one section when its actual content directly supports each relevant finding. Never withhold a relevant source merely because it was cited earlier.
+- Do not require one source per question, one source per category, seven different sources, or any minimum source count. There is no source-count target.
+- The same valid source may be cited in more than one question when its actual content directly supports each relevant answer. Never withhold a relevant source merely because it was cited earlier.
 - Prefer the most direct, specific and relevant source for each claim. Multiple pages from the same website or duplicate copies are not independent corroboration; do not describe them as independent sources.
 - For an aligned-evidence or contradiction finding, cite every source that materially supports the comparison. Each side of a contradiction must have its own traceable evidence reference.
 - If the official website contains no relevant information for a topic, state: NOT FOUND IN COLLECTED OFFICIAL WEBSITE EVIDENCE. If supporting sources contain relevant information, present it separately as supporting context, not as website evidence and not as a substitute for missing website information.
@@ -1323,11 +1615,11 @@ EVIDENCE ALIGNMENT, POSITIVE FINDINGS AND CONTRADICTION INTEGRITY
 - Never invent a contradiction, positive finding, risk signal, motive, allegation or certainty. Do not imply deception, fraud, dishonesty or intent unless the collected evidence directly establishes the specific claim and its attribution.
 
 FOUR PRIORITY INVESTIGATION TOPICS — REQUIRED EVIDENCE REVIEW
-These four topics are additional analytical priorities within the existing eight report sections. They do NOT create new report headings and must not replace the eight fixed headings.
-1. BUYER EVIDENCE → primarily Section 05, Independent Validation & Relationships. Examine customer/client case studies, named buyers, testimonials, reviews, usage/adoption disclosures, repeat purchases, customer references and documented partnerships. Distinguish company-published claims from independently published buyer evidence. A logo, testimonial or customer count alone does not prove active usage, satisfaction or retention.
-2. EXECUTION REPEATABILITY → primarily Sections 03 and 04, Actions & Demonstrated Track Record and Capability & Execution Evidence. Examine dated releases, changelogs, delivery milestones, implementation/workflow documentation, repeated launches, operational processes and repeated outcomes. Distinguish repeated observable delivery from posting frequency, plans or isolated activity.
-3. CAPITAL EFFICIENCY SIGNALS → primarily Sections 02, 05, 06 and 07, with synthesis in Section 08. Examine only publicly disclosed revenue, funding, costs, pricing/business model, margins, CAC, LTV, payback, burn/runway, audited accounts and unit economics. Pricing alone is not capital efficiency. Never estimate undisclosed figures or infer efficiency from funding, headcount or growth claims.
-4. INVESTOR / FOUNDER TRACK RECORD → primarily Sections 01, 03 and 05, with dated changes in Section 06. Examine founders' prior ventures, roles, launches, delivered outcomes, exits and investor portfolio/investment history. Distinguish self-reported biographies from independent records. Do not attribute a company outcome to an individual unless the source establishes that person's role.
+These are analytical priorities to apply within the exact 55 questions; they do NOT create extra questions or categories.
+1. BUYER EVIDENCE → primarily CUSTOMER VALIDATION. Examine customer/client case studies, named buyers, testimonials, reviews, usage/adoption disclosures, repeat purchases, customer references and documented partnerships. Distinguish company-published claims from independently published buyer evidence. A logo, testimonial or customer count alone does not prove active usage, satisfaction or retention.
+2. EXECUTION REPEATABILITY → primarily TEAM, SOLUTION and SCALABILITY & GROWTH. Examine dated releases, changelogs, delivery milestones, implementation/workflow documentation, repeated launches, operational processes and repeated outcomes. Distinguish repeated observable delivery from posting frequency, plans or isolated activity.
+3. CAPITAL EFFICIENCY SIGNALS → primarily BUSINESS MODEL, CUSTOMER VALIDATION, SCALABILITY & GROWTH, RISKS and INVESTMENT TERMS. Examine only publicly disclosed revenue, funding, costs, pricing/business model, margins, CAC, LTV, payback, burn/runway, audited accounts and unit economics. Pricing alone is not capital efficiency. Never estimate undisclosed figures or infer efficiency from funding, headcount or growth claims.
+4. INVESTOR / FOUNDER TRACK RECORD → primarily TEAM, INVESTMENT TERMS and EXIT. Examine founders' prior ventures, roles, launches, delivered outcomes, exits and investor portfolio/investment history. Distinguish self-reported biographies from independent records. Do not attribute a company outcome to an individual unless the source establishes that person's role.
 
 OFFICIAL WEBSITE AND SUPPORTING EVIDENCE — REQUIRED EXAMINATION
 - Examine every retained evidenceUniverse.websiteSources and evidenceUniverse.websiteScraperSources item. Review actual page content and relevant structuredData. Use pageCategory, title, URL, content, metadata, structuredData, collectionPurpose, topicKey and topicLabel where present, but treat labels and relevance scores only as discovery hints, never as proof.
@@ -1339,52 +1631,61 @@ OFFICIAL WEBSITE AND SUPPORTING EVIDENCE — REQUIRED EXAMINATION
 - If relevant website content was not collected, say that it was not available in the collected evidence; do not claim to have inspected the live page. If a collected crawl explicitly returned no relevant result, use the bounded wording NOT FOUND IN COLLECTED OFFICIAL WEBSITE EVIDENCE.
 - Use only information actually present in retained source content or structuredData. Missing information is an evidence gap, not a negative finding. Do not infer confidential information, revenue, customer counts, funding, traction, retention or performance when not publicly evidenced.
 
-RETURN EXACTLY THESE 8 HEADINGS, EACH ON ITS OWN LINE, IN THIS ORDER:
+CATEGORY-SPECIFIC INVESTIGATION GUIDANCE
+- TEAM: Examine founder identity, roles, backgrounds, publicly documented experience, complementary responsibilities, observable commitment, execution history, team composition and hiring evidence. Do not infer passion, motivation, resilience or alignment as private mental states.
+- MARKET: Use credible third-party market research, industry data, regulatory sources and attributable customer evidence for market size, growth, timing, pain-point priority and market structure. Do not invent TAM/SAM/SOM or extrapolate from one source without a stated method.
+- SOLUTION: Examine the product/service actually documented, customer access/distribution requirements, defensibility evidence, product iteration history, technical architecture evidence and competitor comparisons. Do not infer patents, proprietary technology or scalability without direct evidence.
+- BUSINESS MODEL: Examine explicit pricing, monetization, revenue disclosures, cost structure, capital requirements, projections, assumptions and margins. Do not estimate undisclosed figures or treat published prices as proof of revenue or gross margin.
+- COMPETITION: Compare identified alternatives using evidence of actual features, customers, pricing, distribution, patents, network effects or other stated barriers. Do not claim an advantage is defensible or sustainable without evidence.
+- CUSTOMER VALIDATION: Examine paying customers, user/adoption metrics, feedback, satisfaction, willingness to pay, retention/engagement and acquisition strategy. Separate company claims, individual anecdotes, independent reviews and measured metrics.
+- SCALABILITY & GROWTH: Examine growth levers, infrastructure, resources, partnerships, scaling constraints, geographic/segment expansion and disclosed success metrics. Distinguish plans from implemented capability and measured outcomes.
+- RISKS: Examine documented operational, financial, legal, regulatory, compliance, customer-concentration, market and execution risks, along with disclosed mitigation and response evidence. Do not infer legal non-compliance or misconduct from absence of disclosures.
+- EXIT: Examine publicly stated long-term vision, capital needs, named potential acquirers, exit routes, timelines and external dependencies. Never invent acquisition interest or an exit plan.
+- INVESTMENT TERMS: Examine public investor communications, named co-investors, incentives, deal terms, valuation basis and follow-on financing plan only when directly disclosed. Private terms remain NOT ESTABLISHED.
+- PORTFOLIO FIT: These questions are investor-dependent. Do not claim to know the investor's thesis, network, expertise, goals, risk appetite, return expectations or time horizon unless the investor has provided that information. Mark them NOT ESTABLISHED when the relevant investor context is absent.
 
-01. Identity & Self-Representation
-02. Claims, Commitments & Intentions
-03. Actions & Demonstrated Track Record
-04. Capability & Execution Evidence
-05. Independent Validation & Relationships
-06. Consistency & Evolution Over Time
-07. Reliability, Accountability & Risk Signals
-08. Overall Pattern & Future Readiness
+SOURCE TRACEABILITY — QUESTION-BY-QUESTION
+- sourceRegistry is the canonical traceability map for this NEW Loop 7 public investigation. sourceCitationIndex is its compact ID-to-title/URL/date index. Both refer to the same evidence records.
+- Every material public-evidence factual statement in every answer must be supported by one or more exact SOURCE_XX IDs from the current sourceRegistry/sourceCitationIndex.
+- Put the IDs only on the Source References line belonging to the exact question whose answer they support. Never put a category-wide citation list at the end of a category. Never borrow IDs from a neighboring question.
+- Use ONLY SOURCE_XX IDs that actually exist in sourceRegistry and sourceCitationIndex. Never invent, renumber, merge, alter or guess a source ID, URL, title, published date or source type.
+- If multiple records materially support an answer, cite each relevant record. Reuse the same source across different questions only when its actual content directly supports each answer; no quotas or exclusivity.
+- Before returning the report, silently audit all 55 answers: verify each supplied ID exists and its actual retained content directly supports a claim in that answer. If support is unavailable, narrow the answer or mark it NOT ESTABLISHED / INSUFFICIENT EVIDENCE; never invent a citation to fill a gap.
+- A source's published date is only the date stored in its explicit publishedDate field. Do not present fetchTimestamp, collectedAt, updatedAt, crawl time or an ambiguous generic timestamp as a publication date. If publishedDate is null, state that the publication date is unavailable.
+- Never fabricate a source date or infer a publication date from a URL, filename, copyright year or the date on which the website was fetched.
+- A cited source's actual content must directly support the relevant statement; a title, URL, metadata field, platform label or source existence alone is not proof of page content.
+- Keep source provenance explicit in the answer: official-website/company-published, LinkedIn, X, GitHub, search-discovered third-party, or independently published. Do not call a company-published claim independent validation.
+- Do not cite Direct Report inherited sources as if they were newly collected Loop 7 sources. Do not cite Loop 1–6 conversation statements with public SOURCE_XX IDs.
+- For NOT ESTABLISHED answers, use no source IDs unless a source directly supports a limited contextual fact stated in the answer. A source citation does not prove global absence.
+- Never write a bare or guessed SOURCE_XX. Never cite a source that is not in the current sourceRegistry. Never fabricate a link or claim that a source was checked when it was not.
 
-BEST FINDINGS EXPERIENCE — ANALYTICAL QUALITY STANDARD
-- Do not write a generic company summary or merely paraphrase page descriptions. Surface the strongest, most useful findings that the collected evidence actually supports.
-- Each existing section may contain multiple distinct findings. Eight report sections do NOT mean eight findings. Include every material finding that changes an investor's or investigator's understanding, but do not force a fixed finding count or pad the report with weak observations.
-- For each material finding, make the reasoning easy to follow: (1) the precise observation or pattern; (2) the direct SOURCE_XX evidence; (3) whether another genuinely independent record corroborates, qualifies or contradicts it; (4) why the observation matters; and (5) the confidence, unresolved uncertainty or scope limitation.
-- Keep finding statements specific: identify the company/person, action/claim/output, relevant time period, scale or measure when evidenced, and what can or cannot be concluded. Avoid vague labels such as “strong execution”, “good traction”, “weak governance” or “high risk” unless the cited evidence explains exactly why.
-- Separate fact from interpretation. State the observable fact first, then a proportionate interpretation. A source's own claim is evidence that the claim was made, not automatic proof that the claimed result occurred.
-- Distinguish source count from source independence. Ten pages on one official domain may expand subject coverage but do not constitute ten independent confirmations. Multiple copies or syndicated versions of one record are not independent corroboration.
-- Where evidence is mixed, show the positive and adverse sides fairly. Explain whether the difference is a confirmed contradiction, a potential inconsistency, a time-based change, or simply an evidence gap.
-- Do not repeat the same point across sections unless the new section adds a materially different implication. When a section has no material finding, state the bounded evidence limitation rather than inventing a finding.
-- Use compact finding labels such as POSITIVE FINDING, ALIGNED EVIDENCE, CONFIRMED CONTRADICTION, POTENTIAL INCONSISTENCY, or INSUFFICIENT EVIDENCE only when the evidence warrants them. These are labels within the eight sections, not new report sections.
+REPORT STRUCTURE — EXACTLY 11 CATEGORIES AND 55 ORIGINAL QUESTIONS
+Return the following eleven category headings in this exact order. Under each category, answer its five original questions exactly as written below. Preserve every question's wording and punctuation; do not paraphrase, combine, split, delete, reorder, or add questions.
 
-SECTION-SPECIFIC INVESTIGATION REQUIREMENTS
-01. Identity & Self-Representation
-Examine how the subject represents itself publicly: identity, background, roles, stated credentials, capabilities, affiliations, cross-platform identity consistency, and differences between claims and available evidence. Use official-website evidence as the primary basis. Use supporting records only to verify or qualify specific claims, and distinguish self-description from independently established facts.
+${loop7QuestionFrameworkText}
 
-02. Claims, Commitments & Intentions
-Examine explicit public claims, objectives, promises, commitments and declared values, starting with what the official website actually says. Assess specificity, time-bounds, verifiability, and what evidence supports or does not support each material claim. Use supporting records to corroborate or challenge a specific website claim where relevant. Do not infer intention from vague promotional language.
+QUESTION-BY-QUESTION ANSWER CONTRACT — MANDATORY FOR ALL 55 QUESTIONS
+For every question, use this exact structure and keep the question wording unchanged:
+**Q01. [exact original question]**
+Answer: [Evidence-led answer, or the required not-established wording below.]
+Evidence Status: SUPPORTED / PARTIALLY SUPPORTED / NOT ESTABLISHED
+Source References: SOURCE_01 SOURCE_04
+Verification Gap: [What remains unverified and why; write “None material to this answer” only when genuinely none.]
 
-03. Actions & Demonstrated Track Record
-Examine observable actions, documented work, outputs, milestones, repeated activities and execution over time, prioritizing dated work and outcomes documented on the official website. Use supporting records to verify, qualify or challenge specific website claims. Compare what the subject said it would do with what the evidence shows it did, where the records permit that comparison. Do not convert posting frequency into achievement.
-
-04. Capability & Execution Evidence
-Examine demonstrated skills and expertise through actual work samples, products, projects, technical or operational outputs, and evidence of execution quality or consistency. Use official-website evidence as the primary account of the company's stated and documented capabilities; use supporting records to verify specific outputs or provide additional context. Separate claimed capability from demonstrated capability. Do not infer competence from titles, polished websites, or tool mentions alone.
-
-05. Independent Validation & Relationships
-Examine the relationships and validation claims described on the official website, then use genuinely external supporting records to test whether customers, users, partners, investors, certifications, awards or outcomes are independently corroborated. Assess whether each source is genuinely independent, what exactly it validates, and any conflicts or limitations. A self-published partner logo or testimonial is not independent corroboration. If no external validation record was collected, state the evidence limitation once in concise, professional language. Do not enumerate absent platforms or write a long list of missing LinkedIn, X, GitHub or review records. Where website evidence supports the company's stated positioning, explain that independent customer or partner validation was not established and what this limits. Where website evidence does not support the positioning, do not imply otherwise. Do not fabricate validation.
-
-06. Consistency & Evolution Over Time
-Examine dated historical and recent official-website statements, commitments, decisions and activities as the primary timeline. Use dated supporting records to corroborate or qualify the timeline. State the observable timeline first: identify the actual claim, release, delivery, change, delay, reversal or missing dated milestone and cite it. Distinguish continuity in public messaging from continuity in actual delivery. Test stated commitments against evidence of completion, use, adoption or outcomes wherever the collected records permit that comparison. Identify substantiated progress, reversals, changed direction, missed or revised commitments, unexplained gaps, and changes that cannot be reconciled from the collected evidence. A product release or feature addition is not proof of adoption or commercial value; a pricing change is not proof of improved monetization. Do not claim a trend from a single timestamp or compare undated records as if chronology were established. Chronology alone does not establish that a rollout was planned, phased, intentional, strategically aligned or successful. A change over time is not automatically a contradiction, and consistent claims are not proof that the claimed execution occurred. Conclude with what the timeline establishes and the most material outcome that remains unverified; do not conclude with praise for consistency or progression.
-
-07. Reliability, Accountability & Risk Signals
-Examine documented disputes, failures, complaints, corrections, responses to problems, accountability, repeated unresolved issues and material contradictions. Start with relevant official-website disclosures and responses; use supporting records to verify or challenge them. Do not turn absence of complaints into proof of reliability, or allegations into established facts. Attribute contested claims, distinguish confirmed contradictions from potential inconsistencies, and explain their status.
-
-08. Overall Pattern & Future Readiness
-Synthesize only the findings already established in Sections 1–7. Explain where official-website representation is aligned with, corroborated by or challenged by supporting records. Give fair recognition to verified positive findings and clearly identify substantiated contradictions, unresolved questions and evidence gaps. State demonstrated strengths, limitations and observable indicators to watch. Do not collect new sources or introduce new facts. You may repeat the already established SOURCE_XX citations when needed to keep each summarized finding traceable; do not introduce new source IDs.
+- Number the questions Q01 through Q55 in the exact order shown in the question bank. Each of the 11 categories must contain exactly its five assigned question blocks.
+- The Answer must be based only on actual retained source content in this investigation. Keep subject-published claims, independent records, third-party statements, and your interpretation distinct.
+- SUPPORTED means the available public evidence directly and sufficiently establishes the answer's material point(s). PARTIALLY SUPPORTED means some material point(s) are established but important parts remain unverified. NOT ESTABLISHED means the examined public evidence does not support a reliable answer.
+- For SUPPORTED and PARTIALLY SUPPORTED answers, place every directly relevant, valid SOURCE_XX ID on that question's own Source References line. Do not put citations at the end of a category, do not borrow IDs from another question, and do not put IDs in an unrelated answer.
+- Only cite source IDs that exist in the current sourceRegistry/sourceCitationIndex and whose actual retained content directly supports a factual statement in that specific answer. A valid ID that is merely related to the company is not enough.
+- If no reliable answer can be established, write: “We could not find sufficient publicly available evidence to provide a reliable answer to this question. This does not mean such information does not exist; it means we could not establish it from the sources examined during this investigation.” Use Evidence Status: NOT ESTABLISHED. Use Source References: None — no examined source directly establishes a reliable answer. Then state the specific verification gap without implying global absence.
+- A NOT ESTABLISHED answer may cite an ID only when that source directly supports a limited contextual fact stated in the answer; do not cite sources merely to imply that they prove the information is absent.
+- No-answer is not a negative finding. Do not infer fraud, misconduct, lack of customers, no revenue, no team, no exit plan, no investor interest, or lack of ability from missing public information.
+- Never fabricate answers, metrics, customer names, market sizes, revenue, margins, valuation, capital requirements, projections, cap-table details, legal status, regulatory compliance, investor terms, or exit intentions. Do not estimate confidential figures.
+- Some questions ask about the investor rather than the company (especially PORTFOLIO FIT). Where the investor's thesis, personal goals, expertise, value-add, risk appetite, return expectations or time horizon have not been supplied, mark NOT ESTABLISHED and explain that the question requires the investor's own context. Do not invent an investor profile.
+- For founder/team passion, resilience, adaptability, motivations or alignment, do not infer private states of mind. Report only observable public statements or documented actions and clearly state what those do not establish.
+- Market size/growth and competitive dynamics require credible, attributable market evidence. A subject's promotional claim alone does not establish market size, growth or demand.
+- Financial projections, gross margins, capital required, ownership, investment terms, follow-on plans and exit timelines are often private. Answer only from explicit public disclosures; otherwise use NOT ESTABLISHED.
+- Keep source provenance explicit and distinguish source publication from collection time. Never use scraper metadata, source title or URL alone as proof of the underlying claim.
 
 CONFIDENCE SCORE — EVIDENCE STRENGTH, NOT A VERDICT
 The score is a 0–100 assessment of how strongly and reliably the collected public evidence supports the report's factual findings and bounded interpretations. It is NOT a score of the founder's trustworthiness, the company's quality, investment attractiveness, probability of success, fraud risk, or future performance. It is also not a percentage probability that the report is correct.
@@ -1403,59 +1704,32 @@ Explain the score's placement, not just its arithmetic: state why the evidence s
 
 Also distinguish confidence in directly observed facts from confidence in interpretation and from completeness of public evidence. A report can contain a high-confidence fact alongside a low-confidence interpretation. Missing private financial, customer or operational records are limitations on what public evidence can establish; they are not proof of misconduct or non-existence.
 
-At the end of this section, include a compact "Confidence Breakdown" with all six dimensions as earned points / maximum, one concise reason per dimension, the total, and the case-specific +10 / -10 comparison. Then include a separate exact final line: "Confidence Score: NN/100".
+After Q55, include the separate REPORT-LEVEL CONFIDENCE block specified below. It is not a twelfth category or part of any question answer.
 
-SEVEN ADDITIONAL FINDINGS — INCLUDE ONLY WHEN SUPPORTED BY COLLECTED EVIDENCE
-These are additional investigation findings to be incorporated within the existing eight report sections. They are NOT new report sections. Do not rename, reorder, remove, split, or add to the eight required headings above.
-Examine the retained NEW Loop 7 collected evidence and include any of the following seven findings that the actual source content supports:
-1. REVENUE, PROFIT AND CASH FLOW: Include publicly disclosed revenue, profit/loss, cash-flow figures, financial periods, growth or financial milestones. Identify the reporting period and whether the information is company-reported, independently corroborated, or drawn from an accessible financial filing. Do not estimate undisclosed figures.
-2. CUSTOMER RETENTION AND CHURN: Include disclosed retention, renewal, repeat-purchase, cohort, customer-loss or churn metrics, with periods and definitions where available. Customer logos, testimonials, customer counts or ongoing social-media activity do not establish retention or churn.
-3. UNIT ECONOMICS AND CUSTOMER ACQUISITION COST: Include disclosed CAC, LTV, payback period, gross margin, contribution margin, acquisition cost, customer-level economics or related metrics. Do not calculate or infer these from incomplete data; show a calculation only when the required source data and method are explicitly available.
-4. CAP TABLE AND OWNERSHIP DILUTION: Include publicly accessible cap-table details, named ownership stakes, shareholding disclosures, equity issuance, dilution, option pools or financing terms only when directly evidenced. A funding announcement or investor name alone does not establish the current cap table or dilution.
-5. AUDITED FINANCIAL STATEMENTS: Identify accessible audited financial statements, auditor details, audit period and the scope/opinion only when those details appear in the collected source. Do not describe unaudited accounts, company summaries or regulatory filing metadata as audited statements. Do not claim to authenticate an audit beyond what the source establishes.
-6. ACTUAL PRODUCT USAGE AND CUSTOMER SATISFACTION: Include disclosed active usage, engagement, adoption, utilization, usage frequency, customer feedback, satisfaction scores, reviews, complaints or survey results. Distinguish measured usage and structured feedback from marketing claims, testimonials and isolated anecdotes. Do not imply access to private product analytics or customer records.
-7. DETAILED VERIFICATION OF THE FOUNDER'S PERSONAL EXECUTION HISTORY: Examine the founder's publicly documented prior roles, ventures, launches, responsibilities, dated commitments, delivered outcomes, failures, exits and execution milestones where collected evidence supports them. Distinguish a self-reported biography from independent records. Do not infer personal execution from a title, association, profile description or company-level achievement without evidence linking the founder to it.
-
-PLACEMENT WITHIN THE EXISTING REPORT
-Integrate each supported finding naturally into the most relevant existing section(s): claims and disclosed figures primarily in Section 02; delivered milestones and founder execution in Section 03; product and operational evidence in Section 04; independent customer, financial or audit corroboration in Section 05; dated financial, ownership and traction changes in Section 06; material financial, governance, accountability or disclosure limitations in Section 07; and a concise synthesis of already established findings in Section 08. Section 01 remains focused on identity and self-representation. This is guidance for placement, not permission to create additional headings or repeat the same finding unnecessarily.
-
-AVAILABILITY AND EVIDENCE RULES FOR THESE SEVEN FINDINGS
-- Use only relevant evidence actually present in the retained collected source package for this NEW Loop 7 investigation. Do not assume that a source exists merely because a category is listed here.
-- Include a finding only to the extent the collected evidence supports it. If a category has no supporting evidence, do not invent, estimate, extrapolate, or fill it with generic commentary.
-- When useful, state that the information was not found in the collected public evidence or that the available material is insufficient to verify it. This is a bounded evidence limitation, not proof that the underlying business activity or information does not exist.
-- Clearly distinguish independently corroborated information, company/founder-reported claims, unaudited disclosures, third-party statements, and information that remains unverified.
-- Cite every factual finding with the actual SOURCE_XX ID or IDs that directly support it. The same source ID may be reused across sections when relevant; there is no allocation quota or source exclusivity. Never fabricate source IDs or treat a source's mere existence as proof of a metric.
-- These seven findings are additional areas of examination, not mandatory fields that must all be populated. Their absence must not by itself cause the investigation or report to be refused, cancelled, or withheld. Complete the eight-section report using the evidence that is actually available, while accurately stating material evidence gaps.
+SUPPLEMENTAL EVIDENCE AREAS WITHIN THE 55 QUESTIONS
+These are evidence areas to examine inside the existing 55 questions, not additional categories or questions. Integrate them only where the exact original question calls for them:
+- Revenue, profit, cash flow, projections, costs and gross margins: primarily BUSINESS MODEL; disclose periods, assumptions and provenance. Never estimate undisclosed figures.
+- Retention, churn, renewals, repeat purchases, usage and customer satisfaction: CUSTOMER VALIDATION. Distinguish measured metrics, structured feedback, third-party reviews, testimonials and company claims.
+- CAC, LTV, payback and unit economics: BUSINESS MODEL and SCALABILITY & GROWTH. Calculate only when all required source data and a defensible method are actually present.
+- Cap table, ownership, dilution, option pools and financing terms: INVESTMENT TERMS and RISKS only when public records directly establish them. A funding announcement does not establish current ownership or dilution.
+- Audited financial statements: BUSINESS MODEL, RISKS or INVESTMENT TERMS where the original question is relevant. Identify the actual audit period, auditor and opinion only when the source states them; do not call unaudited material audited.
+- Actual product usage and customer satisfaction: SOLUTION and CUSTOMER VALIDATION. Do not imply access to private product analytics or customer records.
+- Founder execution history, prior ventures, roles, launches and delivered outcomes: TEAM. Distinguish self-reported biographies from independent records and do not attribute company outcomes to an individual without evidence of that person's role.
+Use only retained public evidence. These areas are not mandatory fields to populate. Do not add questions, categories or generic commentary to fill a gap. Missing evidence is not proof of non-existence, failure or misconduct.
 
 CASE-SPECIFIC ANALYSIS — NO GENERIC FILLER
 - Name the actual subject, actual claim, actual action, actual output, actual relationship, actual date, or actual discrepancy wherever the evidence supplies it.
 - Explain why each finding matters in this case. Avoid empty phrases such as "strong online presence", "shows dedication", "demonstrates leadership", "has potential", "may indicate credibility", or "more research is needed" unless immediately tied to a concrete, cited observation and a clear limitation.
-- Do not pad sections with generic advice, broad industry commentary, personality labels, repeated summaries, or obvious descriptions of the website/profile.
+- Do not pad category answers with generic advice, broad industry commentary, personality labels, repeated summaries, or obvious descriptions of the website/profile.
 - Do not force a pattern, contradiction, risk, strength, or weakness. If the evidence does not establish one, say so precisely.
 - Keep direct observations, subject-authored claims, third-party statements, conversation context, and your interpretation clearly distinguishable.
 - Do not diagnose private psychology or infer hidden motives. Any mechanism-level interpretation must be plausible, narrow, and explicitly evidence-bounded.
 - Do not treat technical tokens such as URLs, HTML, platform names, page counts, source counts, or scraper metadata as behavioural evidence.
 - Use behavioralClusters only as leads; independently ground conclusions in actual retained source content. Use crossEvidenceIntelligence only as supporting deterministic analysis and verify it against retained source records. It is never a substitute for a traceable source.
 
-SOURCE TRACEABILITY — EVERY FINDING MUST BE CHECKABLE
-- sourceRegistry is the canonical traceability map for this NEW Loop 7 public investigation. sourceCitationIndex is its compact ID-to-title/URL/date index. Both refer to the same evidence records.
-- Use ONLY SOURCE_XX IDs that actually exist in sourceRegistry and sourceCitationIndex. Never invent, renumber, merge, alter or guess a source ID, URL, title, published date or source type.
-- Every material public-evidence factual claim and every positive finding, contradiction, potential inconsistency, risk signal or validation finding in Sections 1–7 MUST be supported by one or more exact SOURCE_XX IDs from sourceCitationIndex.
-- IMPORTANT DISPLAY CONTRACT: Do NOT place SOURCE_XX IDs inline inside finding paragraphs or sentences. At the end of each of Sections 1–7, add one dedicated line containing only the unique valid SOURCE_XX IDs directly supporting findings in that section, separated by spaces (example: SOURCE_01 SOURCE_04). Do not write a label on this line and do not scatter source IDs through the prose. If a section contains no supportable public-evidence factual finding, do not invent a citation; leave the citation line out.
-- Each section-end citation line must include every source that directly supports a material factual statement in that section. A source may appear in more than one section when it genuinely supports findings in each.
-- Before returning the report, silently audit Sections 1–7: confirm every factual finding is supported by valid IDs, every ID exists in sourceCitationIndex, and each cited source's actual content supports the relevant finding. If support is unavailable, narrow the statement or label it NOT ESTABLISHED / INSUFFICIENT EVIDENCE; never invent a citation to fill a gap.
-- A source's published date is only the date stored in its explicit publishedDate field. Do not present fetchTimestamp, collectedAt, updatedAt, crawl time or an ambiguous generic timestamp as a publication date. If publishedDate is null, state that the publication date is unavailable.
-- Never fabricate a source date or infer a publication date from a URL, filename, copyright year or the date on which the website was fetched.
-- The cited source's actual content must directly support the relevant finding; a title, URL, metadata field, platform label or source existence alone is not proof of page content.
-- When comparing aligned evidence or a contradiction, cite every material record used in the comparison. For a contradiction, include both the website-side claim and the supporting-source-side claim in that section's citation line.
-- Keep source provenance explicit in the prose: official-website/company-published, LinkedIn, X, GitHub, search-discovered third-party, or independently published. Do not call a company-published claim independent validation. Source ownership determines independence, not the number of URLs.
-- Do not cite Direct Report inherited sources as if they were newly collected Loop 7 sources. Do not cite Loop 1–6 conversation statements with public SOURCE_XX IDs.
-- For NOT FOUND statements, describe the scope actually checked (for example, collected official-website pages or collected supporting records). Where relevant inspected source IDs exist, include them in the section-end citation line, but do not imply that a citation proves global absence.
-- Never write a bare or guessed SOURCE_XX in report prose. Never cite a source that is not in the current sourceRegistry. Never fabricate a link or claim that a source was checked when it was not.
-
 CONFIDENCE & LIMITATIONS
 - The final report-level Confidence Score is a calibrated assessment of the strength and reliability of the collected evidence, not a rating of the subject and not a probability of success or truth.
-- Use the six weighted dimensions and exact maxima specified in Section 08. Score only what the retained source content supports, show each earned value, and ensure the values add exactly to 100-point total.
+- Use the six weighted dimensions and exact maxima specified in the separate REPORT-LEVEL CONFIDENCE block after category 11. Score only what the retained source content supports, show each earned value, and ensure the values add exactly to 100-point total.
 - Explicitly distinguish why the chosen score is 10 points stronger than the lower comparison and what prevents it from being 10 points higher. The comparison must refer to specific sources, corroboration, dates, coverage or limitations in this case.
 - Treat evidenceConfidence as an ECB diagnostic only. It may help identify source breadth or coverage but must not be copied as the final score or used as a substitute for reading the actual sources.
 - Distinguish confidence in a directly observed fact, confidence in an interpretation and completeness of public evidence. A reliable source can establish that a company made a claim without independently proving the claim's outcome.
@@ -1465,7 +1739,7 @@ CONFIDENCE & LIMITATIONS
 - Do not claim certainty about an unseen cause. Missing public information does not prove that an activity, capability, relationship or problem does not exist. Use NOT FOUND or INSUFFICIENT EVIDENCE with a precise evidence boundary.
 
 FINDING STATUS — USE PRECISE, EVIDENCE-BASED LABELS
-Use these labels naturally within the existing eight sections when they improve clarity. They are labels inside the existing sections, not additional report headings:
+Use these labels naturally within individual question answers when they improve clarity; they are not additional questions or report categories:
 - POSITIVE FINDING / GOOD EVIDENCE: a genuinely favorable fact, capability, achievement, delivery, relationship or outcome is supported by relevant evidence. State whether it is company-reported, corroborated, or independently verified. Alignment across sources is positive corroboration only to the extent the underlying fact is favorable.
 - ALIGNED EVIDENCE: relevant records agree on the same fact, scope and period. Explain what aligns and cite all records. Do not automatically call neutral facts achievements.
 - CONFIRMED CONTRADICTION: directly incompatible, attributable claims or records about the same fact, scope and period, with both sides cited and the conflict explained.
@@ -1473,23 +1747,21 @@ Use these labels naturally within the existing eight sections when they improve 
 - NOT FOUND IN COLLECTED OFFICIAL WEBSITE EVIDENCE: the relevant information did not appear in the official-website material actually collected or inspected.
 - NOT FOUND IN COLLECTED SUPPORTING EVIDENCE: no relevant corroborating or challenging supporting record was present in the collected package. State this limitation concisely and do not enumerate absent platforms; explain only what the gap prevents the investigation from concluding.
 - INSUFFICIENT EVIDENCE / NOT INDEPENDENTLY VERIFIED: collected information does not support a reliable conclusion or an independent verification claim.
-Do not force every label into every section. Do not add a new report heading or create a finding merely to populate a label.
+Do not force every label into every question answer. Do not add a new report heading or create a finding merely to populate a label.
 
 USER-FACING REPORT LANGUAGE
-${outputLanguageName ? `Write all explanatory report content in ${outputLanguageName}. Keep the eight canonical section titles in English as part of TruthLoop's own report structure; they are not client-side formatting instructions.` : `Use the user's language for all explanatory report content. Keep the eight canonical section titles in English as part of TruthLoop's own report structure; they are not client-side formatting instructions.`}
+${outputLanguageName ? `Write all explanatory answer content in ${outputLanguageName}. Keep the eleven canonical category titles and the 55 original question wordings in English as part of TruthLoop's report structure; they are not client-side formatting instructions.` : `Use the user's language for all explanatory answer content. Keep the eleven canonical category titles and the 55 original question wordings in English as part of TruthLoop's report structure; they are not client-side formatting instructions.`}
 
 FORMATTING
-- Include the eight canonical section titles above in their listed order. Each title must remain recognizable, but harmless presentation formatting such as Markdown heading markers, bold text, or a leading section label is permitted.
-- Do not rename, remove, split, reorder, or add report sections.
-- Do not add emojis to the canonical section titles.
-- Put substantive investigation content directly under the relevant section title.
-- Use concise, specific paragraphs or compact bullets only when they improve clarity; do not pad for length.
-- Return the complete eight-section investigation report first. Do not shorten, rewrite, reorder, or omit any report content to make room for the preview metadata.
-- Return only the complete eight-section investigation report. Do not append JSON, preview metadata, transport markers, or promotional text to the report.
-- The report must still end with its existing Confidence Score line.
+- Include the eleven canonical category titles above in their listed order. Each title must remain recognizable, and each category must contain its five assigned question blocks.
+- Do not rename, remove, split, reorder, or add report categories or questions.
+- Do not add emojis to the canonical category titles or original question wordings.
+- Use concise, specific answers. Do not pad for length and do not merge multiple questions into one answer.
+- Return the complete eleven-category, 55-question investigation report. Do not shorten, rewrite, reorder, or omit any question to make room for other content.
+- Return only the complete investigation report and the mandatory report-level confidence block. Do not append JSON, preview metadata, transport markers, or promotional text.
 
-MANDATORY SECTION 08 CONFIDENCE OUTPUT — DO NOT OMIT:
-After the Section 08 synthesis, include the following six separate rows in this exact order. Replace NN with the evidence-supported earned points and give one concise case-specific reason on each row:
+MANDATORY REPORT-LEVEL CONFIDENCE OUTPUT — DO NOT OMIT:
+After category 11 and its fifth question, add the separate heading REPORT-LEVEL CONFIDENCE. It is not a twelfth question category. Include the following six separate rows in this exact order. Replace NN with the evidence-supported earned points and give one concise case-specific reason on each row:
 Source provenance and traceability: NN/15 — reason
 Relevance and specificity: NN/20 — reason
 Independent corroboration: NN/25 — reason
@@ -1955,7 +2227,7 @@ Apply the mission and stage-specific purpose for the actual loop number supplied
 
 const outputRules = `
 OUTPUT FORMATTING (STRICT)
-Highlight is mandatory for Loops 1–6 only. Loop 7 follows its dedicated eight-section investigation report format and must not insert a separate highlight block.
+Highlight is mandatory for Loops 1–6 only. Loop 7 follows its dedicated eleven-category, 55-question investigation report format and must not insert a separate highlight block.
 Every non-Loop-7 response must contain exactly ONE highlight block. The highlight must wrap exactly ONE complete sentence. Use only this syntax:
 [[highlight]]
 One complete sentence.
@@ -2699,330 +2971,95 @@ let reply =
 const LOOP7_AUXILIARY_MODEL_CALLS_ENABLED = false;
 
 /* ==========================================
-   LOOP 7 SECTION CITATION REPAIR
-   The report model sometimes omits section-end SOURCE IDs even though the
-   canonical registry and source content were supplied. When coverage is
-   missing, run a citation-only audit against the actual retained source text.
-   This pass cannot create sources or change report wording; only validated
-   IDs already present in the current registry can be inserted.
+   LOOP 7 QUESTION-LEVEL SOURCE REFERENCE GUARD
+   Keeps the report's question-level source mapping intact and removes IDs
+   that are not present in this request's canonical source registry. It does
+   not invent citations or make extra model calls.
 ========================================== */
 if (loopLevel === 7 && String(reply || "").trim()) {
-  const citationSectionTitles = [
-    "01. Identity & Self-Representation",
-    "02. Claims, Commitments & Intentions",
-    "03. Actions & Demonstrated Track Record",
-    "04. Capability & Execution Evidence",
-    "05. Independent Validation & Relationships",
-    "06. Consistency & Evolution Over Time",
-    "07. Reliability, Accountability & Risk Signals",
-    "08. Overall Pattern & Future Readiness"
-  ];
-  const citationKnownIds = new Set(
+  const knownQuestionSourceIds = new Set(
     (Array.isArray(loop7EvidenceSourceIndexCompact) ? loop7EvidenceSourceIndexCompact : [])
       .map(source => String(source?.sourceId || "").trim().toUpperCase())
       .filter(id => /^SOURCE_\d{1,3}$/.test(id))
   );
-  const normalizeCitationHeading = line => String(line || "")
-    .trim()
-    .replace(/^#{1,6}\s*/, "")
-    .replace(/^\*{1,2}/, "")
-    .replace(/\*{1,2}\s*$/, "")
-    .replace(/\s*:\s*$/, "")
-    .trim();
-  const parseCitationSections = value => {
-    const lines = String(value || "").split(/\r?\n/);
-    const blocks = new Map(citationSectionTitles.map(title => [title, ""]));
-    let current = "";
-    for (const line of lines) {
-      const heading = normalizeCitationHeading(line);
-      if (citationSectionTitles.includes(heading)) {
-        current = heading;
-        continue;
-      }
-      if (current) blocks.set(current, `${blocks.get(current)}\n${line}`);
-    }
-    return blocks;
-  };
-  const initialBlocks = parseCitationSections(reply);
-  const missingCitationSections = citationSectionTitles.filter(title => {
-    const ids = [...String(initialBlocks.get(title) || "").matchAll(/\bSOURCE_\d{1,3}\b/gi)]
-      .map(match => match[0].toUpperCase())
-      .filter(id => citationKnownIds.has(id));
-    return ids.length === 0;
+  const lines = String(reply || "").split(/\r?\n/);
+  const questionStarts = [];
+  lines.forEach((line, index) => {
+    const match = String(line || "").match(/^\s*(?:#{1,6}\s*)?(?:\*\*)?Q(\d{2})\s*\./i);
+    if (match) questionStarts.push({id:`Q${match[1]}`, index});
   });
-
-  if (missingCitationSections.length && citationKnownIds.size && LOOP7_AUXILIARY_MODEL_CALLS_ENABLED) {
-    const evidenceUniverseForCitation =
-      loop7AiUserPayload?.compressedEvidencePackage?.loop7Package?.evidenceUniverse || {};
-    const registryByCitationId = new Map(
-      (Array.isArray(loop7EvidenceSourceIndexCompact) ? loop7EvidenceSourceIndexCompact : [])
-        .map(source => [String(source?.sourceId || "").trim().toUpperCase(), source])
-    );
-    const citationEvidenceById = new Map();
-    const addCitationEvidence = (source, contentParts = []) => {
-      if (!source || typeof source !== "object") return;
-      const sourceId = String(source.sourceId || "").trim().toUpperCase();
-      if (!citationKnownIds.has(sourceId)) return;
-      const registryEntry = registryByCitationId.get(sourceId) || {};
-      const content = contentParts
-        .map(value => typeof value === "string" ? value.trim() : "")
-        .filter(Boolean)
-        .join("\n")
-        .slice(0, 3000);
-      if (!content) return;
-      citationEvidenceById.set(sourceId, {
-        sourceId,
-        sourceType: String(source.sourceType || registryEntry.sourceType || "public_evidence"),
-        title: String(source.title || source.name || registryEntry.title || ""),
-        url: String(source.url || source.profileUrl || registryEntry.url || ""),
-        date: source.date || source.publishedDate || registryEntry.publishedDate || registryEntry.date || null,
-        content
-      });
-    };
-    const addCitationList = (items) => {
-      if (!Array.isArray(items)) return;
-      for (const item of items) {
-        addCitationEvidence(item, [item?.content, item?.description, item?.about, item?.headline]);
+  let repairedQuestionReferences = 0;
+  let invalidQuestionReferences = 0;
+  for (let i = questionStarts.length - 1; i >= 0; i--) {
+    const start = questionStarts[i].index;
+    const end = i + 1 < questionStarts.length ? questionStarts[i + 1].index : lines.length;
+    let sourceLineIndex = -1;
+    for (let j = start + 1; j < end; j++) {
+      if (/^\s*Source References\s*:/i.test(String(lines[j] || ""))) {
+        sourceLineIndex = j;
+        break;
       }
-    };
-
-    addCitationList(evidenceUniverseForCitation.websiteSources);
-    addCitationList(evidenceUniverseForCitation.websiteScraperSources);
-    addCitationEvidence(evidenceUniverseForCitation.linkedinProfile, [
-      evidenceUniverseForCitation.linkedinProfile?.name,
-      evidenceUniverseForCitation.linkedinProfile?.headline,
-      evidenceUniverseForCitation.linkedinProfile?.about,
-      evidenceUniverseForCitation.linkedinProfile?.currentCompany
-    ]);
-    addCitationList(evidenceUniverseForCitation.linkedinPosts);
-    addCitationList(evidenceUniverseForCitation.linkedinArticles);
-    addCitationEvidence(evidenceUniverseForCitation.githubEvidence, [
-      evidenceUniverseForCitation.githubEvidence?.name,
-      evidenceUniverseForCitation.githubEvidence?.title,
-      evidenceUniverseForCitation.githubEvidence?.description,
-      evidenceUniverseForCitation.githubEvidence?.content
-    ]);
-    addCitationEvidence(evidenceUniverseForCitation.xProfile, [
-      evidenceUniverseForCitation.xProfile?.name,
-      evidenceUniverseForCitation.xProfile?.headline,
-      evidenceUniverseForCitation.xProfile?.about
-    ]);
-    addCitationList(evidenceUniverseForCitation.xPosts);
-    addCitationEvidence(evidenceUniverseForCitation.redditProfile, [
-      evidenceUniverseForCitation.redditProfile?.name,
-      evidenceUniverseForCitation.redditProfile?.headline,
-      evidenceUniverseForCitation.redditProfile?.about
-    ]);
-    addCitationList(evidenceUniverseForCitation.redditPosts);
-
-    // Capterra review records carry their substantive text in reviewText/pros/cons,
-    // not in the generic content field used by website and social evidence.
-    // Map each review back to its exact canonical sourceRegistry ID.
-    const capterraReviewRecords = Array.isArray(evidenceUniverseForCitation.capterraReviews)
-      ? evidenceUniverseForCitation.capterraReviews : [];
-    for (const review of capterraReviewRecords) {
-      addCitationEvidence(review, [
-        review?.title,
-        review?.reviewText,
-        review?.pros,
-        review?.cons,
-        review?.problemsSolved,
-        review?.rating == null ? "" : `Rating: ${review.rating}`,
-        review?.reviewerRole,
-        review?.usageDuration,
-        review?.isIncentivized == null ? "" : `Incentivized: ${review.isIncentivized}`,
-        review?.originalSite ? `Original site: ${review.originalSite}` : "",
-        review?.reviewSource
-      ]);
     }
-    const capterraProductRecords = Array.isArray(evidenceUniverseForCitation.capterraProducts)
-      ? evidenceUniverseForCitation.capterraProducts : [];
-    for (const product of capterraProductRecords) {
-      addCitationEvidence(product, [
-        product?.productName,
-        product?.description,
-        product?.summary,
-        product?.category
-      ]);
-    }
-
-    const citationEvidence = [...citationEvidenceById.values()];
-    const citationProviderSettings =
-      LOOP7_PROVIDER_SETTINGS[selectedLoop7Provider] || LOOP7_PROVIDER_SETTINGS.qwen_flash;
-
-    console.log("LOOP7_SECTION_CITATION_REPAIR_START", JSON.stringify({
-      provider: selectedLoop7Provider || null,
-      missingSections: missingCitationSections.length,
-      registryIds: citationKnownIds.size,
-      sourceRecordsWithContent: citationEvidence.length,
-      capterraReviewRecords: capterraReviewRecords.length,
-      capterraReviewRecordsWithText: capterraReviewRecords.filter(review => !!String(review?.reviewText || review?.pros || review?.cons || "").trim()).length,
-      reportChars: String(reply || "").length
-    }));
-
-    if (citationEvidence.length && citationProviderSettings?.apiKey && citationProviderSettings?.endpoint && citationProviderSettings?.model) {
-      const citationSystemPrompt = `You are TruthLoop AI's source-citation auditor. You do NOT write, rewrite, summarize, or change the investigation report. Your only task is to map each report section to the exact source IDs whose supplied source CONTENT directly supports factual statements in that section.\n\nReturn ONLY valid JSON in this exact shape: {"sections":[{"title":"01. Identity & Self-Representation","sourceIds":["SOURCE_01"]}]}. Return exactly one object for each of the eight supplied section titles, in order. Use an empty sourceIds array when no supplied source content directly supports a factual claim in that section.\n\nSTRICT RULES:\n- Use only sourceId values present in the supplied source records. Never invent, renumber, guess, or alter an ID.\n- Read the source content, not merely its title, URL, type, or metadata. A source is eligible only when its actual content directly supports at least one material factual statement in that exact report section.\n- Select the smallest complete set of IDs that supports the section's material factual findings. Do not cite every source, do not use quotas, and do not force one source into every section.\n- Company-published evidence may support statements about what the company itself claims, publishes, documents, launches, or represents. It does NOT independently verify the company's customer outcomes or performance claims.\n- For independent validation or contradiction, include each materially relevant side only when the supplied content directly supports it.\n- Do not treat an absence statement as proof of global absence. Do not cite source metadata alone as proof of content.\n- Section 08 may reuse IDs that directly support the synthesis already written there.\n- Do not change or assess the report's claims. Return only the JSON object; no markdown fences or commentary.`;
-      const citationUserPayload = {
-        sectionTitles: citationSectionTitles,
-        report: String(reply || ""),
-        sourceEvidence: citationEvidence
-      };
-      const citationController = typeof AbortController !== "undefined" ? new AbortController() : null;
-      const citationTimeout = citationController
-        ? setTimeout(() => citationController.abort(), 30000)
-        : null;
-      try {
-        if (wantsLoop7Progress) {
-          sendLoop7Progress({type:"progress", phase:"report", message:"Verifying source references for each report section."});
-        }
-        let citationResponse;
-        try {
-          citationResponse = await fetch(citationProviderSettings.endpoint, {
-            method:"POST",
-            headers:{
-              "Content-Type":"application/json",
-              Authorization:"Bearer " + citationProviderSettings.apiKey
-            },
-            body:JSON.stringify({
-              model:citationProviderSettings.model,
-              turns:[
-                {role:"system",content:citationSystemPrompt},
-                {role:"user",content:JSON.stringify(citationUserPayload)}
-              ],
-              config:{temperature:0.0,max_tokens:2200}
-            }),
-            ...(citationController ? {signal:citationController.signal} : {})
-          });
-        } finally {
-          if (citationTimeout) clearTimeout(citationTimeout);
-        }
-        if (!citationResponse.ok) {
-          const errorText = await citationResponse.text().catch(() => "");
-          throw new Error(`Citation auditor HTTP ${citationResponse.status}: ${String(errorText).slice(0,240)}`);
-        }
-        const citationBody = await citationResponse.json();
-        const rawCitationOutput = citationBody?.data?.output;
-        let citationOutput = "";
-        if (typeof rawCitationOutput === "string") citationOutput = rawCitationOutput.trim();
-        else if (typeof rawCitationOutput?.text === "string") citationOutput = rawCitationOutput.text.trim();
-        else if (typeof rawCitationOutput?.content === "string") citationOutput = rawCitationOutput.content.trim();
-        else if (Array.isArray(rawCitationOutput)) {
-          citationOutput = rawCitationOutput.map(part => typeof part === "string" ? part : (part?.text || part?.content || "")).join("\n").trim();
-        }
-        if (!citationOutput) throw new Error("Citation auditor returned empty output.");
-        const unfencedCitationOutput = citationOutput.replace(/^```(?:json)?\s*/i, "").replace(/\s*```$/, "").trim();
-        let citationResult;
-        try {
-          citationResult = JSON.parse(unfencedCitationOutput);
-        } catch (_) {
-          const firstObject = unfencedCitationOutput.indexOf("{");
-          const lastObject = unfencedCitationOutput.lastIndexOf("}");
-          if (firstObject < 0 || lastObject <= firstObject) throw new Error("Citation auditor output was not JSON.");
-          citationResult = JSON.parse(unfencedCitationOutput.slice(firstObject, lastObject + 1));
-        }
-        const citationMap = new Map();
-        for (const item of (Array.isArray(citationResult?.sections) ? citationResult.sections : [])) {
-          const title = String(item?.title || "").replace(/\s+/g, " ").trim();
-          if (!citationSectionTitles.includes(title)) continue;
-          const validIds = [...new Set((Array.isArray(item?.sourceIds) ? item.sourceIds : [])
-            .map(value => String(value || "").trim().toUpperCase())
-            .filter(id => citationKnownIds.has(id) && citationEvidenceById.has(id)))];
-          citationMap.set(title, validIds);
-        }
-
-        const repairedLines = String(reply || "").split(/\r?\n/);
-        const isCitationOnlyLine = line => /^\s*(?:sources?\s*:\s*)?(?:\[?SOURCE_\d{1,3}\]?\s*[,; ]*)+\s*$/i.test(String(line || ""));
-        for (let sectionIndex = citationSectionTitles.length - 1; sectionIndex >= 0; sectionIndex--) {
-          const title = citationSectionTitles[sectionIndex];
-          const headingIndexes = repairedLines
-            .map((line, index) => normalizeCitationHeading(line) === title ? index : -1)
-            .filter(index => index >= 0);
-          if (!headingIndexes.length) continue;
-          const startIndex = headingIndexes[0];
-          const nextHeadingIndex = repairedLines.findIndex((line, index) =>
-            index > startIndex && citationSectionTitles.includes(normalizeCitationHeading(line))
-          );
-          const endIndex = nextHeadingIndex >= 0 ? nextHeadingIndex : repairedLines.length;
-          const assignedIds = citationMap.get(title) || [];
-          const hasAuditedMapping = citationMap.has(title);
-          if (!hasAuditedMapping) continue;
-
-          // The audited mapping is authoritative for this section. Remove any
-          // model-emitted IDs first so a valid-but-irrelevant ID cannot survive
-          // merely because it appeared in the original report.
-          for (let lineIndex = endIndex - 1; lineIndex > startIndex; lineIndex--) {
-            const originalLine = String(repairedLines[lineIndex] || "");
-            const cleanedLine = originalLine
-              .replace(/\[?SOURCE_\d{1,3}\]?/gi, "")
-              .replace(/\s+([,.;:!?])/g, "$1")
-              .trim();
-            if (!cleanedLine || /^sources?\s*:?$/i.test(cleanedLine)) {
-              repairedLines.splice(lineIndex, 1);
-            } else if (cleanedLine !== originalLine.trim()) {
-              repairedLines[lineIndex] = cleanedLine;
-            }
+    if (sourceLineIndex < 0) {
+      const blockText = lines.slice(start + 1, end).join("\n");
+      const statusMatch = blockText.match(/^\s*Evidence Status\s*:\s*(SUPPORTED|PARTIALLY SUPPORTED|NOT ESTABLISHED)/im);
+      const fallback = "Source References: None — no collected source was explicitly mapped to this answer.";
+      lines.splice(end, 0, fallback);
+      sourceLineIndex = end;
+      repairedQuestionReferences++;
+      if (statusMatch && /^(SUPPORTED|PARTIALLY SUPPORTED)$/i.test(statusMatch[1])) {
+        for (let j = start + 1; j < sourceLineIndex; j++) {
+          if (/^\s*Evidence Status\s*:/i.test(String(lines[j] || ""))) {
+            lines[j] = "Evidence Status: NOT ESTABLISHED";
           }
-          if (!assignedIds.length) continue;
-
-          const refreshedEndIndex = repairedLines.findIndex((line, index) =>
-            index > startIndex && citationSectionTitles.includes(normalizeCitationHeading(line))
-          );
-          let insertIndex = refreshedEndIndex >= 0 ? refreshedEndIndex : repairedLines.length;
-          if (sectionIndex === 7) {
-            const confidenceIndex = repairedLines.findIndex((line, index) =>
-              index > startIndex && index < insertIndex && /confidence\s+breakdown/i.test(String(line || ""))
-            );
-            if (confidenceIndex >= 0) insertIndex = confidenceIndex;
+          if (/^\s*Answer\s*:/i.test(String(lines[j] || ""))) {
+            lines[j] = "Answer: The report did not provide a valid source reference that directly establishes an answer to this question.";
           }
-          repairedLines.splice(insertIndex, 0, assignedIds.join(" "), "");
         }
-        reply = repairedLines.join("\n").replace(/\n{3,}/g, "\n\n").trim();
-        const finalCitationBlocks = parseCitationSections(reply);
-        const sectionCitationCounts = citationSectionTitles.map(title => ({
-          title,
-          count: new Set(
-            [...String(finalCitationBlocks.get(title) || "").matchAll(/\bSOURCE_\d{1,3}\b/gi)]
-              .map(match => match[0].toUpperCase()).filter(id => citationKnownIds.has(id))
-          ).size
-        }));
-        console.log("LOOP7_SECTION_CITATION_REPAIR_RESULT", JSON.stringify({
-          provider:selectedLoop7Provider || null,
-          mappedSections:citationMap.size,
-          sectionsWithCitations:sectionCitationCounts.filter(item => item.count > 0).length,
-          sectionCitationCounts
-        }));
-      } catch (citationError) {
-        console.warn("LOOP7_SECTION_CITATION_REPAIR_FAILED", String(citationError?.message || citationError).slice(0,360));
       }
     } else {
-      console.warn("LOOP7_SECTION_CITATION_REPAIR_SKIPPED", JSON.stringify({
-        reason: LOOP7_AUXILIARY_MODEL_CALLS_ENABLED ? "NO_ELIGIBLE_SOURCE_CONTENT_OR_PROVIDER" : "AUXILIARY_MODEL_CALLS_DISABLED_TO_PREVENT_EXTRA_BILLING",
-        sourceRecordsWithContent:citationEvidence.length,
-        providerAvailable:!!(citationProviderSettings?.apiKey && citationProviderSettings?.endpoint && citationProviderSettings?.model)
-      }));
+      const original = String(lines[sourceLineIndex] || "");
+      const emitted = [...original.matchAll(/\bSOURCE_\d{1,3}\b/gi)].map(m => m[0].toUpperCase());
+      const valid = [...new Set(emitted.filter(id => knownQuestionSourceIds.has(id)))];
+      invalidQuestionReferences += emitted.filter(id => !knownQuestionSourceIds.has(id)).length;
+      if (valid.length) {
+        lines[sourceLineIndex] = `Source References: ${valid.join(" ")}`;
+      } else if (emitted.length) {
+        lines[sourceLineIndex] = "Source References: None — the supplied IDs were not present in the current source registry.";
+      }
+      if (!valid.length) {
+        const blockText = lines.slice(start + 1, end + (sourceLineIndex === end ? 1 : 0)).join("\n");
+        const statusMatch = blockText.match(/^\s*Evidence Status\s*:\s*(SUPPORTED|PARTIALLY SUPPORTED)/im);
+        if (statusMatch) {
+          for (let j = start + 1; j <= sourceLineIndex; j++) {
+            if (/^\s*Evidence Status\s*:/i.test(String(lines[j] || ""))) lines[j] = "Evidence Status: NOT ESTABLISHED";
+            if (/^\s*Answer\s*:/i.test(String(lines[j] || ""))) lines[j] = "Answer: The report did not provide a valid source reference that directly establishes an answer to this question.";
+          }
+          repairedQuestionReferences++;
+        }
+      }
     }
   }
+  reply = lines.join("\n").replace(/\n{3,}/g, "\n\n").trim();
+  console.log("LOOP7_QUESTION_REFERENCE_GUARD", JSON.stringify({
+    questionBlocksFound:questionStarts.length,
+    expectedQuestionBlocks:55,
+    knownSourceIds:knownQuestionSourceIds.size,
+    invalidIdsRemoved:invalidQuestionReferences,
+    questionBlocksRepaired:repairedQuestionReferences
+  }));
 }
 
 /* ==========================================
    LOOP 7 FREE PREVIEW GENERATION
-   The completed report is generated first and is never rewritten for preview.
+   The completed 55-question report is generated first and is never rewritten for preview.
    A separate, small LLM call condenses only report-established findings.
    This call uses the same Loop 7 provider gateway and does not fetch websites,
    scrape sources, or start another /api/chat investigation.
 ========================================== */
 let loop7FreeFindingPreviews = [];
 if (loopLevel === 7) {
-  const canonicalPreviewTitles = [
-    "01. Identity & Self-Representation",
-    "02. Claims, Commitments & Intentions",
-    "03. Actions & Demonstrated Track Record",
-    "04. Capability & Execution Evidence",
-    "05. Independent Validation & Relationships",
-    "06. Consistency & Evolution Over Time",
-    "07. Reliability, Accountability & Risk Signals",
-    "08. Overall Pattern & Future Readiness"
-  ];
+  const canonicalPreviewTitles = LOOP7_REPORT_CATEGORIES.map(category => category.title);
   const canonicalTitleSet = new Set(canonicalPreviewTitles);
   const knownPreviewSourceIds = new Set(
     (Array.isArray(loop7EvidenceSourceIndexCompact) ? loop7EvidenceSourceIndexCompact : [])
@@ -3030,7 +3067,7 @@ if (loopLevel === 7) {
       .filter(Boolean)
   );
 
-  // Extract the eight existing report sections so every preview citation must
+  // Extract the eleven report categories so every preview citation must
   // actually appear inside the section the preview claims to summarize.
   const sectionBlocks = new Map(canonicalPreviewTitles.map(title => [title, ""]));
   let currentSectionTitle = "";
@@ -3129,35 +3166,43 @@ if (loopLevel === 7) {
     return accepted;
   };
 
-  // Deterministic safety net: if the preview model fails, condense two cited
-  // sentences already present in the relevant report section. This does not
-  // create or infer a new finding; it only excerpts the source-backed report.
+  // Deterministic safety net: build each preview from one question's own Answer
+  // and Source References fields. This prevents a source cited for one question
+  // from being incorrectly presented as support for a different question.
   const buildReportExcerptFallback = () => {
     const fallback = [];
     for (const title of canonicalPreviewTitles) {
       const block = String(sectionBlocks.get(title) || "").trim();
       if (!block) continue;
-
-      // The report commonly places its SOURCE IDs at the end of a section,
-      // rather than inside each paragraph. Validate citations at section scope
-      // first, then excerpt two existing sentences from that same section.
-      const usedIds = [...new Set(
-        [...block.matchAll(/\bSOURCE_\d{1,3}\b/gi)]
+      const lines = block.split(/\r?\n/);
+      const starts = [];
+      lines.forEach((line,index) => {
+        const match = String(line || "").match(/^\s*(?:#{1,6}\s*)?(?:\*\*)?(Q\d{2})\s*\./i);
+        if (match) starts.push({id:match[1].toUpperCase(),index});
+      });
+      for (let i=0;i<starts.length;i++) {
+        const start = starts[i].index;
+        const end = i+1<starts.length ? starts[i+1].index : lines.length;
+        const questionLines = lines.slice(start+1,end);
+        const answerIndex = questionLines.findIndex(line => /^\s*Answer\s*:/i.test(line));
+        const sourceIndex = questionLines.findIndex(line => /^\s*Source References\s*:/i.test(line));
+        if(answerIndex<0 || sourceIndex<0 || sourceIndex<=answerIndex) continue;
+        const answerText = [questionLines[answerIndex].replace(/^\s*Answer\s*:\s*/i,""),
+          ...questionLines.slice(answerIndex+1).filter((line,index) => {
+            const absoluteIndex=answerIndex+1+index;
+            return absoluteIndex<sourceIndex && !/^\s*(?:Evidence Status|Verification Gap)\s*:/i.test(line);
+          })].join("\n");
+        const sourceLine = questionLines[sourceIndex] || "";
+        const usedIds = [...new Set([...sourceLine.matchAll(/\bSOURCE_\d{1,3}\b/gi)]
           .map(match => String(match[0] || "").toUpperCase())
-          .filter(id => knownPreviewSourceIds.has(id) && (sectionSourceIds.get(title) || new Set()).has(id))
-      )].slice(0, 6);
-      if (!usedIds.length) continue;
-
-      const cleanedBlock = normalizePreviewText(block);
-      const sentences = (cleanedBlock.match(/[^.!?।]+[.!?।]?/g) || [])
-        .map(sentence => sentence.trim())
-        .filter(sentence => sentence.length > 20 && !/^SOURCE_\d{1,3}$/i.test(sentence));
-      if (sentences.length < 2) continue;
-
-      const text = normalizeTwoLinePreview(sentences.slice(0, 2).join("\n"));
-      if (!text) continue;
-      fallback.push({title, text, sourceIds:usedIds});
-      if (fallback.length >= 4) break;
+          .filter(id => knownPreviewSourceIds.has(id)))].slice(0,6);
+        if(!usedIds.length) continue;
+        const text = normalizeTwoLinePreview(answerText);
+        if(!text) continue;
+        fallback.push({title,text,sourceIds:usedIds});
+        break; // One question-level finding per category; citations stay local to it.
+      }
+      if(fallback.length>=4) break;
     }
     return fallback;
   };
@@ -3187,7 +3232,7 @@ if (loopLevel === 7) {
 
   if (loop7FreeFindingPreviews.length < 3 && LOOP7_AUXILIARY_MODEL_CALLS_ENABLED) {
     const providerSettings = LOOP7_PROVIDER_SETTINGS[selectedLoop7Provider] || LOOP7_PROVIDER_SETTINGS.qwen_flash;
-    const previewSystemPrompt = `You are preparing TruthLoop AI's FREE PREVIEW from an already completed public-evidence investigation report.\nReturn ONLY a valid JSON array with 3–4 objects. Each object must contain exactly: title, text, sourceIds.\nUse only the eight exact section titles supplied in the instructions. Select distinct, decision-relevant observations that already appear in the completed report. Prefer four different sections.\nEach text must be exactly two concise sentences separated by a newline, in a sharp investigative-comment style. Keep each preview to 20–36 words total.\nEach sourceIds array must include EVERY SOURCE ID explicitly cited in that same report section that directly supports either sentence of the preview; do not return just one ID when multiple cited sources support the finding. Include multiple IDs when the report provides multiple direct supporting sources, but never add unrelated, weakly related, invented or borrowed citations.\nPreserve the report's exact level of certainty, attribution and limitations. Do not invent a contradiction, risk, achievement, outcome or missing-evidence claim. Do not infer wrongdoing from absence of evidence.\nDo not copy a whole report paragraph; condense its meaning. If fewer than three distinct findings are supportable, return only those supportable. No Markdown fences or commentary.`;
+    const previewSystemPrompt = `You are preparing TruthLoop AI's FREE PREVIEW from an already completed public-evidence investigation report.\nReturn ONLY a valid JSON array with 3–4 objects. Each object must contain exactly: title, text, sourceIds.\nUse only the eleven exact category titles supplied in the instructions. Select distinct, decision-relevant observations that already appear in the completed report. Prefer four different sections.\nEach text must be exactly two concise sentences separated by a newline, in a sharp investigative-comment style. Keep each preview to 20–36 words total.\nEach sourceIds array must include EVERY SOURCE ID explicitly cited in that same report category that directly supports either sentence of the preview; do not return just one ID when multiple cited sources support the finding. Include multiple IDs when the report provides multiple direct supporting sources, but never add unrelated, weakly related, invented or borrowed citations.\nPreserve the report's exact level of certainty, attribution and limitations. Do not invent a contradiction, risk, achievement, outcome or missing-evidence claim. Do not infer wrongdoing from absence of evidence.\nDo not copy a whole report paragraph; condense its meaning. If fewer than three distinct findings are supportable, return only those supportable. No Markdown fences or commentary.`;
     const previewUserPayload = {
       allowedSectionTitles: canonicalPreviewTitles,
       completedInvestigationReport: String(reply || "")
@@ -3284,7 +3329,7 @@ if (loopLevel === 7) {
   }
 
   // Fill any missing preview slots only with source-cited excerpts from the
-  // corresponding report sections. No additional model or scrape call occurs.
+  // corresponding report categories. No additional model or scrape call occurs.
   if (loop7FreeFindingPreviews.length < 4) {
     const existingTitles = new Set(loop7FreeFindingPreviews.map(item => item.title));
     const fallbackCandidates = buildReportExcerptFallback().filter(item => !existingTitles.has(item.title));
@@ -3300,7 +3345,7 @@ if (loopLevel === 7) {
 
 /* ==========================================
    LOOP 7 REPORT PAYLOAD
-   The backend owns report content and the eight-section TruthLoop schema.
+   The backend owns report content and the eleven-category, 55-question TruthLoop schema.
    Client presentation must not decide whether a non-empty report is valid.
    Keep completeness/format checks diagnostic only; never trigger a retry or
    rewrite report content merely to satisfy a frontend parser.
@@ -3311,7 +3356,8 @@ if (loopLevel === 7) {
     JSON.stringify({
       nonEmpty: !!String(reply || "").trim(),
       replyChars: String(reply || "").length,
-      expectedSections: 8,
+      expectedSections: 11,
+      expectedQuestions: 55,
       sourceRegistryCount: Array.isArray(loop7EvidenceSourceIndexCompact)
         ? loop7EvidenceSourceIndexCompact.length
         : 0
@@ -4074,7 +4120,7 @@ function reconcileLoop7ConfidenceArithmetic(reportText, scoreContext = {}) {
   ];
   const escapeRegExp = value => value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
   // Find the scored occurrence of each label, not an earlier prose mention
-  // such as a discussion of independent corroboration in Section 05.
+  // such as a discussion of independent corroboration in the CUSTOMER VALIDATION category.
   const labelPositions = dimensions.map(dimension => {
     const expression = new RegExp(escapeRegExp(dimension.label), 'ig');
     let match;
