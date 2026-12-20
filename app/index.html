@@ -1280,9 +1280,7 @@ line-height:1.9;
 .tlr-question-status.supported{color:#86efac;border-color:rgba(34,197,94,.28);background:rgba(34,197,94,.08);}
 .tlr-question-status.partial{color:#fcd34d;border-color:rgba(245,158,11,.28);background:rgba(245,158,11,.08);}
 .tlr-question-status.not-established{color:#cbd5e1;border-color:rgba(148,163,184,.22);background:rgba(148,163,184,.07);}
-.tlr-question-source-row{display:flex;align-items:center;gap:7px;flex-wrap:wrap;overflow:visible;white-space:normal;margin:10px 0 8px;padding:9px 0;border-top:1px solid rgba(148,163,184,.13);border-bottom:1px solid rgba(148,163,184,.13);}
-.tlr-question-source-separator{color:#64748b;font-size:11px;line-height:1;user-select:none;}
-.tlr-question-source-note{flex-basis:100%;color:#94a3b8;font-size:10px;line-height:1.5;margin-top:2px;}
+.tlr-question-source-row{display:flex;align-items:center;gap:6px;flex-wrap:nowrap;overflow-x:auto;white-space:nowrap;margin:10px 0 8px;padding:9px 0;border-top:1px solid rgba(148,163,184,.13);border-bottom:1px solid rgba(148,163,184,.13);scrollbar-width:thin;}
 .tlr-question-source-label{color:#94a3b8;font-size:9px;font-weight:900;letter-spacing:.08em;margin-right:3px;}
 .tlr-question-source-row .tlr-citation{display:inline-flex;align-items:center;justify-content:center;width:auto;min-width:max-content;margin:0;padding:4px 7px;border:1px solid rgba(125,211,252,.3);border-radius:5px;background:rgba(14,165,233,.1);color:#7dd3fc;font-size:10px;font-weight:800;line-height:1.2;cursor:pointer;}
 .tlr-question-source-empty{margin:10px 0;padding:8px 10px;border-left:2px solid rgba(148,163,184,.35);background:rgba(148,163,184,.045);color:#94a3b8;font-size:11px;line-height:1.55;}
@@ -6325,20 +6323,29 @@ function getQuestionLocalSourceIds(reportText, questionId){
     : "";
   const answerIds = [...answerText.matchAll(/SOURCE_\d{1,3}/gi)]
     .map(match => match[0].toUpperCase());
-  return new Set([...new Set([...sourceLineIds, ...answerIds])]
+  return new Set([...new Set(sourceLineIds.length ? sourceLineIds : answerIds)]
     .filter(id => !!getLoop7EvidenceSource(id)));
 }
 
 function renderPaywallFreeFindings(findings){
   // Re-validate at render time as well: localStorage may contain a preview
   // created by an older report-format deployment.
-  const requiredStatuses = ["SUPPORTED", "PARTIALLY SUPPORTED", "NOT ESTABLISHED"];
   const availableItems = (Array.isArray(findings) ? findings : [])
     .filter(item => isEligibleLoop7FreePreview(item))
     .map(item => ({...item, sourceIds:(Array.isArray(item.sourceIds) ? item.sourceIds : [])
       .map(sourceId => String(sourceId || "").trim().toUpperCase())
       .filter(sourceId => !!getLoop7EvidenceSource(sourceId))}));
-  const items = requiredStatuses.map(status => availableItems.find(item => item.status === status)).filter(Boolean);
+  // Keep up to three findings from distinct categories. Do not require a
+  // specific status mix: a valid report may contain no PARTIALLY SUPPORTED.
+  const items = [];
+  const seenPreviewCategories = new Set();
+  for (const item of availableItems) {
+    const categoryKey = String(item?.title || "").trim().toLowerCase();
+    if (!categoryKey || seenPreviewCategories.has(categoryKey)) continue;
+    seenPreviewCategories.add(categoryKey);
+    items.push(item);
+    if (items.length >= 3) break;
+  }
   if(!items.length){
     return `<section class="tl-strategic-free-findings" aria-label="Free investigation preview">
       <div class="tl-strategic-free-findings-label">INVESTIGATION PREVIEW</div>
@@ -6395,11 +6402,12 @@ function renderPaywallFreeFindings(findings){
     ${lockedSections.map(title => `<div class="tl-strategic-locked-section"><span class="tl-strategic-locked-icon" aria-hidden="true">🔒</span><span class="tl-strategic-locked-title">${escapeHtml(title)}</span><strong class="tl-strategic-locked-status">LOCKED</strong></div>`).join("")}
   </div>`;
 
-  return `<section class="tl-strategic-free-findings" aria-label="Three evidence-status examples in the free investigation preview">
-    <div class="tl-strategic-free-findings-label">3 EVIDENCE FINDINGS · FREE PREVIEW</div>
+  const findingCount = items.length;
+  return `<section class="tl-strategic-free-findings" aria-label="${findingCount} evidence findings from distinct investigation categories in the free preview">
+    <div class="tl-strategic-free-findings-label">${findingCount} EVIDENCE FINDINGS · FREE PREVIEW</div>
     ${cards}
     ${lockedSectionsHtml}
-    <div class="tl-strategic-free-finding-note">Review one supported answer, one partially supported answer and one answer not established from the examined public evidence. Unlock the complete investigation to access all eleven categories, all 55 answers, connected evidence, confidence and unresolved questions.</div>
+    <div class="tl-strategic-free-finding-note">Review ${findingCount} evidence-led findings from distinct investigation categories. Evidence status reflects what the collected sources actually establish; no status is manufactured to fill the preview. Unlock the complete investigation to access all eleven categories, all 55 answers, connected evidence, confidence and unresolved questions.</div>
   </section>`;
 }
 
@@ -6495,17 +6503,6 @@ function renderLoop7Report(report){
     return collected.join("\n").trim();
   };
 
-  const stripInlineSourceIds = value => String(value || "")
-    .replace(/\s*\(\s*(?:SOURCE_\d{1,3}\s*(?:[,;|/]\s*)?)+\)/gi, "")
-    .replace(/\s*\[\s*(?:SOURCE_\d{1,3}\s*(?:[,;|/]\s*)?)+\]/gi, "")
-    .replace(/\s*SOURCE_\d{1,3}/gi, " ")
-    .replace(/\s+([,.;:!?])/g, "$1")
-    .replace(/([,;:])\s*([.!?])/g, "$2")
-    .replace(/\(\s*\)|\[\s*\]/g, "")
-    .replace(/[ \t]{2,}/g, " ")
-    .replace(/ *\n */g, "\n")
-    .trim();
-
   const renderQuestionBlock = (question, blockText) => {
     const lines = String(blockText || "").replace(/\r/g, "").split("\n");
     const answer = getField(lines, "Answer") || "No answer was returned for this question. No conclusion can be drawn from the missing response.";
@@ -6517,29 +6514,24 @@ function renderLoop7Report(report){
     const sourceLine = lines.find(line => /^\s*Source References\s*:/i.test(line)) || "";
     const sourceLineIds = [...sourceLine.matchAll(/SOURCE_\d{1,3}/gi)].map(match => match[0].toUpperCase());
     const answerLineIds = [...String(answer || "").matchAll(/SOURCE_\d{1,3}/gi)].map(match => match[0].toUpperCase());
-    const citedIds = [...new Set([...sourceLineIds, ...answerLineIds])]
+    const citedIds = [...new Set(sourceLineIds.length ? sourceLineIds : answerLineIds)]
       .filter(sourceId => !!getLoop7EvidenceSource(sourceId));
-    const sourceChips = citedIds.map((sourceId, index) => {
+    const sourceChips = citedIds.map(sourceId => {
       const source = getLoop7EvidenceSource(sourceId);
-      const separator = index ? '<span class="tlr-question-source-separator" aria-hidden="true">·</span>' : "";
-      return `${separator}<button type="button" class="tlr-citation" data-source-id="${escapeHtml(sourceId)}" title="${escapeHtml(source?.title || source?.url || sourceId)}">${escapeHtml(sourceId)}</button>`;
+      return `<button type="button" class="tlr-citation" data-source-id="${escapeHtml(sourceId)}" title="${escapeHtml(source?.title || source?.url || sourceId)}">${escapeHtml(sourceId)}</button>`;
     }).join("");
     const statusClass = status === "SUPPORTED" ? "supported" : status === "PARTIALLY SUPPORTED" ? "partial" : "not-established";
-    const refsLabel = status === "NOT ESTABLISHED" ? "CONTEXTUAL SOURCES EXAMINED" : "SOURCE REFERENCES";
-    const contextualNote = status === "NOT ESTABLISHED"
-      ? '<span class="tlr-question-source-note">These sources may support context stated in the answer; they do not establish the central question.</span>'
-      : "";
     const refsHtml = citedIds.length
-      ? `<div class="tlr-question-source-row"><span class="tlr-question-source-label">${refsLabel}</span>${sourceChips}${contextualNote}</div>`
+      ? `<div class="tlr-question-source-row"><span class="tlr-question-source-label">SOURCE REFERENCES</span>${sourceChips}</div>`
       : `<div class="tlr-question-source-empty">${escapeHtml(sourceLine.replace(/^\s*Source References\s*:\s*/i, "") || "No direct source reference was returned for this answer.")}</div>`;
 
     return `<article class="tlr-question-card" id="tlr-${question.id.toLowerCase()}">
       <div class="tlr-question-kicker">${question.id}</div>
       <h3 class="tlr-question-title">${escapeHtml(question.text)}</h3>
-      <div class="tlr-question-answer"><strong>Answer</strong><div>${richText(stripInlineSourceIds(answer))}</div></div>
+      <div class="tlr-question-answer"><strong>Answer</strong><div>${richText(answer)}</div></div>
       <div class="tlr-question-meta"><span class="tlr-question-status ${statusClass}">${escapeHtml(status)}</span></div>
       ${refsHtml}
-      <div class="tlr-question-gap"><strong>Verification Gap</strong><div>${richText(stripInlineSourceIds(gap))}</div></div>
+      <div class="tlr-question-gap"><strong>Verification Gap</strong><div>${richText(gap)}</div></div>
     </article>`;
   };
 
@@ -6701,30 +6693,9 @@ window.open(`https://wa.me/?text=${encodeURIComponent(shareText.innerText)}`);
 
     const clone = source.cloneNode(true);
     clone.querySelectorAll("h2").forEach(node => node.remove());
-
-    // Clean legacy inline citations from Answer text before converting any
-    // remaining source buttons to downloadable source-list anchors.
-    const stripInlineAnswerSourceIds = value => String(value || "")
-      .replace(/\s*\(\s*(?:SOURCE_\d{1,3}\s*(?:[,;|/]\s*)?)+\)/gi, "")
-      .replace(/\s*\[\s*(?:SOURCE_\d{1,3}\s*(?:[,;|/]\s*)?)+\]/gi, "")
-      .replace(/\s*SOURCE_\d{1,3}/gi, " ")
-      .replace(/\s+([,.;:!?])/g, "$1")
-      .replace(/([,;:])\s*([.!?])/g, "$2")
-      .replace(/\(\s*\)|\[\s*\]/g, "")
-      .replace(/[ \t]{2,}/g, " ")
-      .trim();
-    clone.querySelectorAll(".tlr-question-answer").forEach(answerBlock => {
-      answerBlock.querySelectorAll(".tlr-citation[data-source-id]").forEach(node => node.remove());
-      const answerBody = answerBlock.querySelector("div") || answerBlock;
-      const walker = document.createTreeWalker(answerBody, NodeFilter.SHOW_TEXT);
-      const textNodes = [];
-      while (walker.nextNode()) textNodes.push(walker.currentNode);
-      textNodes.forEach(node => { node.nodeValue = stripInlineAnswerSourceIds(node.nodeValue); });
-    });
-
     clone.querySelectorAll(".tlr-citation[data-source-id]").forEach(node => {
       const sourceId = String(node.getAttribute("data-source-id") || "").toUpperCase();
-      if (!/^SOURCE_\d{1,3}$/.test(sourceId)) {
+      if (!/^SOURCE_\\d{1,3}$/.test(sourceId)) {
         node.replaceWith(document.createTextNode(node.textContent || ""));
         return;
       }
@@ -6740,40 +6711,22 @@ window.open(`https://wa.me/?text=${encodeURIComponent(shareText.innerText)}`);
     // row from exact IDs already present; never create or infer an ID.
     clone.querySelectorAll(".tlr-question-source-row").forEach(row => {
       const raw = String(row.textContent || "");
-      const ids = [...new Set([...raw.matchAll(/SOURCE_\d{1,3}/gi)]
+      const ids = [...new Set([...raw.matchAll(/SOURCE_\\d{1,3}/gi)]
         .map(match => match[0].toUpperCase())
-        .filter(id => /^SOURCE_\d{1,3}$/.test(id)))];
+        .filter(id => /^SOURCE_\\d{1,3}$/.test(id)))];
       if (!ids.length) return;
-      const card = row.closest(".tlr-question-card");
-      const status = card?.querySelector(".tlr-question-status");
-      const isNotEstablished = !!status && (
-        status.classList.contains("not-established") || /NOT ESTABLISHED/i.test(status.textContent || "")
-      );
       const label = document.createElement("span");
       label.className = "tlr-question-source-label";
-      label.textContent = isNotEstablished ? "CONTEXTUAL SOURCES EXAMINED" : "SOURCE REFERENCES";
+      label.textContent = "SOURCE REFERENCES";
       row.replaceChildren(label);
-      row.style.cssText = "display:flex;align-items:center;flex-wrap:wrap;gap:7px;overflow:visible;white-space:normal;margin:10px 0 8px;padding:9px 0;border-top:1px solid #333;border-bottom:1px solid #333;";
-      ids.forEach((sourceId,index) => {
-        if(index){
-          const separator = document.createElement("span");
-          separator.textContent = "·";
-          separator.setAttribute("aria-hidden", "true");
-          separator.style.cssText = "color:#64748b;font-size:11px;";
-          row.appendChild(separator);
-        }
+      row.style.cssText = "display:flex;align-items:center;flex-wrap:nowrap;gap:6px;overflow-x:auto;white-space:nowrap;margin:10px 0 8px;padding:9px 0;border-top:1px solid #333;border-bottom:1px solid #333;";
+      ids.forEach(sourceId => {
         const link = document.createElement("a");
         link.href = `#download-source-${sourceId}`;
         link.textContent = sourceId;
         link.style.cssText = "display:inline-block;flex:0 0 auto;margin:0;padding:3px 7px;border:1px solid #64748b;border-radius:6px;color:#8ab4ff;text-decoration:none;font-weight:700;white-space:nowrap;";
         row.appendChild(link);
       });
-      if(isNotEstablished){
-        const note = document.createElement("span");
-        note.textContent = "These sources may support context stated in the answer; they do not establish the central question.";
-        note.style.cssText = "flex-basis:100%;color:#94a3b8;font-size:10px;line-height:1.5;margin-top:2px;";
-        row.appendChild(note);
-      }
     });
     return clone.innerHTML.trim();
   }
@@ -7220,8 +7173,12 @@ async function showPaywall(){
     ? "₹499 INR · One-time payment · No subscription"
     : "$9.99 USD · One-time payment · No subscription";
   const freeFindingCount = Array.isArray(latestTruthLoopFreeFindings)
-    ? Math.min(4, latestTruthLoopFreeFindings.length)
+    ? Math.min(3, new Set(latestTruthLoopFreeFindings
+        .filter(isEligibleLoop7FreePreview)
+        .map(item => String(item?.title || "").trim().toLowerCase())
+        .filter(Boolean)).size)
     : 0;
+  const lockedQuestionCount = Math.max(0, 55 - freeFindingCount);
   const totalEvidenceSourceCount = [...new Set(
     (Array.isArray(evidenceSourceRegistry) ? evidenceSourceRegistry : [])
       .map(item => String(item?.sourceId || "").trim().toUpperCase())
@@ -7292,9 +7249,9 @@ async function showPaywall(){
 
   <div class="tl-approved-evidence-source-count"
        role="note"
-       aria-label="55 questions investigated; 3 free findings shown; 52 questions locked">
+       aria-label="55 questions investigated; ${freeFindingCount} free findings shown; ${lockedQuestionCount} questions locked">
     <strong>55</strong>
-    <span>Questions investigated · 3 free findings shown · 52 questions locked. Unlock the complete report to review all 55 answers and their evidence references.</span>
+    <span>Questions investigated · ${freeFindingCount} free findings shown · ${lockedQuestionCount} questions locked. Unlock the complete report to review all 55 answers and their evidence references.</span>
   </div>
 </div>
 
