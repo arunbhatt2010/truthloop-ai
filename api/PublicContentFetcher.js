@@ -1,5 +1,5 @@
 /* ============================================================
-   PUBLIC CONTENT FETCHER v8 — PUBLIC WEB DISCOVERY + FIRST-PARTY/EXTERNAL EVIDENCE
+   PUBLIC CONTENT FETCHER v7 — PUBLIC WEB DISCOVERY + FIRST-PARTY/EXTERNAL EVIDENCE
    TruthLoop Universal Public Evidence Pipeline
 
    Responsibility:
@@ -706,12 +706,8 @@ function classifyWebsitePage(source = {}) {
     const categories = WEBSITE_PAGE_CATEGORY_RULES
         .filter(rule => rule.pattern.test(searchable))
         .map(rule => rule.category);
-    const pageCategories = categories.length ? [...new Set(categories)] : ["general_company_information"];
-    const pageCategory = pageCategories[0];
+    const pageCategory = categories[0] || "general_company_information";
     const rule = WEBSITE_PAGE_CATEGORY_RULES.find(item => item.category === pageCategory);
-    // Keep the legacy section field for downstream compatibility. The full
-    // multi-category coverage is carried separately so a page can support
-    // more than its single highest-priority classification.
     const investigationSections = {
         financial_disclosures: ["02", "05", "06", "07", "08"],
         customer_validation: ["03", "04", "05", "07", "08"],
@@ -730,9 +726,8 @@ function classifyWebsitePage(source = {}) {
     };
     return {
         pageCategory,
-        pageCategories,
-        investigationCategories: pageCategories,
-        investigationSections: [...new Set(pageCategories.flatMap(category => investigationSections[category] || investigationSections.general_company_information))],
+        pageCategories: categories.length ? [...new Set(categories)] : [pageCategory],
+        investigationSections: investigationSections[pageCategory] || investigationSections.general_company_information,
         collectionPurpose: "public_company_due_diligence",
         categoryPriority: rule?.weight || 20
     };
@@ -845,26 +840,18 @@ function filterWebsiteEvidenceSources(sources = [], rootUrl = "") {
     const selectByCategoryAndScore = (candidates, limit) => {
         const selected = [];
         const selectedUrls = new Set();
-        const uncovered = new Set(candidates.flatMap(candidate =>
-            Array.isArray(candidate.source?.pageCategories) && candidate.source.pageCategories.length
-                ? candidate.source.pageCategories
-                : [candidate.source?.pageCategory || "general_company_information"]
-        ));
-        // Greedy set-cover pass: prefer a strong page that covers multiple
-        // currently underrepresented investigation categories.
-        const remaining = [...candidates];
-        while (uncovered.size && remaining.length && selected.length < limit) {
-            remaining.sort((a, b) => {
-                const aCoverage = (a.source?.pageCategories || [a.source?.pageCategory]).filter(category => uncovered.has(category)).length;
-                const bCoverage = (b.source?.pageCategories || [b.source?.pageCategory]).filter(category => uncovered.has(category)).length;
-                return (b.score + bCoverage * 35) - (a.score + aCoverage * 35);
-            });
-            const candidate = remaining.shift();
+        const categoryWinners = new Map();
+        for (const candidate of candidates) {
+            const category = candidate.source.pageCategory || "general_company_information";
+            const current = categoryWinners.get(category);
+            if (!current || candidate.score > current.score) categoryWinners.set(category, candidate);
+        }
+        const categoryOrder = [...categoryWinners.values()].sort((a, b) => b.score - a.score);
+        for (const candidate of categoryOrder) {
             const url = normalizeUrl(candidate.source?.sourceUrl || candidate.source?.canonicalUrl || "");
-            if (!url || selectedUrls.has(url)) continue;
+            if (!url || selectedUrls.has(url) || selected.length >= limit) continue;
             selected.push(candidate.source);
             selectedUrls.add(url);
-            for (const category of (candidate.source?.pageCategories || [candidate.source?.pageCategory])) uncovered.delete(category);
         }
         for (const candidate of candidates) {
             const url = normalizeUrl(candidate.source?.sourceUrl || candidate.source?.canonicalUrl || "");
@@ -1469,9 +1456,9 @@ function buildPublicWebSearchQueries(rootSource = {}, rootUrl = "") {
     const hostClause = host ? ` -site:${host}` : "";
     const queries = [
         `"${subject}"${hostClause}`,
-        `"${subject}" (customer OR client OR case-study OR deployment OR product OR pricing OR partner OR technology)${hostClause}`,
-        `"${subject}" (founder OR leadership OR team OR hiring OR market OR competitor OR operations OR security OR compliance)${hostClause}`,
-        `"${subject}" (funding OR revenue OR financial OR annual-report OR filing OR lawsuit OR complaint OR regulatory OR acquisition OR milestone)${hostClause}`
+        `"${subject}" (customer OR client OR partner OR "case study")${hostClause}`,
+        `"${subject}" (news OR media OR interview OR "press release")${hostClause}`,
+        `"${subject}" (funding OR revenue OR financial OR filing OR lawsuit OR complaint OR regulatory)${hostClause}`
     ];
     return [...new Set(queries.map(q => q.trim()))].slice(0, MAX_WEB_SEARCH_QUERIES);
 }
@@ -2138,9 +2125,20 @@ export async function acquirePublicContent({
         duplicateAudit: []
     };
 
-    const firstPartyRoot = webSearchRootUrl ? (sources.find(source =>
-        normalizeUrl(source?.requestedUrl || source?.sourceUrl || "") === webSearchRootUrl && !source?.fetchFailure
-    ) || null) : null;
+    const isFetchedFirstPartyRoot = source => {
+        if (!source || source.fetchFailure || !webSearchRootUrl) return false;
+        try {
+            const candidate = new URL(normalizeUrl(source.requestedUrl || source.sourceUrl || ""));
+            const expected = new URL(normalizeUrl(webSearchRootUrl));
+            const candidatePath = (candidate.pathname || "/").replace(/\\/+$/, "") || "/";
+            const expectedPath = (expected.pathname || "/").replace(/\\/+$/, "") || "/";
+            return candidate.origin.toLowerCase() === expected.origin.toLowerCase()
+                && candidatePath === expectedPath;
+        } catch {
+            return false;
+        }
+    };
+    const firstPartyRoot = sources.find(isFetchedFirstPartyRoot) || null;
 
     if (webSearchDiscovery.enabled && firstPartyRoot) {
         try {
@@ -2176,7 +2174,14 @@ export async function acquirePublicContent({
         console.log("PCF_PUBLIC_WEB_SEARCH_SKIPPED", JSON.stringify({
             enabled: webSearchDiscovery.enabled,
             firstPartyRootAvailable: !!firstPartyRoot,
-            reason: !PCF_WEB_SEARCH_ENABLED ? "PCF_WEB_SEARCH_DISABLED" : "NO_DISCOVERED_WEBSITE_ROOT"
+            reason: !PCF_WEB_SEARCH_ENABLED
+                ? "PCF_WEB_SEARCH_DISABLED"
+                : (!webSearchRootUrl ? "NO_DISCOVERED_WEBSITE_ROOT" : "FIRST_PARTY_ROOT_NOT_FETCHED"),
+            expectedRoot: webSearchRootUrl || null,
+            fetchedWebsiteRootCandidates: sources
+                .filter(source => !source?.fetchFailure && (source?.platform || source?.sourcePlatform) === "website")
+                .slice(0, 8)
+                .map(source => source?.requestedUrl || source?.sourceUrl || null)
         }));
     }
 
