@@ -1005,8 +1005,8 @@ let investigationState = {
           String(loop7Package?.evidenceUniverse?.githubEvidence?.description || "").length +
           String(loop7Package?.evidenceUniverse?.githubEvidence?.content || "").length +
           (Array.isArray(loop7Package?.evidenceUniverse?.xPosts) ? loop7Package.evidenceUniverse.xPosts : []).reduce((sum, source) => sum + String(source?.content || "").length, 0) +
-          (Array.isArray(loop7Package?.evidenceUniverse?.capterraReviews) ? loop7Package.evidenceUniverse.capterraReviews : []).reduce((sum, review) => sum + [review?.title, review?.reviewText, review?.pros, review?.cons, review?.problemsSolved].map(value => String(value || "")).join("\n").length, 0) +
-          (Array.isArray(loop7Package?.evidenceUniverse?.capterraProducts) ? loop7Package.evidenceUniverse.capterraProducts : []).reduce((sum, product) => sum + [product?.productName, product?.description, product?.summary].map(value => String(value || "")).join("\n").length, 0) +
+          (Array.isArray(loop7Package?.evidenceUniverse?.thirdPartyReviews) ? loop7Package.evidenceUniverse.thirdPartyReviews : (Array.isArray(loop7Package?.evidenceUniverse?.capterraReviews) ? loop7Package.evidenceUniverse.capterraReviews : [])).reduce((sum, review) => sum + [review?.title, review?.content, review?.reviewText, review?.pros, review?.cons, review?.problemsSolved].map(value => String(value || "")).join("\n").length, 0) +
+          (Array.isArray(loop7Package?.evidenceUniverse?.thirdPartyProducts) ? loop7Package.evidenceUniverse.thirdPartyProducts : (Array.isArray(loop7Package?.evidenceUniverse?.capterraProducts) ? loop7Package.evidenceUniverse.capterraProducts : [])).reduce((sum, product) => sum + [product?.productName, product?.description, product?.summary, product?.content].map(value => String(value || "")).join("\n").length, 0) +
           String(loop7Package?.evidenceUniverse?.linkedinProfile?.headline || "").length +
           String(loop7Package?.evidenceUniverse?.linkedinProfile?.about || "").length +
           String(loop7Package?.evidenceUniverse?.xProfile?.headline || "").length +
@@ -1423,7 +1423,12 @@ let investigationState = {
         publishedDate,
         collectedAt,
         evidenceStream,
-        pageCategory
+        pageCategory,
+        sourceRole,
+        sourceDomain,
+        sourceIndependence,
+        discoveryOrigin,
+        independenceStatus
       }) => ({
         sourceId,
         sourceType,
@@ -1433,7 +1438,12 @@ let investigationState = {
         publishedDate: publishedDate || null,
         collectedAt: collectedAt || null,
         evidenceStream: evidenceStream || null,
-        pageCategory: pageCategory || null
+        pageCategory: pageCategory || null,
+        sourceRole: sourceRole || null,
+        sourceDomain: sourceDomain || null,
+        sourceIndependence: sourceIndependence || null,
+        discoveryOrigin: discoveryOrigin || null,
+        independenceStatus: independenceStatus || null
       }));
 
       // A separate, compact manifest makes the exact source-ID-to-URL mapping
@@ -1446,10 +1456,15 @@ let investigationState = {
         url: source.url,
         publishedDate: source.publishedDate,
         pageCategory: source.pageCategory,
-        evidenceStream: source.evidenceStream
+        evidenceStream: source.evidenceStream,
+        sourceRole: source.sourceRole,
+        sourceDomain: source.sourceDomain,
+        sourceIndependence: source.sourceIndependence,
+        discoveryOrigin: source.discoveryOrigin,
+        independenceStatus: source.independenceStatus
       }));
 
-      // Build a model-facing projection aligned to ECB v27 output contract.
+      // Build a model-facing projection aligned to ECB v28.4 output contract.
       // ECB's canonical analysis fields are at loop7Package top level.
       // Keep those exact paths because the Loop 7 prompt refers to them by name.
       // Remove only duplicate mirrors from evidenceUniverse and transport metadata.
@@ -1510,12 +1525,13 @@ let investigationState = {
           xProfilePresent: !!originalEvidenceUniverse.xProfile,
           xPostCount: Array.isArray(originalEvidenceUniverse.xPosts)
             ? originalEvidenceUniverse.xPosts.length : 0,
-          capterraProductCount: Array.isArray(originalEvidenceUniverse.capterraProducts)
-            ? originalEvidenceUniverse.capterraProducts.length : 0,
-          capterraReviewCount: Array.isArray(originalEvidenceUniverse.capterraReviews)
-            ? originalEvidenceUniverse.capterraReviews.length : 0,
-          capterraReviewsWithPermalinks: Array.isArray(originalEvidenceUniverse.capterraReviews)
-            ? originalEvidenceUniverse.capterraReviews.filter(review => !!(review?.reviewUrl || review?.url)).length : 0,
+          thirdPartyProductCount: Array.isArray(originalEvidenceUniverse.thirdPartyProducts)
+            ? originalEvidenceUniverse.thirdPartyProducts.length : (Array.isArray(originalEvidenceUniverse.capterraProducts) ? originalEvidenceUniverse.capterraProducts.length : 0),
+          thirdPartyReviewCount: Array.isArray(originalEvidenceUniverse.thirdPartyReviews)
+            ? originalEvidenceUniverse.thirdPartyReviews.length : (Array.isArray(originalEvidenceUniverse.capterraReviews) ? originalEvidenceUniverse.capterraReviews.length : 0),
+          thirdPartyReviewsWithPermalinks: Array.isArray(originalEvidenceUniverse.thirdPartyReviews)
+            ? originalEvidenceUniverse.thirdPartyReviews.filter(review => !!(review?.url || review?.reviewUrl)).length : (Array.isArray(originalEvidenceUniverse.capterraReviews) ? originalEvidenceUniverse.capterraReviews.filter(review => !!(review?.reviewUrl || review?.url)).length : 0),
+          thirdPartyReviewPlatforms: [...new Set((Array.isArray(originalEvidenceUniverse.thirdPartyReviews) ? originalEvidenceUniverse.thirdPartyReviews : []).map(review => review?.platform).filter(Boolean))],
           retainedCanonicalFields: [
             "loop7Package.sourceRegistry",
             "loop7Package.behavioralClusters",
@@ -1525,8 +1541,9 @@ let investigationState = {
             "loop7Package.evidenceUniverse.githubEvidence",
             "loop7Package.evidenceUniverse.xProfile",
             "loop7Package.evidenceUniverse.xPosts",
-            "loop7Package.evidenceUniverse.capterraProducts",
-            "loop7Package.evidenceUniverse.capterraReviews"
+            "loop7Package.evidenceUniverse.thirdPartyProducts",
+            "loop7Package.evidenceUniverse.thirdPartyReviews",
+            "loop7Package.evidenceUniverse.thirdPartyReviewEvidenceStatus"
           ],
           omittedDuplicateOrTransportFields: [
             "loop7Package.evidenceUniverse.sourceRegistry",
@@ -1562,15 +1579,17 @@ PRIMARY EVIDENCE BASE: THE SUBJECT'S OFFICIAL WEBSITE
 - For each of the 55 questions, first examine the available official-website evidence relevant to that question. Build the core company narrative from what the official website actually states, documents, publishes, or links to.
 - Treat official-website statements as company-published claims or disclosures. A statement on the company's own website is traceable primary evidence of what the company represents publicly; it is not, by itself, independent proof that the claimed outcome occurred.
 
-SUPPORTING PUBLIC SOURCES: LINKEDIN, X, GITHUB, CAPTERRA REVIEWS AND OTHER EXTERNAL RECORDS
+SUPPORTING PUBLIC SOURCES: LINKEDIN, X, GITHUB, THIRD-PARTY CUSTOMER REVIEWS AND OTHER EXTERNAL RECORDS
 - LinkedIn, X, GitHub and other public-platform records are supporting sources. Use them to corroborate, qualify, challenge or add dated context to website-based claims. They must not silently replace missing official-website evidence or be presented as content found on the website.
-- Capterra customer-review records, when present under compressedEvidencePackage.loop7Package.evidenceUniverse.capterraReviews, are third-party review evidence about the specifically matched product. Examine the actual reviewText, pros, cons, problemsSolved, rating, reviewDate, reviewerRole, usageDuration and incentive fields when present; do not infer missing details.
-- Use Capterra reviews primarily for the CUSTOMER VALIDATION questions, and elsewhere only when a review directly supports a material product capability, operational issue or dated change. Do not force reviews into unrelated answers.
-- Attribute each review accurately as a review published on Capterra. If originalSite identifies G2 or another originating platform, disclose that it is a syndicated/originating-site attribution where relevant; do not count the Capterra copy and its stated originating record as two independent reviews or two independent confirmations.
+- Third-party customer-review records, when present under compressedEvidencePackage.loop7Package.evidenceUniverse.thirdPartyReviews (or the legacy capterraReviews field), are evidence about the specifically matched product or company listing. Examine each record's platform, productName, reviewerName, title, content, rating, publishedDate/date, reviewId, traceabilityStatus and URL where present; do not infer missing details.
+- Use customer reviews primarily for CUSTOMER VALIDATION, and elsewhere only when a review directly supports a material product capability, operational issue or dated change. Do not force reviews into unrelated answers.
+- Attribute every review to its actual platform (for example Capterra, Trustpilot, G2 or Google Play). Do not relabel one platform's review as another platform's evidence, and do not count a syndicated copy and its originating record as two independent reviews or confirmations.
 - Treat review text as an individual reviewer's reported experience, not an audited fact or representative customer survey. Distinguish a single anecdote from repeated themes across distinct review records. Do not extrapolate market-wide satisfaction, retention, adoption, product quality or customer outcomes from a small sample.
-- Preserve the review's product identity boundary. Use reviews only for the exact product matched by the evidence pipeline; do not transfer feedback to another product, the whole company, or a founder personally without direct evidence.
-- Review dates are publication dates only when supplied in the explicit reviewDate field. scrapedAt/collectedAt records collection time, not review publication time. Identify incentivized reviews when the supplied fields say they are incentivized; do not assume incentive status when it is unknown.
-- Capterra product summary/metadata rows establish only the product-page identity and metadata they actually contain. They are not themselves customer testimonials or independent proof of product performance.
+- Preserve the review's product identity boundary. Use reviews only for the exact product/company listing verified by the evidence pipeline; do not transfer feedback to another product, the whole company, or a founder personally without direct evidence.
+- Review dates are publication dates only when an explicit review date is supplied. scrapedAt/collectedAt records collection time, not review publication time. Identify incentivized reviews when supplied fields say they are incentivized; do not assume incentive status when unknown.
+- Third-party product summary/metadata rows establish only the listing identity and metadata they actually contain. They are not themselves customer testimonials or independent proof of product performance.
+- A platform with no applicable listing, an unavailable endpoint, an empty result or an unverified identity is not proof that the company has no customers or reviews. State only the collection limitation when it materially affects the finding.
+- Employee-review evidence, if added in a separate source stream in a future version, must be kept distinct from customer reviews and may evidence reported workplace experience only; do not treat anonymous employee comments as proof of a founder's personal conduct.
 - Supporting sources may directly establish facts about their own records (for example, a dated post, public profile statement, repository, release or contribution). Clearly identify the platform and the exact fact it supports. Do not treat a profile description, post, repository count, star count or platform association alone as proof of company performance or an individual's responsibility.
 - A supporting source may reveal a genuine contradiction with an official-website claim. When it does, show both sides and cite both records. Do not suppress an adverse or positive supporting source because the website is primary.
 - For CUSTOMER VALIDATION and INVESTMENT TERMS questions, use external records to assess whether a website-published customer, partner, investor, certification or achievement claim is independently corroborated. A company website cannot independently validate its own claim.
@@ -1677,6 +1696,8 @@ Verification Gap: [What remains unverified and why; write “None material to th
 - SUPPORTED means the available public evidence directly and sufficiently establishes the answer's material point(s). PARTIALLY SUPPORTED means some material point(s) are established but important parts remain unverified. NOT ESTABLISHED means the examined public evidence does not support a reliable answer.
 - Status calibration is question-specific: if the evidence directly establishes one material part of a multi-part question but not the rest, use PARTIALLY SUPPORTED, not NOT ESTABLISHED. Do not use NOT ESTABLISHED merely because the answer is incomplete, lacks independent corroboration, or cannot establish every clause; explain the unresolved clause in Verification Gap. Use NOT ESTABLISHED only when no material part of the question can be reliably answered from the examined records. Do not upgrade a weak implication to PARTIALLY SUPPORTED merely to reduce the count.
 - For SUPPORTED and PARTIALLY SUPPORTED answers, place every directly relevant, valid SOURCE_XX ID on that question's own Source References line. Do not put citations at the end of a category, do not borrow IDs from another question, and do not put IDs in an unrelated answer.
+- Keep SOURCE_XX IDs exclusively on the Source References line. Never put source IDs inside the Answer or Verification Gap text; the report display shows references separately.
+- For NOT ESTABLISHED answers, a Source References line may contain only sources that directly support a limited contextual fact explicitly stated in the answer. Those references are contextual, not proof of the central question. Do not cite sources merely because they were collected or examined.
 - Only cite source IDs that exist in the current sourceRegistry/sourceCitationIndex and whose actual retained content directly supports a factual statement in that specific answer. A valid ID that is merely related to the company is not enough.
 - If no reliable answer can be established, write: “We could not find sufficient publicly available evidence to provide a reliable answer to this question. This does not mean such information does not exist; it means we could not establish it from the sources examined during this investigation.” Use Evidence Status: NOT ESTABLISHED. Use Source References: None — no examined source directly establishes a reliable answer. Then state the specific verification gap without implying global absence.
 - A NOT ESTABLISHED answer may cite an ID only when that source directly supports a limited contextual fact stated in the answer; do not cite sources merely to imply that they prove the information is absent.
@@ -2973,9 +2994,11 @@ const LOOP7_AUXILIARY_MODEL_CALLS_ENABLED = false;
 
 /* ==========================================
    LOOP 7 QUESTION-LEVEL SOURCE REFERENCE GUARD
-   Keeps the report's question-level source mapping intact and removes IDs
-   that are not present in this request's canonical source registry. It does
-   not invent citations or make extra model calls.
+   - Canonicalizes references against this request's registry.
+   - Moves any legacy inline Answer citations to the reference line.
+   - Keeps contextual references on NOT ESTABLISHED answers without
+     upgrading the evidence status.
+   - Does not invent citations or make extra model calls.
 ========================================== */
 if (loopLevel === 7 && String(reply || "").trim()) {
   const knownQuestionSourceIds = new Set(
@@ -2983,7 +3006,7 @@ if (loopLevel === 7 && String(reply || "").trim()) {
       .map(source => String(source?.sourceId || "").trim().toUpperCase())
       .filter(id => /^SOURCE_\d{1,3}$/.test(id))
   );
-  const lines = String(reply || "").split(/\r?\n/);
+  const lines = String(reply || "").replace(/\r/g, "").split("\n");
   const questionStarts = [];
   lines.forEach((line, index) => {
     const match = String(line || "").match(/^\s*(?:#{1,6}\s*)?(?:\*\*)?Q(\d{2})\s*\./i);
@@ -2991,76 +3014,125 @@ if (loopLevel === 7 && String(reply || "").trim()) {
   });
   let repairedQuestionReferences = 0;
   let invalidQuestionReferences = 0;
+  let inlineAnswerIdsRemoved = 0;
+
+  const extractIds = value => [...new Set(
+    [...String(value || "").matchAll(/SOURCE_\d{1,3}/gi)].map(match => match[0].toUpperCase())
+  )];
+  const stripInlineIds = value => String(value || "")
+    .replace(/\s*\(\s*(?:SOURCE_\d{1,3}\s*(?:[,;|/]\s*)?)+\)/gi, "")
+    .replace(/\s*\[\s*(?:SOURCE_\d{1,3}\s*(?:[,;|/]\s*)?)+\]/gi, "")
+    .replace(/\s*SOURCE_\d{1,3}/gi, " ")
+    .replace(/\s+([,.;:!?])/g, "$1")
+    .replace(/([,;:])\s*([.!?])/g, "$2")
+    .replace(/\(\s*\)|\[\s*\]/g, "")
+    .replace(/[ \t]{2,}/g, " ")
+    .trim();
+
   for (let i = questionStarts.length - 1; i >= 0; i--) {
     const start = questionStarts[i].index;
-    const end = i + 1 < questionStarts.length ? questionStarts[i + 1].index : lines.length;
+    let end = i + 1 < questionStarts.length ? questionStarts[i + 1].index : lines.length;
+    if (i === questionStarts.length - 1) {
+      const confidenceStart = lines.findIndex((line, lineIndex) => lineIndex > start && (
+        /^\s*(?:#{1,6}\s*)?REPORT[- ]LEVEL CONFIDENCE\s*$/i.test(String(line || "")) ||
+        /^\s*Source provenance and traceability\s*:/i.test(String(line || ""))
+      ));
+      if (confidenceStart >= 0) end = confidenceStart;
+    }
     let sourceLineIndex = -1;
+    let answerStart = -1;
+    let statusLineIndex = -1;
     for (let j = start + 1; j < end; j++) {
-      if (/^\s*Source References\s*:/i.test(String(lines[j] || ""))) {
-        sourceLineIndex = j;
-        break;
+      if (answerStart < 0 && /^\s*Answer\s*:/i.test(String(lines[j] || ""))) answerStart = j;
+      if (statusLineIndex < 0 && /^\s*Evidence Status\s*:/i.test(String(lines[j] || ""))) statusLineIndex = j;
+      if (sourceLineIndex < 0 && /^\s*Source References\s*:/i.test(String(lines[j] || ""))) sourceLineIndex = j;
+    }
+
+    let answerEnd = end;
+    if (answerStart >= 0) {
+      for (let j = answerStart + 1; j < end; j++) {
+        if (/^\s*(?:Evidence Status|Source References|Verification Gap)\s*:/i.test(String(lines[j] || ""))) {
+          answerEnd = j;
+          break;
+        }
       }
     }
-    const blockTextForRecovery = lines.slice(start + 1, end).join("\n");
-    const answerStart = lines.findIndex((line, lineIndex) =>
-      lineIndex > start && lineIndex < end && /^\s*Answer\s*:/i.test(String(line || ""))
-    );
-    const statusLineIndex = lines.findIndex((line, lineIndex) =>
-      lineIndex > start && lineIndex < end && /^\s*Evidence Status\s*:/i.test(String(line || ""))
-    );
     const answerTextForRecovery = answerStart >= 0
-      ? lines.slice(answerStart, statusLineIndex > answerStart ? statusLineIndex : end).join("\n")
+      ? lines.slice(answerStart, answerEnd).join("\n")
       : "";
-    const answerEmittedIds = [...new Set(
-      [...answerTextForRecovery.matchAll(/SOURCE_\d{1,3}/gi)].map(m => m[0].toUpperCase())
-    )];
-    const answerValidIds = answerEmittedIds.filter(id => knownQuestionSourceIds.has(id));
-    invalidQuestionReferences += answerEmittedIds.filter(id => !knownQuestionSourceIds.has(id)).length;
+    const answerEmittedIds = extractIds(answerTextForRecovery);
+    const sourceLineEmittedIds = sourceLineIndex >= 0 ? extractIds(lines[sourceLineIndex]) : [];
+    const combinedEmittedIds = [...new Set([...sourceLineEmittedIds, ...answerEmittedIds])];
+    const validIds = combinedEmittedIds.filter(id => knownQuestionSourceIds.has(id));
+    invalidQuestionReferences += combinedEmittedIds.filter(id => !knownQuestionSourceIds.has(id)).length;
 
+    const referenceLine = validIds.length
+      ? `Source References: ${validIds.join(" ")}`
+      : "Source References: None — no examined source directly establishes a reliable answer.";
     if (sourceLineIndex < 0) {
-      const recoveredLine = answerValidIds.length
-        ? `Source References: ${answerValidIds.join(" ")}`
-        : "Source References: None — no examined source was explicitly mapped to this answer.";
-      lines.splice(end, 0, recoveredLine);
-      sourceLineIndex = end;
+      const gapLineIndex = lines.findIndex((line, lineIndex) =>
+        lineIndex > start && lineIndex < end && /^\s*Verification Gap\s*:/i.test(String(line || ""))
+      );
+      const insertAt = statusLineIndex >= 0
+        ? statusLineIndex + 1
+        : (gapLineIndex >= 0 ? gapLineIndex : end);
+      lines.splice(insertAt, 0, referenceLine);
+      sourceLineIndex = insertAt;
+      if (insertAt <= end) end += 1;
       repairedQuestionReferences++;
     } else {
-      const original = String(lines[sourceLineIndex] || "");
-      const emitted = [...original.matchAll(/SOURCE_\d{1,3}/gi)].map(m => m[0].toUpperCase());
-      const valid = [...new Set(emitted.filter(id => knownQuestionSourceIds.has(id)))];
-      invalidQuestionReferences += emitted.filter(id => !knownQuestionSourceIds.has(id)).length;
-      const resolved = valid.length ? valid : answerValidIds;
-      if (resolved.length) {
-        lines[sourceLineIndex] = `Source References: ${[...new Set(resolved)].join(" ")}`;
-        if (!valid.length) repairedQuestionReferences++;
-      } else if (emitted.length) {
-        lines[sourceLineIndex] = "Source References: None — supplied IDs were not present in the current source registry.";
+      const previousLine = String(lines[sourceLineIndex] || "");
+      if (previousLine !== referenceLine) {
+        lines[sourceLineIndex] = referenceLine;
+        repairedQuestionReferences++;
       }
     }
 
-    const finalBlockText = lines.slice(start + 1, end + 1).join("\n");
-    const finalStatusMatch = finalBlockText.match(/^\s*Evidence Status\s*:\s*(SUPPORTED|PARTIALLY SUPPORTED)/im);
-    const finalSourceLine = lines[sourceLineIndex] || "";
-    const hasValidQuestionSource = [...finalSourceLine.matchAll(/SOURCE_\d{1,3}/gi)]
-      .some(match => knownQuestionSourceIds.has(match[0].toUpperCase()));
-    if (!hasValidQuestionSource && finalStatusMatch) {
-      for (let j = start + 1; j <= sourceLineIndex; j++) {
-        if (/^\s*Evidence Status\s*:/i.test(String(lines[j] || ""))) {
-          lines[j] = "Evidence Status: NOT ESTABLISHED";
-        }
-        if (/^\s*Answer\s*:/i.test(String(lines[j] || ""))) {
-          lines[j] = "Answer: The examined evidence did not provide a traceable source reference sufficient to establish this answer.";
-        }
-      }
+    // If a SUPPORTED/PARTIALLY SUPPORTED answer has no valid traceable source,
+    // keep the existing fail-closed behavior. NOT ESTABLISHED remains NE even
+    // when it has contextual references; citation presence is not a status.
+    const finalStatusText = statusLineIndex >= 0 ? String(lines[statusLineIndex] || "") : "";
+    const isPositiveStatus = /^\s*Evidence Status\s*:\s*(?:SUPPORTED|PARTIALLY SUPPORTED)\b/i.test(finalStatusText);
+    if (!validIds.length && isPositiveStatus) {
+      if (statusLineIndex >= 0) lines[statusLineIndex] = "Evidence Status: NOT ESTABLISHED";
+      if (answerStart >= 0) lines[answerStart] = "Answer: The examined evidence did not provide a traceable source reference sufficient to establish this answer.";
       repairedQuestionReferences++;
     }
+
+    // Remove inline citations from Answer after they have been moved into the
+    // canonical reference line, preventing duplicate visible citations.
+    if (answerStart >= 0) {
+      let currentAnswerEnd = answerStart + 1;
+      while (currentAnswerEnd < lines.length && currentAnswerEnd < end + (sourceLineIndex === end ? 1 : 0) &&
+        !/^\s*(?:Evidence Status|Source References|Verification Gap)\s*:/i.test(String(lines[currentAnswerEnd] || ""))) {
+        currentAnswerEnd++;
+      }
+      for (let j = answerStart; j < currentAnswerEnd; j++) {
+        const before = String(lines[j] || "");
+        const after = stripInlineIds(before);
+        if (before !== after) inlineAnswerIdsRemoved += extractIds(before).length;
+        lines[j] = after;
+      }
+    }
+
+    // Keep citation tokens out of verification-gap prose as well. The
+    // canonical source line is the only location for question-level IDs.
+    let gapStart = -1;
+    for (let j = start + 1; j < end; j++) {
+      if (/^\s*Verification Gap\s*:/i.test(String(lines[j] || ""))) { gapStart = j; break; }
+    }
+    if (gapStart >= 0) {
+      for (let j = gapStart; j < end; j++) lines[j] = stripInlineIds(lines[j]);
+    }
   }
+
   reply = lines.join("\n").replace(/\n{3,}/g, "\n\n").trim();
   console.log("LOOP7_QUESTION_REFERENCE_GUARD", JSON.stringify({
     questionBlocksFound:questionStarts.length,
     expectedQuestionBlocks:55,
     knownSourceIds:knownQuestionSourceIds.size,
     invalidIdsRemoved:invalidQuestionReferences,
+    inlineAnswerIdsRemoved,
     questionBlocksRepaired:repairedQuestionReferences
   }));
 }
@@ -3293,24 +3365,22 @@ if (loopLevel === 7) {
         byStatus.get(status).push({title, questionId:starts[i].id, questionText:questionLine, text, status, sourceIds:usedIds});
       }
     }
-    // Select three distinct categories, not one example of every status.
-    // Reports may legitimately contain no PARTIALLY SUPPORTED answers.
-    const rankedCandidates = [
-      ...(byStatus.get("SUPPORTED") || []),
-      ...(byStatus.get("PARTIALLY SUPPORTED") || []),
-      ...[...(byStatus.get("NOT ESTABLISHED") || [])].sort((a,b) =>
-        Number(!!(b.sourceIds || []).length) - Number(!!(a.sourceIds || []).length))
-    ];
-    const selected = [];
-    const usedCategories = new Set();
-    for (const item of rankedCandidates) {
-      const categoryKey = String(item.title || "").trim().toLowerCase();
-      if (!categoryKey || usedCategories.has(categoryKey)) continue;
-      usedCategories.add(categoryKey);
-      selected.push(item);
-      if (selected.length >= 3) break;
-    }
-    return selected;
+    return ["SUPPORTED", "PARTIALLY SUPPORTED", "NOT ESTABLISHED"]
+      .map(status => {
+        const candidates = byStatus.get(status) || [];
+        // For NOT ESTABLISHED, prefer a question that cites relevant examined
+        // records which still do not establish the specific proposition. This
+        // lets users inspect the evidence gap without pretending the sources
+        // prove the unsupported claim. Fall back to a no-source gap only when
+        // no cited NOT ESTABLISHED question exists.
+        if (status === "NOT ESTABLISHED") {
+          return candidates.find(item => Array.isArray(item.sourceIds) && item.sourceIds.length > 0)
+            || candidates[0]
+            || null;
+        }
+        return candidates[0] || null;
+      })
+      .filter(Boolean);
   };
   // Backward compatibility only: strip a legacy inline marker block if an
   // older/cached model response still emits one. New prompts no longer ask for it.
@@ -4142,7 +4212,7 @@ function auditLoop7IndependentCorroboration(sourceRegistry, primaryUrl) {
   const primaryDomain = loop7RegistrableDomain(primaryHost);
   const publishers = new Set();
   const recordKeys = new Set();
-  let capterraReviewCount = 0;
+  let thirdPartyReviewCount = 0;
   let externalWebRecordCount = 0;
 
   const isPrimaryHost = host => {
@@ -4166,20 +4236,27 @@ function auditLoop7IndependentCorroboration(sourceRegistry, primaryUrl) {
     );
     if (explicitlyFirstParty) continue;
 
-    // Capterra review records are attributable third-party customer records
-    // when the reviewer and canonical review URL are both retained by ECB.
-    if (sourceType === 'capterra_review') {
-      const hasIndividualReviewPermalink = /#review[-/][0-9a-f-]{20,}/i.test(url) ||
-        /\/reviews\/[^/?#]+(?:[/?#]|$)/i.test(url);
-      if (!hasIndividualReviewPermalink || !/^https?:\/\/(?:www\.)?capterra\./i.test(url)) continue;
+    // A third-party customer-review record qualifies only when its platform
+    // and source host agree and ECB retained a review ID plus traceability.
+    const reviewPlatform = String(source.platform || '').toLowerCase();
+    const supportedReviewHosts = {
+      capterra: ['capterra.com'], trustpilot: ['trustpilot.com'], g2: ['g2.com'],
+      google_play: ['play.google.com'], apple_app_store: ['apps.apple.com'],
+      clutch: ['clutch.co'], bbb: ['bbb.org']
+    };
+    if (/_review$/.test(sourceType) && supportedReviewHosts[reviewPlatform]) {
+      const hostMatches = supportedReviewHosts[reviewPlatform].some(domain => host === domain || host.endsWith(`.${domain}`));
+      const hasReviewId = !!String(source.reviewId || '').trim();
+      const individualPermalink = /#review[-/]/i.test(url) || /\/(?:reviews?|review)\/[^/?#]+(?:[/?#]|$)/i.test(url);
+      const googlePlayIdFallback = reviewPlatform === 'google_play' && source.traceabilityStatus === 'provider_review_id_plus_app_listing';
+      if (!hostMatches || !hasReviewId || (!individualPermalink && !googlePlayIdFallback)) continue;
       const domain = loop7RegistrableDomain(host);
       const product = String(source.productName || source.vendorName || '').trim().toLowerCase();
-      const reviewId = url.match(/#review[-/]([0-9a-f-]{20,})/i)?.[1]?.toLowerCase() || url.toLowerCase();
-      const key = `capterra-review|${product}|${reviewId}`;
+      const key = `${reviewPlatform}-review|${product}|${String(source.reviewId).trim().toLowerCase()}`;
       publishers.add(domain);
       if (!recordKeys.has(key)) {
         recordKeys.add(key);
-        capterraReviewCount++;
+        thirdPartyReviewCount++;
       }
       continue;
     }
@@ -4216,7 +4293,7 @@ function auditLoop7IndependentCorroboration(sourceRegistry, primaryUrl) {
   return {
     independentPublisherCount,
     independentRecordCount,
-    capterraReviewCount,
+    thirdPartyReviewCount,
     externalWebRecordCount,
     maximumSupportedScore,
     publisherDomains: [...publishers].sort()
@@ -4348,8 +4425,8 @@ function reconcileLoop7ConfidenceArithmetic(reportText, scoreContext = {}) {
     let reason;
     if (independenceAudit.independentPublisherCount === 0) {
       reason = 'The canonical source registry contains no qualifying independent external records; multiple pages from the investigated source domain are first-party evidence, not independent corroboration.';
-    } else if (independenceAudit.capterraReviewCount > 0) {
-      reason = `${independenceAudit.capterraReviewCount} distinct individual Capterra review permalink record(s) from ${independenceAudit.independentPublisherCount} independent publisher domain(s) provide third-party customer feedback; one review platform cannot independently verify every material company claim.`;
+    } else if (independenceAudit.thirdPartyReviewCount > 0) {
+      reason = `${independenceAudit.thirdPartyReviewCount} distinct attributable third-party customer review record(s) from ${independenceAudit.independentPublisherCount} independent publisher domain(s) provide customer feedback; a review platform cannot independently verify every material company claim.`;
     } else {
       reason = `${independenceAudit.independentRecordCount} distinct records from ${independenceAudit.independentPublisherCount} explicitly independent external publisher domain(s) were retained; subject-owned and same-origin records were excluded.`;
     }
