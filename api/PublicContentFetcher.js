@@ -2130,8 +2130,8 @@ export async function acquirePublicContent({
         try {
             const candidate = new URL(normalizeUrl(source.requestedUrl || source.sourceUrl || ""));
             const expected = new URL(normalizeUrl(webSearchRootUrl));
-            const candidatePath = (candidate.pathname || "/").replace(/\\/+$/, "") || "/";
-            const expectedPath = (expected.pathname || "/").replace(/\\/+$/, "") || "/";
+            const candidatePath = (candidate.pathname || "/").replace(/\/+$/, "") || "/";
+            const expectedPath = (expected.pathname || "/").replace(/\/+$/, "") || "/";
             return candidate.origin.toLowerCase() === expected.origin.toLowerCase()
                 && candidatePath === expectedPath;
         } catch {
