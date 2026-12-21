@@ -4071,8 +4071,9 @@ function buildUniversalPackage({
     /*
      * PCF WEBSITE EVIDENCE PASSTHROUGH
      * --------------------------------
-     * PCF owns website discovery, fetching and extraction. CEB preserves
-     * every retained page record and all of its extracted text unchanged.
+     * PCF v8 owns website discovery, fetching and extraction. CEB preserves
+     * all retained records (up to the PCF v8 ceiling of 100) and their
+     * extracted text unchanged; no CEB-side source-count truncation.
      * ECB is the only downstream stage allowed to select/compress page content.
      */
     const universalWebsiteSources = Array.isArray(websiteSources)
@@ -4196,6 +4197,7 @@ function buildUniversalPackage({
         "UNIVERSAL_EVIDENCE_PASSTHROUGH",
         JSON.stringify({
             websiteSources: universalWebsiteSources.length,
+            websiteSourceLimit: 100,
             websiteContentChars: universalWebsiteSources.reduce((sum, source) => sum + String(source?.visibleText || "").length, 0),
             linkedinProfile: !!universalLinkedinSource?.linkedinProfile,
             linkedinPosts: universalLinkedinSource?.posts?.length || 0,
@@ -4224,7 +4226,7 @@ function buildUniversalPackage({
         packageType:
             "UniversalPublicEvidencePackage",
 
-        version: "24.0",
+        version: "25.0",
 
         postmaster: {
             role: "evidence-delivery-only",
