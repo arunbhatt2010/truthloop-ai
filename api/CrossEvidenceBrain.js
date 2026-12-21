@@ -4790,49 +4790,62 @@ console.log(
         }
 
         const websiteDiscoverySources = [...websiteSources, ...websiteScraperSources];
+        // Social/code identities may only be inferred from the submitted site
+        // itself (or explicitly supplied requestedLinks). Search-discovered
+        // third-party articles often contain author profiles and unrelated
+        // social accounts; using those creates cross-company identity drift.
+        const firstPartyWebsiteDiscoverySources = websiteDiscoverySources.filter(source => {
+            try {
+                const candidate = new URL(source?.sourceUrl || source?.url || source?.canonicalUrl || "");
+                const root = new URL(primaryUrl);
+                const candidateHost = candidate.hostname.replace(/^www\./i, "").toLowerCase();
+                const rootHost = root.hostname.replace(/^www\./i, "").toLowerCase();
+                return candidate.protocol === "https:" || candidate.protocol === "http:"
+                    ? (candidateHost === rootHost || candidateHost.endsWith(`.${rootHost}`))
+                    : false;
+            } catch { return false; }
+        });
+        const firstPartyLinkedInUrls = collectLinkedInUrls(firstPartyWebsiteDiscoverySources);
+        const firstPartyDiscoveredLinks = firstPartyWebsiteDiscoverySources.flatMap(source => [
+            ...(Array.isArray(source?.links) ? source.links : []),
+            ...(Array.isArray(source?.socialLinks) ? source.socialLinks : []),
+            ...(Array.isArray(source?.socialProfiles) ? source.socialProfiles : [])
+        ]);
+        // A person-profile URL found on a company blog can belong to an
+        // unrelated guest author. Only accept discovered person profiles from
+        // first-party team/leadership/about pages; explicitly requested URLs
+        // remain trusted because the user supplied them.
+        const leadershipPageSources = firstPartyWebsiteDiscoverySources.filter(source => {
+            const pagePath = String(source?.sourceUrl || source?.url || source?.canonicalUrl || "").toLowerCase();
+            const pageText = `${source?.title || ""} ${source?.visibleText || source?.content || ""}`.slice(0, 12000).toLowerCase();
+            return /(?:^|[\/._-])(about|team|leadership|executive|management|board|our-people|people)(?:[\/._?#-]|$)/i.test(pagePath)
+                || /\b(founders?|co-founders?|leadership team|executive team|board of directors|management team)\b/i.test(pageText);
+        });
+        const leadershipLinkedInUrls = collectLinkedInUrls(leadershipPageSources);
+        const leadershipDiscoveredLinks = leadershipPageSources.flatMap(source => [
+            ...(Array.isArray(source?.links) ? source.links : []),
+            ...(Array.isArray(source?.socialLinks) ? source.socialLinks : []),
+            ...(Array.isArray(source?.socialProfiles) ? source.socialProfiles : [])
+        ]);
 
-        /*
-         * Discover LinkedIn URL only.
-         * Discovery itself performs NO API call.
-         */
-        const nestedLinkedInUrls = collectLinkedInUrls(footprintPackage);
-        const sourceLinkedInUrls = collectLinkedInUrls(websiteDiscoverySources);
-
-        const discoveredLinks = [
-            ...(Array.isArray(footprintPackage?.discoveredLinks)
-                ? footprintPackage.discoveredLinks
-                : []),
-            ...(Array.isArray(footprintPackage?.profileLinks)
-                ? footprintPackage.profileLinks
-                : []),
-            ...(Array.isArray(footprintPackage?.sourceCandidates)
-                ? footprintPackage.sourceCandidates
-                : []),
-            ...nestedLinkedInUrls,
-            ...sourceLinkedInUrls
-        ];
-
-        const discoveredSocialLinks =
-            Array.isArray(footprintPackage?.discoveredSocialLinks)
-                ? footprintPackage.discoveredSocialLinks
-                : [];
-
-        linkedinUrl =
-            findLinkedInUrl({
-                requestedLinks,
-                websiteSources: websiteDiscoverySources,
-                discoveredLinks,
-                discoveredSocialLinks
-            });
-
-        githubUrl =
-            findGitHubUrl({
-                requestedLinks,
-                websiteSources: websiteDiscoverySources,
-                discoveredLinks,
-                discoveredSocialLinks
-            });
-        xUrl = findPlatformProfileUrl("x", { requestedLinks, websiteSources: websiteDiscoverySources, discoveredLinks, discoveredSocialLinks });
+        linkedinUrl = findLinkedInUrl({
+            requestedLinks,
+            websiteSources: [],
+            discoveredLinks: [...leadershipLinkedInUrls, ...leadershipDiscoveredLinks],
+            discoveredSocialLinks: []
+        });
+        githubUrl = findGitHubUrl({
+            requestedLinks,
+            websiteSources: firstPartyWebsiteDiscoverySources,
+            discoveredLinks: firstPartyDiscoveredLinks,
+            discoveredSocialLinks: []
+        });
+        xUrl = findPlatformProfileUrl("x", {
+            requestedLinks,
+            websiteSources: firstPartyWebsiteDiscoverySources,
+            discoveredLinks: firstPartyDiscoveredLinks,
+            discoveredSocialLinks: []
+        });
 
         console.log(
             "CEB_PUBLIC_LINK_DISCOVERY",
@@ -4841,10 +4854,13 @@ console.log(
                 websiteSources: websiteSources.length,
                 websiteScraperSources: websiteScraperSources.length,
                 websiteDiscoverySources: websiteDiscoverySources.length,
-                discoveredLinks: discoveredLinks.length,
-                discoveredSocialLinks: discoveredSocialLinks.length,
-                nestedLinkedInUrls: nestedLinkedInUrls.length,
-                sourceLinkedInUrls: sourceLinkedInUrls.length,
+                firstPartyWebsiteDiscoverySources: firstPartyWebsiteDiscoverySources.length,
+                leadershipPageSources: leadershipPageSources.length,
+                socialIdentityTrustBoundary: "requested_links_or_first_party_website_only; discovered_person_profiles_require_leadership_context",
+                discoveredLinks: firstPartyDiscoveredLinks.length,
+                discoveredSocialLinks: 0,
+                nestedLinkedInUrls: firstPartyLinkedInUrls.length,
+                sourceLinkedInUrls: firstPartyLinkedInUrls.length,
                 linkedinUrl: linkedinUrl || null,
                 linkedinTargetUrlSelected: !!linkedinUrl,
                 linkedinTargetType: linkedinUrl ? (isLinkedInCompanyUrl(linkedinUrl) ? "company" : "person") : null,
