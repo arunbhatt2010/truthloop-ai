@@ -1310,11 +1310,11 @@ async function fetchWithTimeout(url, options = {}, timeoutMs = DEFAULT_TIMEOUT_M
 // added to the evidence package.
 // ------------------------------------------------------------
 const PCF_WEB_SEARCH_ENABLED = String(process.env.PCF_WEB_SEARCH_ENABLED || "true").toLowerCase() !== "false";
-const MAX_WEB_SEARCH_QUERIES = 4;
+const MAX_WEB_SEARCH_QUERIES = 10;
 const MAX_WEB_SEARCH_RESULTS_PER_QUERY = 8;
-const MAX_WEB_SEARCH_CANDIDATES = 24;
-const MAX_EXTERNAL_EVIDENCE_FETCHES = 12;
-const MAX_EXTERNAL_EVIDENCE_SOURCES = 12;
+const MAX_WEB_SEARCH_CANDIDATES = 60;
+const MAX_EXTERNAL_EVIDENCE_FETCHES = 24;
+const MAX_EXTERNAL_EVIDENCE_SOURCES = 20;
 const SEARCH_TIMEOUT_MS = 6500;
 const EXTERNAL_PAGE_TIMEOUT_MS = 9000;
 const EXTERNAL_FETCH_CONCURRENCY = 4;
@@ -1454,13 +1454,41 @@ function buildPublicWebSearchQueries(rootSource = {}, rootUrl = "") {
     const subject = identity.subject.replace(/["\\]/g, " ").trim();
     const host = identity.host;
     const hostClause = host ? ` -site:${host}` : "";
+    // Evidence discovery is deliberately aligned to the first 20 due-diligence
+    // questions. These are discovery queries only: a result is never evidence
+    // until its original page has been fetched and validated below.
     const queries = [
-        `"${subject}"${hostClause}`,
-        `"${subject}" (customer OR client OR partner OR "case study")${hostClause}`,
-        `"${subject}" (news OR media OR interview OR "press release")${hostClause}`,
-        `"${subject}" (funding OR revenue OR financial OR filing OR lawsuit OR complaint OR regulatory)${hostClause}`
+        `"${subject}" (founder OR co-founder OR founding team OR founder biography OR leadership background)${hostClause}`,
+        `"${subject}" (founder interview OR founder mission OR founder values OR company origin OR pivot OR setback OR resilience)${hostClause}`,
+        `"${subject}" (employee reviews OR workplace culture OR hiring OR retention OR turnover OR Glassdoor OR Indeed)${hostClause}`,
+        `"${subject}" (market size OR TAM OR SAM OR CAGR OR industry report OR market forecast OR analyst research)${hostClause}`,
+        `"${subject}" (market growth OR adoption OR demand OR customer pain points OR buyer survey OR industry trends)${hostClause}`,
+        `"${subject}" (customer reviews OR customer feedback OR complaints OR case studies OR deployments OR customer results OR ROI)${hostClause}`,
+        `"${subject}" (technology OR patents OR intellectual property OR architecture OR scalability OR security OR certifications OR API)${hostClause}`,
+        `"${subject}" (competitors OR comparison OR market share OR switching costs OR barriers to entry OR competitive advantage)${hostClause}`,
+        `"${subject}" (pricing OR business model OR monetization OR sales strategy OR distribution OR customer acquisition OR onboarding)${hostClause}`,
+        `"${subject}" (annual report OR financial statements OR revenue OR funding OR cash flow OR gross margin OR profitability OR litigation OR regulatory filing)${hostClause}`
     ];
     return [...new Set(queries.map(q => q.trim()))].slice(0, MAX_WEB_SEARCH_QUERIES);
+}
+
+function getSearchQueryCoverageTags(query = "") {
+    const value = String(query).toLowerCase();
+    const tags = [];
+    const rules = [
+        ["founder_background", /founder biography|founding team|leadership background/],
+        ["founder_mission_execution", /founder interview|founder mission|company origin|pivot|resilience/],
+        ["employee_and_workforce", /employee reviews|workplace culture|hiring|retention|turnover/],
+        ["market_size_and_growth", /market size|tam|sam|cagr|market forecast|analyst research/],
+        ["market_demand_and_pain", /market growth|adoption|demand|customer pain points|buyer survey/],
+        ["customer_validation", /customer reviews|customer feedback|complaints|case studies|deployments|customer results|roi/],
+        ["technology_and_scalability", /technology|patents|intellectual property|architecture|scalability|security|certifications|api/],
+        ["competition_and_defensibility", /competitors|comparison|market share|switching costs|barriers to entry|competitive advantage/],
+        ["go_to_market_and_business_model", /pricing|business model|monetization|sales strategy|distribution|customer acquisition|onboarding/],
+        ["financial_and_regulatory", /annual report|financial statements|revenue|funding|cash flow|gross margin|profitability|litigation|regulatory filing/]
+    ];
+    for (const [tag, pattern] of rules) if (pattern.test(value)) tags.push(tag);
+    return tags;
 }
 
 function getSearchRelevanceTerms(rootSource = {}, rootUrl = "") {
@@ -1488,6 +1516,7 @@ function normalizeSearchHit(hit = {}, provider = "unknown", query = "") {
         title: htmlToPlainText(hit.title || "").slice(0, 400),
         snippet: htmlToPlainText(hit.snippet || hit.description || "").slice(0, 900),
         query,
+        queryCoverageTags: getSearchQueryCoverageTags(query),
         provider,
         publishedAt: hit.publishedAt || hit.page_age || hit.date || null
     };
@@ -1623,10 +1652,16 @@ async function discoverPublicWebSearchHits(rootSource, rootUrl) {
         if (existing) {
             existing.providers = [...new Set([...(existing.providers || [existing.provider]), hit.provider])];
             existing.queries = [...new Set([...(existing.queries || [existing.query]), hit.query])];
+            existing.queryCoverageTags = [...new Set([...(existing.queryCoverageTags || []), ...(hit.queryCoverageTags || [])])];
             if (!existing.snippet && hit.snippet) existing.snippet = hit.snippet;
             continue;
         }
-        unique.set(key, { ...hit, providers: [hit.provider], queries: [hit.query] });
+        unique.set(key, {
+            ...hit,
+            providers: [hit.provider],
+            queries: [hit.query],
+            queryCoverageTags: [...new Set(hit.queryCoverageTags || [])]
+        });
     }
 
     const ranked = [...unique.values()].map(hit => {
@@ -1748,6 +1783,7 @@ async function fetchExternalSearchEvidence(hits, rootUrl) {
             source.searchResultPublishedAt = hit.publishedAt || null;
             source.searchProviders = hit.providers || [hit.provider || "unknown"];
             source.searchQueries = hit.queries || [hit.query || ""];
+            source.searchQueryCoverageTags = [...new Set(hit.queryCoverageTags || [])];
             source.searchRelevanceScore = Number(hit.relevanceScore || 0);
             source.metadata = {
                 ...(source.metadata && typeof source.metadata === "object" ? source.metadata : {}),
@@ -1760,6 +1796,7 @@ async function fetchExternalSearchEvidence(hits, rootUrl) {
                     detectedSourcePlatform: source.detectedSourcePlatform,
                     searchProviders: source.searchProviders,
                     searchQueries: source.searchQueries,
+                    searchQueryCoverageTags: source.searchQueryCoverageTags,
                     searchResultTitle: source.searchResultTitle,
                     searchResultPublishedAt: source.searchResultPublishedAt,
                     relevanceScore: source.searchRelevanceScore
@@ -2153,12 +2190,18 @@ export async function acquirePublicContent({
                 providerErrors: discovered.providerErrors,
                 candidateCount: discovered.hits.length,
                 fetchedSourceCount: deduplicated.sources.length,
+                retainedCoverageTags: [...new Set(deduplicated.sources.flatMap(source => source?.searchQueryCoverageTags || []))],
+                maxExternalFetches: MAX_EXTERNAL_EVIDENCE_FETCHES,
+                maxExternalSources: MAX_EXTERNAL_EVIDENCE_SOURCES,
                 duplicateCount: deduplicated.duplicateAudit.length,
                 duplicateAudit: deduplicated.duplicateAudit
             };
             console.log("PCF_PUBLIC_WEB_SEARCH_COMPLETE", JSON.stringify({
                 subject: derivePublicSubject(firstPartyRoot, rootUrl).subject,
                 queryCount: webSearchDiscovery.queries.length,
+                queryCoverageTags: [...new Set(fetchedExternalSources.flatMap(source => source?.searchQueryCoverageTags || []))],
+                maxExternalFetches: MAX_EXTERNAL_EVIDENCE_FETCHES,
+                maxExternalSources: MAX_EXTERNAL_EVIDENCE_SOURCES,
                 providers: webSearchDiscovery.providerResultCounts,
                 providerErrors: webSearchDiscovery.providerErrors,
                 candidateCount: webSearchDiscovery.candidateCount,
