@@ -4250,7 +4250,7 @@ async function recoverLoop7ReportAfterUiError(error, context){
     const escapedReport = report.replace(/[&<>"']/g, char => ({
       "&":"&amp;", "<":"&lt;", ">":"&gt;", "\"":"&quot;", "'":"&#39;"
     }[char]));
-    outputBox.innerHTML = `<div class="truthLoopReport"><div class="tlr-header"><div class="tlr-kicker">✓ Investigation Complete</div><h1 class="tlr-title">TruthLoop Investigation</h1><p class="tlr-subtitle">Not Answers. Patterns.</p></div><section class="tlr-report-section"><h2>Investigation Report</h2><p class="tlr-empty">The report was received. The formatted view encountered a display error, so the original report is shown intact.</p><div>${escapedReport.replace(/\r?\n/g, "<br>")}</div></section></div>`;
+    outputBox.innerHTML = `<div class="truthLoopReport"><div class="tlr-header"><div class="tlr-kicker">✓ Investigation Complete</div><h1 class="tlr-title">TruthLoop Pre-Due-Diligence Report</h1><p class="tlr-subtitle">Not Answers. Patterns.</p></div><section class="tlr-report-section"><h2>Investigation Report</h2><p class="tlr-empty">The report was received. The formatted view encountered a display error, so the original report is shown intact.</p><div>${escapedReport.replace(/\r?\n/g, "<br>")}</div></section></div>`;
   }
 
   try {
@@ -4622,7 +4622,7 @@ async function startDirectLoop7Report(profileLinkOverride = ""){
             const escapedReport = String(latestTruthLoopReport).replace(/[&<>"']/g, char => ({
               "&":"&amp;", "<":"&lt;", ">":"&gt;", "\"":"&quot;", "'":"&#39;"
             }[char]));
-            outputBox.innerHTML = `<div class="truthLoopReport"><div class="tlr-header"><div class="tlr-kicker">✓ Investigation Complete</div><h1 class="tlr-title">🧠 TruthLoop Investigation</h1><p class="tlr-subtitle">Not Answers. Patterns.</p></div><section class="tlr-report-section"><h2>Investigation Report</h2><p class="tlr-empty">The complete report was received. The formatted view encountered a display error, so the original report is shown intact.</p><div>${escapedReport.replace(/\r?\n/g, "<br>")}</div></section></div>`;
+            outputBox.innerHTML = `<div class="truthLoopReport"><div class="tlr-header"><div class="tlr-kicker">✓ Investigation Complete</div><h1 class="tlr-title">🧠 TruthLoop Pre-Due-Diligence Report</h1><p class="tlr-subtitle">Not Answers. Patterns.</p></div><section class="tlr-report-section"><h2>Investigation Report</h2><p class="tlr-empty">The complete report was received. The formatted view encountered a display error, so the original report is shown intact.</p><div>${escapedReport.replace(/\r?\n/g, "<br>")}</div></section></div>`;
           }
         }
         try{
@@ -6563,8 +6563,13 @@ function renderLoop7Report(report){
   const primaryPatternMatch = primaryText.match(/(?:Finding|Pattern):\s*([^.!?]+[.!?])/i);
   const primaryPattern = primaryPatternMatch ? primaryPatternMatch[1].trim().slice(0,220) : "Review the 55 question-by-question evidence findings below";
 
-  const explicitScoreLines = [...String(rawReport || "").matchAll(
-    /^[ \t]*(?:[-*•▪▶️⏩>]\s*)?(?:\*\*)?Confidence Score(?:\*\*)?\s*[:：—–-]\s*(\d{1,3})\s*\/\s*100\s*$/gim
+  const confidenceSearchText = String(rawReport || "")
+    .replace(/<br\s*\/?\s*>/gi, "\n")
+    .replace(/<\/p\s*>/gi, "\n")
+    .replace(/<[^>]+>/g, " ")
+    .replace(/&nbsp;/gi, " ");
+  const explicitScoreLines = [...confidenceSearchText.matchAll(
+    /^[ \t]*(?:[-*•▪▶️⏩>]\s*)?(?:\*\*)?(?:Total\s+|Overall\s+)?Confidence Score(?:\*\*)?\s*[:：—–-]\s*(\d{1,3})\s*\/\s*100\s*$/gim
   )];
   const scoreMatch = explicitScoreLines.length ? explicitScoreLines[explicitScoreLines.length - 1] : null;
   const confidenceScore = scoreMatch ? Math.max(0, Math.min(100, Number(scoreMatch[1]))) : null;
@@ -6582,7 +6587,7 @@ function renderLoop7Report(report){
     const categoryHtml = sections.map((section,index) => `<section id="${section.id}" class="tlr-report-section"><h2>${section.icon} ${escapeHtml(section.title)}</h2>${renderQuestionCategory(section, parsed.bodies[index] || "")}</section>`).join("");
     const confidenceHtml = confidenceBlock
       ? `<section id="tlr-report-confidence" class="tlr-report-section tlr-report-confidence-details"><h2>REPORT-LEVEL CONFIDENCE</h2><div>${richText(confidenceBlock.replace(/^\s*REPORT[- ]LEVEL CONFIDENCE\s*/i,""))}</div></section>`
-      : `<section id="tlr-report-confidence" class="tlr-report-section tlr-report-confidence-details"><h2>REPORT-LEVEL CONFIDENCE</h2><p class="tlr-empty">The report did not return the separate six-dimension confidence breakdown.</p></section>`;
+      : `<section id="tlr-report-confidence" class="tlr-report-section tlr-report-confidence-details"><h2>REPORT-LEVEL CONFIDENCE</h2><p class="tlr-empty">${confidenceScore === null ? "The report did not return an auditable confidence score or six-dimension breakdown." : `Overall confidence score: ${confidenceScore}/100. ${escapeHtml(confidenceStatus)}`}</p></section>`;
     reportBodyHtml = prefaceHtml + categoryHtml + confidenceHtml;
   }
 
@@ -6592,8 +6597,8 @@ function renderLoop7Report(report){
 
   return `
     <div class="truthLoopReport">
-      <div class="tlr-header"><div class="tlr-kicker">✓ Investigation Complete</div><h1 class="tlr-title">🧠 TruthLoop Investigation</h1><p class="tlr-subtitle">Not Answers. Patterns.</p></div>
-      <div class="tlr-verdict"><div class="tlr-verdict-label">Evidence-Led Investigation</div><div class="tlr-verdict-title">${escapeHtml(primaryPattern)}</div>${confidenceMarkup}<div class="tlr-stat-grid"><div class="tlr-stat"><span class="tlr-stat-value">${sourceCount || "—"}</span><span class="tlr-stat-label">Public Sources</span></div><div class="tlr-stat"><span class="tlr-stat-value">55</span><span class="tlr-stat-label">Investor Questions</span></div><div class="tlr-stat"><span class="tlr-stat-value">${sourceCount ? "✓" : "—"}</span><span class="tlr-stat-label">Evidence Mapped</span></div></div></div>
+      <div class="tlr-header"><div class="tlr-kicker">✓ Investigation Complete</div><h1 class="tlr-title">🧠 TruthLoop Pre-Due-Diligence Report</h1><p class="tlr-subtitle">Not Answers. Patterns.</p></div>
+      <div class="tlr-verdict"><div class="tlr-verdict-label">Evidence-Led Investigation</div><div class="tlr-verdict-title">${escapeHtml(primaryPattern)}</div>${confidenceMarkup}<div class="tlr-stat-grid"><div class="tlr-stat"><span class="tlr-stat-value">${sourceCount || "—"}</span><span class="tlr-stat-label">Public Sources</span></div><div class="tlr-stat"><span class="tlr-stat-value">55</span><span class="tlr-stat-label">Due-Diligence Questions</span></div><div class="tlr-stat"><span class="tlr-stat-value">${sourceCount ? "✓" : "—"}</span><span class="tlr-stat-label">Evidence Mapped</span></div></div></div>
       ${nav}
       ${reportBodyHtml}
       ${renderEvidenceSources()}
@@ -6621,7 +6626,7 @@ ${fallback}
 
 TruthLoop AI helped me see the hidden pattern behind it.
 
-Find what you're avoiding 👇
+Not Answers. Patterns. 👇
 https://truthloop.in/app`;
     shareBox.style.display="block";
     showPostInvestigationProof();
@@ -6653,7 +6658,7 @@ ${clean}
 
 TruthLoop AI helped me see the hidden pattern behind it.
 
-Find what you're avoiding 👇
+Not Answers. Patterns. 👇
 https://truthloop.in/app`;
 
   shareBox.style.display="block";
@@ -6835,11 +6840,11 @@ window.open(`https://wa.me/?text=${encodeURIComponent(shareText.innerText)}`);
     ">
 
       <h1 style="margin-bottom:8px;">
-        🧠 TruthLoop Investigation Report
+        🧠 TruthLoop Pre-Due-Diligence Report
       </h1>
 
       <p style="color:#666;margin:0;">
-        Find what you're avoiding.
+        Not Answers. Patterns.
       </p>
 
       ${confidenceExportCard}
@@ -6915,7 +6920,7 @@ window.open(`https://wa.me/?text=${encodeURIComponent(shareText.innerText)}`);
           color:#8ab4ff;
         }
       </style>
-      <title>TruthLoop Investigation Report</title>
+      <title>TruthLoop Pre-Due-Diligence Report</title>
     
 <style id="truthloop-final-touch">
   /* Final landing/investigation state controls */
@@ -7010,7 +7015,7 @@ window.open(`https://wa.me/?text=${encodeURIComponent(shareText.innerText)}`);
   const url = URL.createObjectURL(blob);
   const a = document.createElement("a");
   a.href = url;
-  a.download = "TruthLoop-Investigation-Report.html";
+  a.download = "TruthLoop-Pre-Due-Diligence-Report.html";
   a.click();
   setTimeout(() => URL.revokeObjectURL(url), 1000);
   return true;
@@ -7372,7 +7377,7 @@ async function showPaywall(){
         currency: orderData.currency,
         order_id: orderData.id,
         name: "TruthLoop",
-        description: reportMode === "direct" ? "Unlock TruthLoop Investigation Report" : "Unlock Loop 7 Investigation",
+        description: reportMode === "direct" ? "Unlock TruthLoop Pre-Due-Diligence Report" : "Unlock Loop 7 Investigation",
         image: "https://truthloop.in/truthloop-hook.jpg",
         prefill: {name:"", email:"", contact:""},
         theme: {color:"#ff7a00"},
