@@ -1599,6 +1599,7 @@ PRIMARY EVIDENCE BASE: THE SUBJECT'S OFFICIAL WEBSITE
 SUPPORTING PUBLIC SOURCES: LINKEDIN, X, GITHUB, THIRD-PARTY CUSTOMER REVIEWS AND OTHER EXTERNAL RECORDS
 - LinkedIn, X, GitHub and other public-platform records are supporting sources. Use them to corroborate, qualify, challenge or add dated context to website-based claims. They must not silently replace missing official-website evidence or be presented as content found on the website.
 - Third-party customer-review records, when present under compressedEvidencePackage.loop7Package.evidenceUniverse.thirdPartyReviews (or the legacy capterraReviews field), are evidence about the specifically matched product or company listing. Examine each record's platform, productName, reviewerName, title, content, rating, publishedDate/date, reviewId, traceabilityStatus and URL where present; do not infer missing details.
+- Review scope is strict: if a review discusses a named product, acquired product, subsidiary, or a specific service (for example Loom), describe it at that product/service level. Do not generalize a product-specific complaint or rating into company-wide customer satisfaction, product quality, support performance, or retention claims unless the review evidence actually supports that broader scope. State the sample size and publisher concentration where material; many reviews from one platform are not independent publisher corroboration.
 - Use customer reviews primarily for CUSTOMER VALIDATION, and elsewhere only when a review directly supports a material product capability, operational issue or dated change. Do not force reviews into unrelated answers.
 - Attribute every review to its actual platform (for example Capterra, Trustpilot, G2 or Google Play). Do not relabel one platform's review as another platform's evidence, and do not count a syndicated copy and its originating record as two independent reviews or confirmations.
 - Treat review text as an individual reviewer's reported experience, not an audited fact or representative customer survey. Distinguish a single anecdote from repeated themes across distinct review records. Do not extrapolate market-wide satisfaction, retention, adoption, product quality or customer outcomes from a small sample.
@@ -4299,12 +4300,14 @@ function auditLoop7IndependentCorroboration(sourceRegistry, primaryUrl) {
 
   const independentPublisherCount = publishers.size;
   const independentRecordCount = recordKeys.size;
-  // Each genuinely independent publisher contributes a base 9 points;
-  // distinct attributable records add one point each beyond that base.
-  // This allows many distinct customer reviews from one external platform to
-  // support a high score, while repeated first-party pages still contribute 0.
+  // Publisher breadth is the primary corroboration signal. Multiple reviews
+  // hosted by one platform are useful customer feedback, but they are not
+  // multiple independent publishers. Cap same-platform review depth so a
+  // single review site cannot dominate the 25-point corroboration dimension.
+  const reviewDepthCredit = Math.min(2, thirdPartyReviewCount);
+  const externalRecordDepthCredit = Math.min(3, externalWebRecordCount);
   const maximumSupportedScore = independentPublisherCount
-    ? Math.min(25, independentPublisherCount * 9 + Math.max(0, independentRecordCount - independentPublisherCount))
+    ? Math.min(25, independentPublisherCount * 7 + reviewDepthCredit + externalRecordDepthCredit)
     : 0;
 
   return {
