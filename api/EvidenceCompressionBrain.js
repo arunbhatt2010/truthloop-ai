@@ -271,7 +271,7 @@ const meaningfulText = (value, maxChars = 700, maxSentences = 5) => {
    exceeds MAX_PCF_WEBSITE_CONTENT_CHARS.
 --------------------------------------------------------- */
 const WEBSITE_PAGE_CATEGORY_RULES = [
-  { category: "financial_disclosures", weight: 150, pattern: /\b(investor relations?|investors?|annual reports?|financial results?|quarterly results?|financial statements?|revenue|profit and loss|balance sheets?|cash flow|earnings|shareholders?|stock information|funding disclosures?|credit ratings?|prospectus|filings?)\b/i },
+  { category: "financial_disclosures", weight: 150, pattern: /\b(investor relations?|annual reports?|financial results?|quarterly results?|financial statements?|profit and loss|balance sheets?|cash flow statements?|earnings releases?|shareholders?|stock information|funding disclosures?|credit ratings?|prospectus|sec filings?|10-k|10-q)\b/i },
   { category: "customer_validation", weight: 145, pattern: /\b(case studies|customer stories|client stories|our customers|customers|clients|testimonials?|reviews?|success stories|customer success|deployments?|customer results)\b/i },
   { category: "leadership_and_governance", weight: 135, pattern: /\b(about us|our story|company overview|leadership|founders?|management team|board of directors|board members|executive team|governance|ownership)\b/i },
   { category: "products_and_services", weight: 125, pattern: /\b(products?|services?|solutions?|platform|features?|use cases?|industries served|how it works|product overview)\b/i },
