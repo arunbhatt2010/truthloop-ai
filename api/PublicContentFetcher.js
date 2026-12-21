@@ -31,9 +31,9 @@ const MAX_POSTS = 10;
 const MAX_ARTICLES = 40;
 const MAX_EVIDENCE = 250;
 
-const MAX_SOURCES = 50;
-// Allow retries after unavailable pages so one or two fetch failures do not
-// consume the complete 50-page website evidence allowance.
+const MAX_SOURCES = 100;
+// Allow retries after unavailable pages so fetch failures do not consume the
+// retained website evidence allowance. The attempt cap remains unchanged.
 const MAX_FETCH_ATTEMPTS = 75;
 const MAX_SITEMAP_URLS = 200;
 const MAX_SITEMAPS = 10;
@@ -1310,14 +1310,14 @@ async function fetchWithTimeout(url, options = {}, timeoutMs = DEFAULT_TIMEOUT_M
 // added to the evidence package.
 // ------------------------------------------------------------
 const PCF_WEB_SEARCH_ENABLED = String(process.env.PCF_WEB_SEARCH_ENABLED || "true").toLowerCase() !== "false";
-const MAX_WEB_SEARCH_QUERIES = 10;
+const MAX_WEB_SEARCH_QUERIES = 12; // 4 legacy broad queries + 8 targeted due-diligence queries.
 const MAX_WEB_SEARCH_RESULTS_PER_QUERY = 8;
-const MAX_WEB_SEARCH_CANDIDATES = 60;
+const MAX_WEB_SEARCH_CANDIDATES = 48;
 const MAX_EXTERNAL_EVIDENCE_FETCHES = 24;
-const MAX_EXTERNAL_EVIDENCE_SOURCES = 20;
+const MAX_EXTERNAL_EVIDENCE_SOURCES = 24;
 const SEARCH_TIMEOUT_MS = 6500;
 const EXTERNAL_PAGE_TIMEOUT_MS = 9000;
-const EXTERNAL_FETCH_CONCURRENCY = 4;
+const EXTERNAL_FETCH_CONCURRENCY = 6;
 
 const SEARCH_SOCIAL_HOSTS = /(^|\.)(?:linkedin\.com|facebook\.com|instagram\.com|x\.com|twitter\.com|youtube\.com|youtu\.be|reddit\.com|threads\.net|tiktok\.com|pinterest\.com|github\.com|gitlab\.com|medium\.com|substack\.com|quora\.com|dev\.to|hashnode\.com)$/i;
 const SEARCH_ENGINE_HOSTS = /(^|\.)(?:google\.[a-z.]+|bing\.com|duckduckgo\.com|search\.brave\.com)$/i;
@@ -1448,47 +1448,51 @@ function derivePublicSubject(rootSource = {}, rootUrl = "") {
     return { subject: subject.slice(0, 90), host, hostLabel };
 }
 
-function buildPublicWebSearchQueries(rootSource = {}, rootUrl = "") {
+function buildPublicWebSearchQueryDefinitions(rootSource = {}, rootUrl = "") {
     const identity = derivePublicSubject(rootSource, rootUrl);
     if (!identity.subject) return [];
     const subject = identity.subject.replace(/["\\]/g, " ").trim();
     const host = identity.host;
     const hostClause = host ? ` -site:${host}` : "";
-    // Evidence discovery is deliberately aligned to the first 20 due-diligence
-    // questions. These are discovery queries only: a result is never evidence
-    // until its original page has been fetched and validated below.
-    const queries = [
-        `"${subject}" (founder OR co-founder OR founding team OR founder biography OR leadership background)${hostClause}`,
-        `"${subject}" (founder interview OR founder mission OR founder values OR company origin OR pivot OR setback OR resilience)${hostClause}`,
-        `"${subject}" (employee reviews OR workplace culture OR hiring OR retention OR turnover OR Glassdoor OR Indeed)${hostClause}`,
-        `"${subject}" (market size OR TAM OR SAM OR CAGR OR industry report OR market forecast OR analyst research)${hostClause}`,
-        `"${subject}" (market growth OR adoption OR demand OR customer pain points OR buyer survey OR industry trends)${hostClause}`,
-        `"${subject}" (customer reviews OR customer feedback OR complaints OR case studies OR deployments OR customer results OR ROI)${hostClause}`,
-        `"${subject}" (technology OR patents OR intellectual property OR architecture OR scalability OR security OR certifications OR API)${hostClause}`,
-        `"${subject}" (competitors OR comparison OR market share OR switching costs OR barriers to entry OR competitive advantage)${hostClause}`,
-        `"${subject}" (pricing OR business model OR monetization OR sales strategy OR distribution OR customer acquisition OR onboarding)${hostClause}`,
-        `"${subject}" (annual report OR financial statements OR revenue OR funding OR cash flow OR gross margin OR profitability OR litigation OR regulatory filing)${hostClause}`
+
+    // Preserve the four original v7 searches verbatim as the baseline.
+    const definitions = [
+        { query: `"${subject}"${hostClause}`, category: "general" },
+        { query: `"${subject}" (customer OR client OR partner OR "case study")${hostClause}`, category: "general" },
+        { query: `"${subject}" (news OR media OR interview OR "press release")${hostClause}`, category: "general" },
+        { query: `"${subject}" (funding OR revenue OR financial OR filing OR lawsuit OR complaint OR regulatory)${hostClause}`, category: "general" },
+
+        // TEAM: leadership record, founder background, hiring and retention.
+        { query: `"${subject}" (founder OR co-founder OR leadership OR "management team" OR executives OR "board of directors" OR hiring OR retention OR employees)${hostClause}`, category: "team" },
+
+        // MARKET: market size/growth and market structure/timing.
+        { query: `"${subject}" (TAM OR SAM OR SOM OR "market size" OR "market opportunity" OR CAGR OR "industry growth" OR "market forecast" OR "industry report")${hostClause}`, category: "market" },
+        { query: `"${subject}" ("market trends" OR "industry dynamics" OR "competitive landscape" OR incumbents OR startups OR "market timing" OR adoption)${hostClause}`, category: "market" },
+
+        // SOLUTIONS: differentiation/defensibility and product iteration.
+        { query: `"${subject}" (product OR solution OR platform OR "unique technology" OR proprietary OR patent OR "intellectual property" OR differentiation OR competitors OR alternatives)${hostClause}`, category: "solutions" },
+        { query: `"${subject}" ("customer feedback" OR "product roadmap" OR "release notes" OR changelog OR "product updates" OR iteration OR "user feedback" OR "product development")${hostClause}`, category: "solutions" },
+
+        // BUSINESS MODEL: scalability, monetization, customer validation and expansion.
+        { query: `"${subject}" ("business model" OR pricing OR monetization OR "revenue model" OR subscription OR "recurring revenue" OR "unit economics" OR "gross margin" OR scalability)${hostClause}`, category: "business_model" },
+        { query: `"${subject}" ("willingness to pay" OR "customer satisfaction" OR retention OR engagement OR reviews OR testimonials OR "case study" OR "customer story")${hostClause}`, category: "business_model" },
+        { query: `"${subject}" ("competitive advantage" OR moat OR "switching costs" OR "network effects" OR "market share" OR "geographic expansion" OR "go-to-market" OR distribution)${hostClause}`, category: "business_model" }
     ];
-    return [...new Set(queries.map(q => q.trim()))].slice(0, MAX_WEB_SEARCH_QUERIES);
+
+    const seen = new Set();
+    return definitions
+        .map(item => ({ ...item, query: item.query.trim() }))
+        .filter(item => {
+            if (!item.query || seen.has(item.query)) return false;
+            seen.add(item.query);
+            return true;
+        })
+        .slice(0, MAX_WEB_SEARCH_QUERIES);
 }
 
-function getSearchQueryCoverageTags(query = "") {
-    const value = String(query).toLowerCase();
-    const tags = [];
-    const rules = [
-        ["founder_background", /founder biography|founding team|leadership background/],
-        ["founder_mission_execution", /founder interview|founder mission|company origin|pivot|resilience/],
-        ["employee_and_workforce", /employee reviews|workplace culture|hiring|retention|turnover/],
-        ["market_size_and_growth", /market size|tam|sam|cagr|market forecast|analyst research/],
-        ["market_demand_and_pain", /market growth|adoption|demand|customer pain points|buyer survey/],
-        ["customer_validation", /customer reviews|customer feedback|complaints|case studies|deployments|customer results|roi/],
-        ["technology_and_scalability", /technology|patents|intellectual property|architecture|scalability|security|certifications|api/],
-        ["competition_and_defensibility", /competitors|comparison|market share|switching costs|barriers to entry|competitive advantage/],
-        ["go_to_market_and_business_model", /pricing|business model|monetization|sales strategy|distribution|customer acquisition|onboarding/],
-        ["financial_and_regulatory", /annual report|financial statements|revenue|funding|cash flow|gross margin|profitability|litigation|regulatory filing/]
-    ];
-    for (const [tag, pattern] of rules) if (pattern.test(value)) tags.push(tag);
-    return tags;
+// Retain the original string-array helper contract for any existing internal caller.
+function buildPublicWebSearchQueries(rootSource = {}, rootUrl = "") {
+    return buildPublicWebSearchQueryDefinitions(rootSource, rootUrl).map(item => item.query);
 }
 
 function getSearchRelevanceTerms(rootSource = {}, rootUrl = "") {
@@ -1503,7 +1507,7 @@ function getSearchRelevanceTerms(rootSource = {}, rootUrl = "") {
     return { identity, terms: [...new Set(terms)] };
 }
 
-function normalizeSearchHit(hit = {}, provider = "unknown", query = "") {
+function normalizeSearchHit(hit = {}, provider = "unknown", query = "", queryCategory = "general") {
     const url = unwrapSearchRedirect(hit.url || hit.link || hit.href || "");
     if (!url) return null;
     let parsed;
@@ -1516,7 +1520,7 @@ function normalizeSearchHit(hit = {}, provider = "unknown", query = "") {
         title: htmlToPlainText(hit.title || "").slice(0, 400),
         snippet: htmlToPlainText(hit.snippet || hit.description || "").slice(0, 900),
         query,
-        queryCoverageTags: getSearchQueryCoverageTags(query),
+        queryCategory: hit.queryCategory || queryCategory || "general",
         provider,
         publishedAt: hit.publishedAt || hit.page_age || hit.date || null
     };
@@ -1619,16 +1623,24 @@ async function searchWithGoogleCse(query) {
 }
 
 async function discoverPublicWebSearchHits(rootSource, rootUrl) {
-    const queries = buildPublicWebSearchQueries(rootSource, rootUrl);
+    const queryDefinitions = buildPublicWebSearchQueryDefinitions(rootSource, rootUrl);
+    const queries = queryDefinitions.map(item => item.query);
     const providerCounts = {};
     const providerErrors = {};
     const tasks = [];
-    for (const query of queries) {
-        tasks.push({ provider: "duckduckgo", query, run: () => searchWithDuckDuckGo(query) });
-        tasks.push({ provider: "bing", query, run: () => searchWithBingHtml(query) });
-        tasks.push({ provider: "google", query, run: () => searchWithGoogleHtml(query) });
-        if (process.env.BRAVE_SEARCH_API_KEY) tasks.push({ provider: "brave_api", query, run: () => searchWithBraveApi(query) });
-        if (process.env.GOOGLE_CSE_API_KEY && process.env.GOOGLE_CSE_CX) tasks.push({ provider: "google_cse_api", query, run: () => searchWithGoogleCse(query) });
+    for (const definition of queryDefinitions) {
+        const { query, category } = definition;
+        tasks.push({ provider: "duckduckgo", query, category, run: () => searchWithDuckDuckGo(query) });
+        tasks.push({ provider: "bing", query, category, run: () => searchWithBingHtml(query) });
+        tasks.push({ provider: "google", query, category, run: () => searchWithGoogleHtml(query) });
+        // Keep any configured metered/API search usage at its original v7 level:
+        // paid/keyed providers run for the four legacy broad queries only.
+        if (category === "general" && process.env.BRAVE_SEARCH_API_KEY) {
+            tasks.push({ provider: "brave_api", query, category, run: () => searchWithBraveApi(query) });
+        }
+        if (category === "general" && process.env.GOOGLE_CSE_API_KEY && process.env.GOOGLE_CSE_CX) {
+            tasks.push({ provider: "google_cse_api", query, category, run: () => searchWithGoogleCse(query) });
+        }
     }
     const settled = await Promise.allSettled(tasks.map(task => task.run()));
     const hits = [];
@@ -1636,54 +1648,180 @@ async function discoverPublicWebSearchHits(rootSource, rootUrl) {
         const task = tasks[index];
         if (result.status === "fulfilled") {
             providerCounts[task.provider] = (providerCounts[task.provider] || 0) + result.value.length;
-            hits.push(...result.value);
+            hits.push(...result.value.map(hit => ({ ...hit, queryCategory: task.category })));
         } else {
             providerErrors[task.provider] = (providerErrors[task.provider] || 0) + 1;
         }
     });
 
     const unique = new Map();
-    for (const rawHit of hits) {
-        const hit = normalizeSearchHit(rawHit, rawHit.provider, rawHit.query);
-        if (!hit || !isRelevantSearchHit(hit, rootSource, rootUrl)) continue;
+    const baselineUnique = new Map();
+    const mergeHit = (map, hit) => {
         const key = normalizeUrl(hit.url);
-        if (!key) continue;
-        const existing = unique.get(key);
+        if (!key) return;
+        const existing = map.get(key);
         if (existing) {
             existing.providers = [...new Set([...(existing.providers || [existing.provider]), hit.provider])];
             existing.queries = [...new Set([...(existing.queries || [existing.query]), hit.query])];
-            existing.queryCoverageTags = [...new Set([...(existing.queryCoverageTags || []), ...(hit.queryCoverageTags || [])])];
+            existing.queryCategories = [...new Set([...(existing.queryCategories || [existing.queryCategory]), hit.queryCategory])];
             if (!existing.snippet && hit.snippet) existing.snippet = hit.snippet;
-            continue;
+            return;
         }
-        unique.set(key, {
+        map.set(key, {
             ...hit,
             providers: [hit.provider],
             queries: [hit.query],
-            queryCoverageTags: [...new Set(hit.queryCoverageTags || [])]
+            queryCategories: [hit.queryCategory]
         });
+    };
+
+    for (const rawHit of hits) {
+        const hit = normalizeSearchHit(rawHit, rawHit.provider, rawHit.query, rawHit.queryCategory);
+        if (!hit || !isRelevantSearchHit(hit, rootSource, rootUrl)) continue;
+        mergeHit(unique, hit);
+
+        // Keep a separate copy of the original four-query pool so its ranking
+        // and first 12 fetched pages remain equivalent to the v7 baseline.
+        if (hit.queryCategory === "general") mergeHit(baselineUnique, hit);
     }
 
-    const ranked = [...unique.values()].map(hit => {
+    const scoreSearchHit = hit => {
         const haystack = `${hit.title} ${hit.snippet} ${hit.url}`.toLowerCase();
         const { terms } = getSearchRelevanceTerms(rootSource, rootUrl);
         const relevance = terms.filter(term => haystack.includes(term)).length;
-        return { ...hit, relevanceScore: relevance * 10 + (hit.providers?.length || 1) * 4 + Math.min(5, Math.floor((hit.snippet || "").length / 150)) };
-    }).sort((a, b) => b.relevanceScore - a.relevanceScore);
+        return {
+            ...hit,
+            relevanceScore: relevance * 10 + (hit.providers?.length || 1) * 4 + Math.min(5, Math.floor((hit.snippet || "").length / 150))
+        };
+    };
+    const ranked = [...unique.values()].map(scoreSearchHit).sort((a, b) => b.relevanceScore - a.relevanceScore);
+    const baselineRanked = [...baselineUnique.values()].map(scoreSearchHit).sort((a, b) => b.relevanceScore - a.relevanceScore);
 
-    // Avoid letting a single directory or news domain dominate the collection.
-    const selected = [];
-    const hostCounts = new Map();
-    for (const hit of ranked) {
+    // Reproduce the v7 relevance/host selection for the four original queries.
+    const selectByHost = (items, limit, initialHostCounts = new Map(), initiallySelected = new Set()) => {
+        const selected = [];
+        const hostCounts = new Map(initialHostCounts);
+        const selectedUrls = new Set(initiallySelected);
+        for (const hit of items) {
+            const key = normalizeUrl(hit.url);
+            if (!key || selectedUrls.has(key)) continue;
+            let host = "";
+            try { host = new URL(hit.url).hostname.replace(/^www\./i, "").toLowerCase(); } catch {}
+            if (!host || (hostCounts.get(host) || 0) >= 2) continue;
+            selected.push(hit);
+            selectedUrls.add(key);
+            hostCounts.set(host, (hostCounts.get(host) || 0) + 1);
+            if (selected.length >= limit) break;
+        }
+        return { selected, hostCounts, selectedUrls };
+    };
+
+    const baselineSelection = selectByHost(baselineRanked, MAX_WEB_SEARCH_CANDIDATES);
+    const legacyFetchCount = Math.min(12, MAX_EXTERNAL_EVIDENCE_FETCHES, baselineSelection.selected.length);
+    const baselineForFetch = baselineSelection.selected
+        .slice(0, legacyFetchCount)
+        .map(hit => unique.get(normalizeUrl(hit.url)) || hit);
+
+    // Add a separate targeted evidence tranche for the four requested sections.
+    // This leaves the v7 baseline tranche first in line for fetching.
+    const targetSlots = Math.max(0, MAX_EXTERNAL_EVIDENCE_FETCHES - baselineForFetch.length);
+    const baselineFetchHostCounts = new Map();
+    for (const hit of baselineForFetch) {
+        try {
+            const host = new URL(hit.url).hostname.replace(/^www\./i, "").toLowerCase();
+            baselineFetchHostCounts.set(host, (baselineFetchHostCounts.get(host) || 0) + 1);
+        } catch {}
+    }
+    const targetCategoryQuotas = [
+        ["team", 2],
+        ["market", 3],
+        ["solutions", 2],
+        ["business_model", 5]
+    ];
+    const targetedRanked = ranked.filter(hit =>
+        (hit.queryCategories || []).some(category => category !== "general")
+    );
+    const targetedByUrl = new Map();
+    const targetHostCounts = new Map(baselineFetchHostCounts);
+    const targetSelectedUrls = new Set(baselineForFetch.map(hit => normalizeUrl(hit.url)));
+
+    const addTargetCandidate = hit => {
+        const key = normalizeUrl(hit.url);
+        if (!key || targetSelectedUrls.has(key) || targetedByUrl.has(key)) return false;
         let host = "";
         try { host = new URL(hit.url).hostname.replace(/^www\./i, "").toLowerCase(); } catch {}
-        const current = hostCounts.get(host) || 0;
-        if (current >= 2) continue;
-        selected.push(hit);
-        hostCounts.set(host, current + 1);
-        if (selected.length >= MAX_WEB_SEARCH_CANDIDATES) break;
+        if (!host || (targetHostCounts.get(host) || 0) >= 2) return false;
+        targetedByUrl.set(key, hit);
+        targetSelectedUrls.add(key);
+        targetHostCounts.set(host, (targetHostCounts.get(host) || 0) + 1);
+        return true;
+    };
+
+    for (const [category, quota] of targetCategoryQuotas) {
+        let addedForCategory = 0;
+        for (const hit of targetedRanked) {
+            if (!(hit.queryCategories || []).includes(category)) continue;
+            if (addTargetCandidate(hit)) addedForCategory++;
+            if (addedForCategory >= quota || targetedByUrl.size >= targetSlots) break;
+        }
+        if (targetedByUrl.size >= targetSlots) break;
     }
-    return { queries, hits: selected, providerCounts, providerErrors };
+
+    // Fill any unused targeted slots from the other focused queries by relevance.
+    for (const hit of targetedRanked) {
+        if (targetedByUrl.size >= targetSlots) break;
+        addTargetCandidate(hit);
+    }
+
+    const selected = [...baselineForFetch, ...targetedByUrl.values()];
+    const selectedByUrl = new Set(selected.map(hit => normalizeUrl(hit.url)));
+    const candidateHostCounts = new Map(targetHostCounts);
+
+    // Keep a wider candidate pool for diagnostics/fallback while preserving the
+    // first 24 source-fetch priorities: v7 baseline first, targeted evidence next.
+    for (const hit of [
+        ...baselineSelection.selected.slice(legacyFetchCount),
+        ...ranked
+    ]) {
+        if (selected.length >= MAX_WEB_SEARCH_CANDIDATES) break;
+        const key = normalizeUrl(hit.url);
+        if (!key || selectedByUrl.has(key)) continue;
+        let host = "";
+        try { host = new URL(hit.url).hostname.replace(/^www\./i, "").toLowerCase(); } catch {}
+        if (!host || (candidateHostCounts.get(host) || 0) >= 2) continue;
+        selected.push(unique.get(key) || hit);
+        selectedByUrl.add(key);
+        candidateHostCounts.set(host, (candidateHostCounts.get(host) || 0) + 1);
+    }
+
+    const queryCategoryCounts = queryDefinitions.reduce((counts, item) => {
+        counts[item.category] = (counts[item.category] || 0) + 1;
+        return counts;
+    }, {});
+    const candidateCategoryCounts = selected.reduce((counts, hit) => {
+        for (const category of hit.queryCategories || []) {
+            counts[category] = (counts[category] || 0) + 1;
+        }
+        return counts;
+    }, {});
+    const targetedCandidateCounts = [...targetedByUrl.values()].reduce((counts, hit) => {
+        for (const category of hit.queryCategories || []) {
+            if (category !== "general") counts[category] = (counts[category] || 0) + 1;
+        }
+        return counts;
+    }, {});
+    return {
+        queries,
+        hits: selected,
+        providerCounts,
+        providerErrors,
+        queryCategoryCounts,
+        candidateCategoryCounts,
+        targetedCandidateCounts,
+        legacyBaselineCandidateCount: baselineSelection.selected.length,
+        legacyBaselineFetchCount: legacyFetchCount,
+        targetedFetchCandidateCount: targetedByUrl.size
+    };
 }
 
 function isPublicHttpUrl(value = "") {
@@ -1783,7 +1921,9 @@ async function fetchExternalSearchEvidence(hits, rootUrl) {
             source.searchResultPublishedAt = hit.publishedAt || null;
             source.searchProviders = hit.providers || [hit.provider || "unknown"];
             source.searchQueries = hit.queries || [hit.query || ""];
-            source.searchQueryCoverageTags = [...new Set(hit.queryCoverageTags || [])];
+            source.searchQueryCategories = Array.isArray(hit.queryCategories)
+                ? [...new Set(hit.queryCategories)]
+                : [hit.queryCategory || "general"];
             source.searchRelevanceScore = Number(hit.relevanceScore || 0);
             source.metadata = {
                 ...(source.metadata && typeof source.metadata === "object" ? source.metadata : {}),
@@ -1796,7 +1936,7 @@ async function fetchExternalSearchEvidence(hits, rootUrl) {
                     detectedSourcePlatform: source.detectedSourcePlatform,
                     searchProviders: source.searchProviders,
                     searchQueries: source.searchQueries,
-                    searchQueryCoverageTags: source.searchQueryCoverageTags,
+                    searchQueryCategories: source.searchQueryCategories,
                     searchResultTitle: source.searchResultTitle,
                     searchResultPublishedAt: source.searchResultPublishedAt,
                     relevanceScore: source.searchRelevanceScore
@@ -2154,6 +2294,13 @@ export async function acquirePublicContent({
     let webSearchDiscovery = {
         enabled: PCF_WEB_SEARCH_ENABLED && !!webSearchRootUrl,
         queries: [],
+        queryCategoryCounts: {},
+        candidateCategoryCounts: {},
+        targetedCandidateCounts: {},
+        legacyBaselineCandidateCount: 0,
+        legacyBaselineFetchCount: 0,
+        targetedFetchCandidateCount: 0,
+        retainedCategoryCounts: {},
         providerResultCounts: {},
         providerErrors: {},
         candidateCount: 0,
@@ -2183,25 +2330,32 @@ export async function acquirePublicContent({
             const fetchedExternalSources = await fetchExternalSearchEvidence(discovered.hits, webSearchRootUrl);
             const deduplicated = removeSearchDuplicatesAgainstFirstParty(fetchedExternalSources, sources, webSearchRootUrl);
             sources.push(...deduplicated.sources);
+            const retainedCategoryCounts = deduplicated.sources.reduce((counts, source) => {
+                for (const category of source.searchQueryCategories || []) {
+                    counts[category] = (counts[category] || 0) + 1;
+                }
+                return counts;
+            }, {});
             webSearchDiscovery = {
                 ...webSearchDiscovery,
                 queries: discovered.queries,
+                queryCategoryCounts: discovered.queryCategoryCounts,
+                candidateCategoryCounts: discovered.candidateCategoryCounts,
+                targetedCandidateCounts: discovered.targetedCandidateCounts,
+                legacyBaselineCandidateCount: discovered.legacyBaselineCandidateCount,
+                legacyBaselineFetchCount: discovered.legacyBaselineFetchCount,
+                targetedFetchCandidateCount: discovered.targetedFetchCandidateCount,
+                retainedCategoryCounts,
                 providerResultCounts: discovered.providerCounts,
                 providerErrors: discovered.providerErrors,
                 candidateCount: discovered.hits.length,
                 fetchedSourceCount: deduplicated.sources.length,
-                retainedCoverageTags: [...new Set(deduplicated.sources.flatMap(source => source?.searchQueryCoverageTags || []))],
-                maxExternalFetches: MAX_EXTERNAL_EVIDENCE_FETCHES,
-                maxExternalSources: MAX_EXTERNAL_EVIDENCE_SOURCES,
                 duplicateCount: deduplicated.duplicateAudit.length,
                 duplicateAudit: deduplicated.duplicateAudit
             };
             console.log("PCF_PUBLIC_WEB_SEARCH_COMPLETE", JSON.stringify({
                 subject: derivePublicSubject(firstPartyRoot, rootUrl).subject,
                 queryCount: webSearchDiscovery.queries.length,
-                queryCoverageTags: [...new Set(fetchedExternalSources.flatMap(source => source?.searchQueryCoverageTags || []))],
-                maxExternalFetches: MAX_EXTERNAL_EVIDENCE_FETCHES,
-                maxExternalSources: MAX_EXTERNAL_EVIDENCE_SOURCES,
                 providers: webSearchDiscovery.providerResultCounts,
                 providerErrors: webSearchDiscovery.providerErrors,
                 candidateCount: webSearchDiscovery.candidateCount,
@@ -2624,6 +2778,7 @@ function buildContentInventoryPackage(sources = []) {
             title: source?.title || null,
             pageCategory: source?.pageCategory || null,
             pageCategories: Array.isArray(source?.pageCategories) ? source.pageCategories : [],
+            searchQueryCategories: Array.isArray(source?.searchQueryCategories) ? source.searchQueryCategories : [],
             contentCharacters: String(source?.visibleText || "").length
         }))
     };
