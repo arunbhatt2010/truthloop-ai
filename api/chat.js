@@ -4383,18 +4383,37 @@ function reconcileLoop7ConfidenceArithmetic(reportText, scoreContext = {}) {
     replacements.push({ start: scoreStart, end: scoreEnd, value: `${normalizedValue}/${dimension.max}` });
   }
 
-  // Never publish a numeric total when one or more dimension rows are absent.
+  // A missing model dimension must not make the report silently lose its score.
+  // Preserve every valid supplied dimension and assign zero only to missing or
+  // malformed dimensions. The generated rationale explicitly discloses that the
+  // model omitted the dimension; this is a conservative completeness fallback,
+  // not an invented evidence finding.
   if (missing.length || parsed.length !== dimensions.length) {
+    const parsedByLabel = new Map(parsed.map(item => [item.label, item]));
+    const fallbackRows = dimensions.map(dimension => {
+      const supplied = parsedByLabel.get(dimension.label);
+      if (supplied) return `${dimension.label}: ${supplied.value}/${dimension.max} — ${dimension.label === 'Source provenance and traceability' ? 'See the canonical source registry audit below.' : dimension.label === 'Independent corroboration' ? 'See the independent publisher audit below.' : 'Model supplied a dimension score; retained as provided within the permitted range.'}`;
+      return `${dimension.label}: 0/${dimension.max} — The report generator did not return an auditable score for this dimension; zero is assigned conservatively rather than estimating missing evidence.`;
+    });
     const scoreLinePattern = /^[ \t]*(?:[-*•▪▶️⏩>]\s*)?(?:\*\*)?(?:(?:Total|Overall)\s+)?Confidence Score(?:\*\*)?\s*[:：—–-][^\r\n]*(?:\r?\n|$)/gim;
     const statusLinePattern = /^[ \t]*Confidence Score Status\s*[:：—–-][^\r\n]*(?:\r?\n|$)/gim;
-    text = text.replace(scoreLinePattern, '').replace(statusLinePattern, '').trim();
-    text = `${text}\nConfidence Score Status: Not published because the six-dimension breakdown is incomplete; no auditable total has been calculated.\nConfidence Score: Not stated`.trim();
+    const comparisonPattern = /^[ \t]*(?:A score of|At \d+\/100)[^\r\n]*(?:\r?\n|$)/gim;
+    text = text.replace(scoreLinePattern, '').replace(statusLinePattern, '').replace(comparisonPattern, '').trim();
+    const fallbackTotal = dimensions.reduce((sum, dimension) => sum + (parsedByLabel.get(dimension.label)?.value || 0), 0);
+    const status = missing.length
+      ? `Conservative fallback: ${missing.length} missing dimension(s) received zero because the report generator omitted an auditable score; no missing evidence was inferred.`
+      : 'Conservative fallback: malformed confidence dimension(s) received zero because no auditable score was returned.';
+    text = `${text}\n\nREPORT-LEVEL CONFIDENCE\n${fallbackRows.join('\n')}\nConfidence Score Status: ${status}\nConfidence Score: ${fallbackTotal}/100`.trim();
     console.warn('LOOP7_CONFIDENCE_AUDIT_INCOMPLETE', JSON.stringify({
       dimensionsFound: parsed.length,
       requiredDimensions: dimensions.length,
-      missingDimensions: missing
+      missingDimensions: missing,
+      conservativeScore: fallbackTotal
     }));
-    return text;
+    // Re-enter the normal reconciliation path now that every dimension has an
+    // explicit numeric row. This still applies the canonical provenance and
+    // independent-corroboration caps before publishing the final total.
+    return reconcileLoop7ConfidenceArithmetic(text, scoreContext);
   }
 
   const provenanceAudit = auditLoop7SourceProvenance(scoreContext.sourceRegistry);
