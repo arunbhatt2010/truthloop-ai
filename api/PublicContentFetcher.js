@@ -681,7 +681,7 @@ const MAX_WEBSITE_POST_CANDIDATES = 200;
 // The root page is retained separately; up to 49 additional relevant pages are selected.
 
 const WEBSITE_PAGE_CATEGORY_RULES = [
-    { category: "financial_disclosures", weight: 150, pattern: /\b(investor relations?|investors?|annual reports?|financial results?|quarterly results?|financial statements?|revenue|profit and loss|balance sheets?|cash flow|earnings|shareholders?|stock information|funding disclosures?|credit ratings?|prospectus|filings?)\b/i },
+    { category: "financial_disclosures", weight: 150, pattern: /\b(investor relations?|annual reports?|financial results?|quarterly results?|financial statements?|profit and loss|balance sheets?|cash flow statements?|earnings releases?|shareholders?|stock information|funding disclosures?|credit ratings?|prospectus|sec filings?|10-k|10-q)\b/i },
     { category: "customer_validation", weight: 145, pattern: /\b(case studies|customer stories|client stories|our customers|customers|clients|testimonials?|reviews?|success stories|customer success|deployments?|customer results)\b/i },
     { category: "leadership_and_governance", weight: 135, pattern: /\b(about us|our story|company overview|leadership|founders?|management team|board of directors|board members|executive team|governance|ownership)\b/i },
     { category: "products_and_services", weight: 125, pattern: /\b(products?|services?|solutions?|platform|features?|use cases?|industries served|how it works|product overview)\b/i },
@@ -1310,7 +1310,7 @@ async function fetchWithTimeout(url, options = {}, timeoutMs = DEFAULT_TIMEOUT_M
 // added to the evidence package.
 // ------------------------------------------------------------
 const PCF_WEB_SEARCH_ENABLED = String(process.env.PCF_WEB_SEARCH_ENABLED || "true").toLowerCase() !== "false";
-const MAX_WEB_SEARCH_QUERIES = 12; // 4 legacy broad queries + 8 targeted due-diligence queries.
+const MAX_WEB_SEARCH_QUERIES = 16; // 4 legacy broad queries + 12 targeted due-diligence queries.
 const MAX_WEB_SEARCH_RESULTS_PER_QUERY = 8;
 const MAX_WEB_SEARCH_CANDIDATES = 48;
 const MAX_EXTERNAL_EVIDENCE_FETCHES = 24;
@@ -1428,7 +1428,7 @@ function parseHtmlSearchResults(engine, html = "", query = "") {
     return results;
 }
 
-function derivePublicSubject(rootSource = {}, rootUrl = "") {
+export function derivePublicSubject(rootSource = {}, rootUrl = "") {
     const title = htmlToPlainText(rootSource?.title || rootSource?.ogTitle || "");
     const firstSegment = title.split(/\s+[|–—:]\s+|\s+-\s+/)[0].trim();
     const firstHeading = htmlToPlainText(Array.isArray(rootSource?.headings) ? rootSource.headings[0] || "" : "");
@@ -1444,11 +1444,23 @@ function derivePublicSubject(rootSource = {}, rootUrl = "") {
         .replace(/\s+(?:official website|official site|home page|homepage)$/i, "")
         .trim();
     const candidates = [firstSegment, firstHeading, hostLabel].map(cleanCandidate);
-    const subject = candidates.find(value => value && value.length >= 2 && value.length <= 90 && !generic.test(value)) || hostLabel;
-    return { subject: subject.slice(0, 90), host, hostLabel };
+    const validCandidates = candidates.filter(value => value && value.length >= 2 && value.length <= 90 && !generic.test(value));
+    const brandTokens = hostLabel.toLowerCase().split(/[^a-z0-9]+/).filter(token => token.length >= 3);
+    const normalizedHostLabel = hostLabel.toLowerCase().replace(/[-_]+/g, " ").trim();
+    const titleLooksLikeBrand = value => {
+        const normalized = String(value || "").toLowerCase().replace(/[-_]+/g, " ").trim();
+        return !!normalizedHostLabel && (normalized === normalizedHostLabel || normalized.startsWith(`${normalizedHostLabel} `) || normalized.startsWith(`${normalizedHostLabel}:`));
+    };
+    // Marketing taglines are not company identities. Prefer the registrable
+    // host label unless the page title/heading explicitly contains that brand.
+    // This prevents a homepage slogan (e.g. "Collaboration software...") from
+    // becoming the subject of founder, market and financial searches.
+    const brandedCandidate = validCandidates.find(titleLooksLikeBrand);
+    const subject = brandedCandidate || hostLabel || validCandidates[0] || "";
+    return { subject: subject.slice(0, 90), host, hostLabel, aliases: validCandidates };
 }
 
-function buildPublicWebSearchQueryDefinitions(rootSource = {}, rootUrl = "") {
+export function buildPublicWebSearchQueryDefinitions(rootSource = {}, rootUrl = "") {
     const identity = derivePublicSubject(rootSource, rootUrl);
     if (!identity.subject) return [];
     const subject = identity.subject.replace(/["\\]/g, " ").trim();
@@ -1476,7 +1488,16 @@ function buildPublicWebSearchQueryDefinitions(rootSource = {}, rootUrl = "") {
         // BUSINESS MODEL: scalability, monetization, customer validation and expansion.
         { query: `"${subject}" ("business model" OR pricing OR monetization OR "revenue model" OR subscription OR "recurring revenue" OR "unit economics" OR "gross margin" OR scalability)${hostClause}`, category: "business_model" },
         { query: `"${subject}" ("willingness to pay" OR "customer satisfaction" OR retention OR engagement OR reviews OR testimonials OR "case study" OR "customer story")${hostClause}`, category: "business_model" },
-        { query: `"${subject}" ("competitive advantage" OR moat OR "switching costs" OR "network effects" OR "market share" OR "geographic expansion" OR "go-to-market" OR distribution)${hostClause}`, category: "business_model" }
+        { query: `"${subject}" ("competitive advantage" OR moat OR "switching costs" OR "network effects" OR "market share" OR "geographic expansion" OR "go-to-market" OR distribution)${hostClause}`, category: "business_model" },
+
+        // PUBLIC-COMPANY DISCLOSURES: financial statements, annual reports,
+        // investor relations and regulatory filings.
+        { query: `"${subject}" ("annual report" OR "annual reports" OR "financial results" OR earnings OR "financial statements" OR revenue)${hostClause}`, category: "financial_disclosures" },
+        { query: `"${subject}" ("investor relations" OR shareholders OR "SEC filing" OR "10-K" OR "10-Q" OR governance OR board)${hostClause}`, category: "financial_disclosures" },
+
+        // RISK, GOVERNANCE AND PUBLIC STRATEGY.
+        { query: `"${subject}" ("risk factors" OR litigation OR regulatory OR compliance OR "data breach" OR "business continuity")${hostClause}`, category: "risk" },
+        { query: `"${subject}" (founders OR cofounders OR leadership biography OR company history OR executive backgrounds)${hostClause}`, category: "team" }
     ];
 
     const seen = new Set();
@@ -1733,10 +1754,12 @@ async function discoverPublicWebSearchHits(rootSource, rootUrl) {
         } catch {}
     }
     const targetCategoryQuotas = [
-        ["team", 2],
+        ["team", 3],
         ["market", 3],
         ["solutions", 2],
-        ["business_model", 5]
+        ["business_model", 3],
+        ["financial_disclosures", 4],
+        ["risk", 2]
     ];
     const targetedRanked = ranked.filter(hit =>
         (hit.queryCategories || []).some(category => category !== "general")
