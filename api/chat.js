@@ -1016,10 +1016,23 @@ let investigationState = {
         const loop7PcfWebsiteStatsMismatch =
           Number.isFinite(Number(loop7PcfWebsiteStats.pcfWebsiteSelectedChars)) &&
           Number(loop7PcfWebsiteStats.pcfWebsiteSelectedChars) !== loop7PcfWebsiteSelectedChars;
+        const loop7WebsiteSourceLimit = 100;
+        const loop7WebsiteRegistryIds = new Set(
+          loop7Package.sourceRegistry
+            .map(source => String(source?.sourceId || "").trim())
+            .filter(Boolean)
+        );
+        const loop7WebsiteSourcesMissingRegistry = loop7PcfWebsiteSources.filter(
+          source => source?.sourceId && !loop7WebsiteRegistryIds.has(String(source.sourceId).trim())
+        ).length;
+        const loop7WebsiteSourceCountExceeded =
+          loop7PcfWebsiteSources.length > loop7WebsiteSourceLimit;
 
         console.log("LOOP7_CHAT_EVIDENCE_DELIVERY_AUDIT", JSON.stringify({
           ecbVersion: loop7Package.version || null,
           websiteSourceCount: loop7PcfWebsiteSources.length,
+          maxWebsiteSourceCount: loop7WebsiteSourceLimit,
+          websiteSourcesMissingRegistry: loop7WebsiteSourcesMissingRegistry,
           originalWebsiteContentChars: loop7PcfWebsiteOriginalChars,
           selectedWebsiteContentChars: loop7PcfWebsiteSelectedChars,
           omittedWebsiteContentChars: loop7PcfWebsiteOmittedChars,
@@ -1036,8 +1049,8 @@ let investigationState = {
           handoff: "UNCHANGED_NO_CHAT_SIDE_TRUNCATION"
         }));
 
-        if (loop7PcfWebsiteSelectedChars > loop7PcfWebsiteCap || loop7AdditionalPlatformChars > loop7AdditionalPlatformCap || loop7PackageChars > loop7TotalPackageCap || loop7PcfWebsiteStatsMismatch) {
-          throw new Error("ECB_CHAT_HANDOFF_CONTRACT_ERROR: PCF website, additional-platform, total-package budget, or selection audit contract was exceeded.");
+        if (loop7PcfWebsiteSelectedChars > loop7PcfWebsiteCap || loop7AdditionalPlatformChars > loop7AdditionalPlatformCap || loop7PackageChars > loop7TotalPackageCap || loop7PcfWebsiteStatsMismatch || loop7WebsiteSourceCountExceeded || loop7WebsiteSourcesMissingRegistry > 0) {
+          throw new Error("ECB_CHAT_HANDOFF_CONTRACT_ERROR: PCF website source count, source registry, website/additional-platform/total-package budget, or selection audit contract was exceeded.");
         }
 
         console.log("LOOP7_ECB_OUTPUT_AUDIT", JSON.stringify({
@@ -1048,6 +1061,8 @@ let investigationState = {
             ? loop7Package.evidenceUniverse.sourceLinks.length : 0,
           websiteSources: Array.isArray(loop7Package.evidenceUniverse.websiteSources)
             ? loop7Package.evidenceUniverse.websiteSources.length : 0,
+          maxWebsiteSources: loop7WebsiteSourceLimit,
+          websiteSourcesMissingRegistry: loop7WebsiteSourcesMissingRegistry,
           websiteScraperSources: Array.isArray(loop7Package.evidenceUniverse.websiteScraperSources)
             ? loop7Package.evidenceUniverse.websiteScraperSources.length : 0,
           linkedinPosts: Array.isArray(loop7Package.evidenceUniverse.linkedinPosts)
@@ -1521,6 +1536,8 @@ let investigationState = {
           sourcesWithoutPublishedDate: loop7SourceCitationIndex.filter(source => !source.publishedDate).length,
           websiteSourceCount: Array.isArray(originalEvidenceUniverse.websiteSources)
             ? originalEvidenceUniverse.websiteSources.length : 0,
+          websiteSourceCountLimit: 100,
+          websiteEvidenceHandoff: "ALL_ECB_RETAINED_SOURCES_WITH_CANONICAL_CITATIONS",
           githubPresent: !!originalEvidenceUniverse.githubEvidence,
           xProfilePresent: !!originalEvidenceUniverse.xProfile,
           xPostCount: Array.isArray(originalEvidenceUniverse.xPosts)
