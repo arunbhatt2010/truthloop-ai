@@ -34,11 +34,11 @@ const MAX_INPUT_PACKAGE_CHARS = 10000000;
 
 /*
  * Loop 7 transport boundary:
- * Select up to 50 checklist-relevant PCF website pages. Keep all page
+ * Select up to 100 checklist-relevant PCF website pages. Keep all page
  * content unchanged when it fits the combined budget; otherwise allocate
  * the combined budget by relevance and preserve every selected source URL.
  */
-const MAX_WEBSITE_SOURCES = 50;
+const MAX_WEBSITE_SOURCES = 100;
 const MAX_WEBSITE_SCRAPER_SOURCES = Number.POSITIVE_INFINITY; // Legacy stream retained for compatibility; CEB website crawler is disabled.
 const MAX_LINKEDIN_POSTS = 10;
 const MIN_LINKEDIN_POSTS = 1;
@@ -46,7 +46,7 @@ const MAX_LINKEDIN_ARTICLES = 1; // Retain the latest collected LinkedIn article
 const MAX_X_POSTS = Number.POSITIVE_INFINITY;
 const MAX_REDDIT_POSTS = 0;
 
-const PACKAGE_VERSION = "29.0";
+const PACKAGE_VERSION = "30.0";
 const MAX_CAPTERRA_REVIEW_RECORDS = 30; // legacy per-platform cap
 const MAX_THIRD_PARTY_REVIEW_RECORDS = 75;
 const MAX_CAPTERRA_REVIEW_CONTENT_CHARS = 2800;
@@ -1266,6 +1266,7 @@ async function loadEvidenceCompressionBrain({
   console.log("ECB_PCF_WEBSITE_CHECKLIST_SELECTION_AUDIT", JSON.stringify({
     selectionRule: "Select public website pages by investigation-checklist relevance and category coverage before content compression",
     maxWebsiteSources: MAX_WEBSITE_SOURCES,
+    sourceCountLimitRaisedFrom: 50,
     availableSources: websitePageSelection.available,
     selectedSources: websitePageSelection.selected,
     omittedSources: websitePageSelection.omitted,
