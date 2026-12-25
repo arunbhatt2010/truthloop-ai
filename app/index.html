@@ -1589,7 +1589,7 @@ body{background:radial-gradient(circle at 82% 7%,rgba(168,85,247,.12),transparen
 .tl-trust{font-size:clamp(10px,1.15vw,16px)!important;font-weight:600!important;color:#a7acbf!important;white-space:nowrap}
 .tl-menu-btn{display:inline-flex!important;align-items:center!important;justify-content:center!important;width:58px!important;height:58px!important;min-width:58px!important;margin:0!important;padding:0!important;border-radius:17px!important;background:rgba(255,255,255,.045)!important;border:1px solid rgba(168,85,247,.25)!important;color:#f2f2fa!important;font-family:Arial,sans-serif!important;font-size:30px!important;line-height:1!important;box-shadow:0 0 0 1px rgba(255,255,255,.025) inset!important;cursor:pointer!important}
 .tl-menu-btn:hover{border-color:rgba(168,85,247,.55)!important;background:rgba(168,85,247,.08)!important}
-.tl-quick-menu{position:absolute;z-index:1000;right:clamp(18px,3.9vw,60px);top:88px;display:flex;flex-direction:column;min-width:190px;padding:8px;border:1px solid rgba(168,85,247,.25);border-radius:14px;background:#0b1120;box-shadow:0 20px 55px rgba(0,0,0,.55)}
+.tl-quick-menu{position:absolute;z-index:1000;left:clamp(18px,3.9vw,60px);right:auto;top:88px;display:flex;flex-direction:column;min-width:190px;max-width:min(320px,calc(100vw - 36px));padding:8px;border:1px solid rgba(168,85,247,.25);border-radius:14px;background:#0b1120;box-shadow:0 20px 55px rgba(0,0,0,.55)}
 .tl-quick-menu[hidden]{display:none!important}
 .tl-quick-menu a{padding:10px 12px;border-radius:8px;color:#dbe3f1;text-decoration:none;font:600 13px/1.3 Arial,sans-serif}
 .tl-quick-menu a:hover{background:rgba(168,85,247,.1);color:#fff}
@@ -1642,7 +1642,7 @@ body{background:radial-gradient(circle at 82% 7%,rgba(168,85,247,.12),transparen
   .tl-brand-name{font-size:19px!important}
   .tl-menu-btn{width:43px!important;height:43px!important;min-width:43px!important;border-radius:12px!important;font-size:23px!important}
   .tl-trust{font-size:9px!important;letter-spacing:-.02em!important}
-  .tl-quick-menu{top:63px;right:14px}
+  .tl-quick-menu{top:63px;left:14px;right:auto}
   #initialInvestigationCard.tl-entry-card{margin:17px auto 12px!important;padding:18px 17px!important;border-radius:23px!important}
   .tl-entry-kicker{font-size:9px;letter-spacing:1.45px}
   .tl-preloop-progress{gap:6px;margin:9px 0 23px!important}
@@ -2571,11 +2571,6 @@ START NEW PATTERN
   <nav id="tlQuickMenu" class="tl-quick-menu" hidden aria-label="TruthLoop links">
     <a href="/how-to-use-truthloop.html">How TruthLoop Works &amp; Report Generation</a>
     <a href="/supported-investigation-sources.html">Supported Sources &amp; Limitations</a>
-    <a href="/TruthLoop_AI_Pre_Due_Diligence_Article.html" target="_blank" rel="noopener">Pre Due Diligence Guide for Investors &amp; Founders</a>
-    <a href="/privacy.html">Privacy Policy</a>
-    <a href="/terms.html">Terms</a>
-    <a href="/refund.html">Refund Policy</a>
-    <a href="/cookie-policy.html">Cookie Policy</a>
   </nav>
 
   <!-- Permanent first-screen welcome: pre-existing markup prevents a blank landing
