@@ -3383,22 +3383,49 @@ if (loopLevel === 7) {
         byStatus.get(status).push({title, questionId:starts[i].id, questionText:questionLine, text, status, sourceIds:usedIds});
       }
     }
-    return ["SUPPORTED", "PARTIALLY SUPPORTED", "NOT ESTABLISHED"]
-      .map(status => {
-        const candidates = byStatus.get(status) || [];
-        // For NOT ESTABLISHED, prefer a question that cites relevant examined
-        // records which still do not establish the specific proposition. This
-        // lets users inspect the evidence gap without pretending the sources
-        // prove the unsupported claim. Fall back to a no-source gap only when
-        // no cited NOT ESTABLISHED question exists.
-        if (status === "NOT ESTABLISHED") {
-          return candidates.find(item => Array.isArray(item.sourceIds) && item.sourceIds.length > 0)
-            || candidates[0]
-            || null;
+    // Show five real question-level findings with a balanced status mix:
+    // two SUPPORTED, two PARTIALLY SUPPORTED, and one NOT ESTABLISHED.
+    // Each candidate is extracted from its own Q block; source IDs remain
+    // question-local. Prefer five different categories where the report allows.
+    const statusOrder = [
+      "SUPPORTED",
+      "PARTIALLY SUPPORTED",
+      "NOT ESTABLISHED",
+      "SUPPORTED",
+      "PARTIALLY SUPPORTED"
+    ];
+    const selected = [];
+    const usedQuestionIds = new Set();
+    const usedCategoryTitles = new Set();
+    const chooseCandidate = (status, requireNewCategory) => {
+      const candidates = byStatus.get(status) || [];
+      return candidates.find(item =>
+        !usedQuestionIds.has(item.questionId) &&
+        (!requireNewCategory || !usedCategoryTitles.has(item.title))
+      ) || null;
+    };
+    for (const status of statusOrder) {
+      let candidate = chooseCandidate(status, true);
+      if (!candidate) candidate = chooseCandidate(status, false);
+      if (!candidate) continue;
+      selected.push(candidate);
+      usedQuestionIds.add(candidate.questionId);
+      usedCategoryTitles.add(candidate.title);
+    }
+    // If a report has fewer than the preferred 2/2/1 distribution, fill any
+    // remaining slots only with other genuine, status-labelled report answers.
+    if (selected.length < 5) {
+      for (const status of ["SUPPORTED", "PARTIALLY SUPPORTED", "NOT ESTABLISHED"]) {
+        for (const candidate of (byStatus.get(status) || [])) {
+          if (selected.length >= 5) break;
+          if (usedQuestionIds.has(candidate.questionId)) continue;
+          selected.push(candidate);
+          usedQuestionIds.add(candidate.questionId);
         }
-        return candidates[0] || null;
-      })
-      .filter(Boolean);
+        if (selected.length >= 5) break;
+      }
+    }
+    return selected.slice(0, 5);
   };
   // Backward compatibility only: strip a legacy inline marker block if an
   // older/cached model response still emits one. New prompts no longer ask for it.
