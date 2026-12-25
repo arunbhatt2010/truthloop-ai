@@ -3607,17 +3607,12 @@ function captureLoop7FreeFindings(payload){
   const candidates = Array.isArray(payload?.freeFindingPreviews)
     ? payload.freeFindingPreviews
     : [];
-  const seenStatuses = new Set();
-  // Keep one finding per evidence status, even when two questions belong to the same category.
+  // Keep up to five question-level findings. The server selects the
+  // 2 SUPPORTED / 2 PARTIALLY SUPPORTED / 1 NOT ESTABLISHED mix from the
+  // completed report; the client preserves those actual statuses.
   latestTruthLoopFreeFindings = candidates
     .filter(isEligibleLoop7FreePreview)
-    .filter(item => {
-      const status = String(item?.status || "").trim().toUpperCase();
-      if(seenStatuses.has(status)) return false;
-      seenStatuses.add(status);
-      return true;
-    })
-    .slice(0, 3)
+    .slice(0, 5)
     .map(item => {
       const title = String(item?.title || "").replace(/\s+/g, " ").trim();
       const text = String(item?.text || "").trim();
@@ -6312,8 +6307,8 @@ function renderPaywallFreeFindings(findings){
     .map(item => ({...item, sourceIds:(Array.isArray(item.sourceIds) ? item.sourceIds : [])
       .map(sourceId => String(sourceId || "").trim().toUpperCase())
       .filter(sourceId => !!getLoop7EvidenceSource(sourceId))}));
-  // Keep up to three findings from distinct categories. Do not require a
-  // specific status mix: a valid report may contain no PARTIALLY SUPPORTED.
+  // Keep up to five findings from distinct categories. Statuses are taken
+  // from the completed report and are never rewritten in the display layer.
   const items = [];
   const seenPreviewCategories = new Set();
   for (const item of availableItems) {
@@ -6321,7 +6316,7 @@ function renderPaywallFreeFindings(findings){
     if (!categoryKey || seenPreviewCategories.has(categoryKey)) continue;
     seenPreviewCategories.add(categoryKey);
     items.push(item);
-    if (items.length >= 3) break;
+    if (items.length >= 5) break;
   }
   if(!items.length){
     return `<section class="tl-strategic-free-findings" aria-label="Free investigation preview">
@@ -7150,7 +7145,7 @@ async function showPaywall(){
     ? "₹499 INR · One-time payment · No subscription"
     : "$9.99 USD · One-time payment · No subscription";
   const freeFindingCount = Array.isArray(latestTruthLoopFreeFindings)
-    ? Math.min(3, new Set(latestTruthLoopFreeFindings
+    ? Math.min(5, new Set(latestTruthLoopFreeFindings
         .filter(isEligibleLoop7FreePreview)
         .map(item => String(item?.title || "").trim().toLowerCase())
         .filter(Boolean)).size)
@@ -8250,7 +8245,7 @@ function saveJourney() {
           : [],
         latestTruthLoopReport,
         latestTruthLoopFreeFindings: Array.isArray(latestTruthLoopFreeFindings)
-          ? latestTruthLoopFreeFindings.slice(0, 4)
+          ? latestTruthLoopFreeFindings.slice(0, 5)
           : [],
         investigationSource,
         evidenceSourceRegistry: Array.isArray(evidenceSourceRegistry)
@@ -8343,7 +8338,7 @@ profileCards = Array.isArray(restored.profileCards)
   : [];
 latestTruthLoopReport = restored.latestTruthLoopReport || "";
 latestTruthLoopFreeFindings = Array.isArray(restored.latestTruthLoopFreeFindings)
-  ? restored.latestTruthLoopFreeFindings.filter(isEligibleLoop7FreePreview).slice(0, 4)
+  ? restored.latestTruthLoopFreeFindings.filter(isEligibleLoop7FreePreview).slice(0, 5)
   : [];
 investigationSource = restored.investigationSource || "";
 evidenceSourceRegistry = Array.isArray(restored.evidenceSourceRegistry)
