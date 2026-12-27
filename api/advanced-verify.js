@@ -60,9 +60,69 @@ async function supabaseRequest(path, method, serviceKey, body, prefer = 'return=
   return data;
 }
 
+async function runRetentionCleanup(req, res) {
+  const expectedSecret = process.env.CRON_SECRET || '';
+  const supplied = String(req.headers.authorization || '').replace(/^Bearer\s+/i, '').trim();
+  const suppliedBytes = Buffer.from(supplied);
+  const expectedBytes = Buffer.from(expectedSecret);
+  if (!expectedSecret || !supplied || suppliedBytes.length !== expectedBytes.length ||
+      !crypto.timingSafeEqual(suppliedBytes, expectedBytes)) {
+    return send(res, 401, { ok: false, error: 'CRON_AUTH_REQUIRED' });
+  }
+  const serviceKey = requiredEnv('SUPABASE_SERVICE_ROLE_KEY');
+  const base = requiredEnv('SUPABASE_URL').replace(/\/$/, '');
+  const now = new Date().toISOString();
+  const due = await supabaseRequest(
+    `advanced_investigations?select=id,user_id,deck_object_path&delete_after=lte.${encodeURIComponent(now)}&deletion_state=in.(scheduled,deletion_failed,deleting)&limit=100`,
+    'GET', serviceKey, undefined, 'return=representation'
+  );
+  let deleted = 0;
+  let failed = 0;
+  for (const item of Array.isArray(due) ? due : []) {
+    try {
+      await supabaseRequest(
+        `advanced_investigations?id=eq.${encodeURIComponent(item.id)}&deletion_state=in.(scheduled,deletion_failed)`,
+        'PATCH', serviceKey, { deletion_state: 'deleting' }
+      );
+      const objectPath = String(item.deck_object_path || '');
+      if (objectPath && objectPath.startsWith(`${item.user_id}/${item.id}/`)) {
+        const encodedPath = objectPath.split('/').map(encodeURIComponent).join('/');
+        const removeResponse = await fetch(`${base}/storage/v1/object/truthloop-advanced-private/${encodedPath}`, {
+          method: 'DELETE',
+          headers: { apikey: serviceKey, Authorization: `Bearer ${serviceKey}` }
+        });
+        if (!removeResponse.ok && removeResponse.status !== 404) throw new Error('PRIVATE_DECK_DELETE_FAILED');
+      }
+      await supabaseRequest(
+        `advanced_payment_intents?investigation_id=eq.${encodeURIComponent(item.id)}`,
+        'PATCH', serviceKey,
+        { investigation_id: null, deleted_investigation_at: now }
+      );
+      await supabaseRequest(
+        `advanced_reports?investigation_id=eq.${encodeURIComponent(item.id)}`,
+        'DELETE', serviceKey, undefined, 'return=minimal'
+      );
+      await supabaseRequest(
+        `advanced_investigations?id=eq.${encodeURIComponent(item.id)}`,
+        'DELETE', serviceKey, undefined, 'return=minimal'
+      );
+      deleted += 1;
+    } catch (error) {
+      failed += 1;
+      console.error('ADVANCED_RETENTION_DELETE_FAILED', JSON.stringify({ investigationId: item.id, error: error?.message || 'unknown' }));
+      await supabaseRequest(
+        `advanced_investigations?id=eq.${encodeURIComponent(item.id)}`,
+        'PATCH', serviceKey, { deletion_state: 'deletion_failed' }
+      ).catch(() => {});
+    }
+  }
+  return send(res, 200, { ok: true, scanned: Array.isArray(due) ? due.length : 0, deleted, failed, ran_at: now });
+}
+
 export default async function handler(req, res) {
   setCors(req, res);
   if (req.method === 'OPTIONS') return res.status(204).end();
+  if (req.method === 'GET' && String(req.query?.task || '') === 'retention') return runRetentionCleanup(req, res);
   if (req.method !== 'POST') return send(res, 405, { ok: false, error: 'METHOD_NOT_ALLOWED' });
 
   try {
@@ -100,7 +160,8 @@ export default async function handler(req, res) {
       razorpayGet(`payments/${encodeURIComponent(paymentId)}`, keyId, keySecret)
     ]);
     if (order.id !== orderId || order.amount !== intent.amount || order.currency !== intent.currency ||
-        order.notes?.product !== PRODUCT || order.notes?.user_id !== user.id) {
+        order.notes?.product !== PRODUCT || order.notes?.user_id !== user.id ||
+        String(order.notes?.investigation_id || '') !== String(intent.investigation_id || '')) {
       return send(res, 400, { ok: false, error: 'ORDER_DETAILS_MISMATCH' });
     }
     if (payment.id !== paymentId || payment.order_id !== orderId || payment.amount !== intent.amount ||
@@ -109,6 +170,13 @@ export default async function handler(req, res) {
     }
     if (intent.status === 'paid') {
       if (intent.razorpay_payment_id !== paymentId) return send(res, 409, { ok: false, error: 'ORDER_ALREADY_REDEEMED' });
+      if (intent.investigation_id) {
+        await supabaseRequest(
+          `advanced_investigations?id=eq.${encodeURIComponent(intent.investigation_id)}&user_id=eq.${encodeURIComponent(user.id)}&status=not.in.(completed,superseded)`,
+          'PATCH', serviceKey,
+          { status: 'payment_verified', payment_status: 'paid', payment_verified_at: new Date().toISOString() }
+        );
+      }
       return send(res, 200, { ok: true, verified: true, product: PRODUCT, investigation_id: intent.investigation_id, payment_id: paymentId });
     }
     if (intent.status !== 'created') return send(res, 409, { ok: false, error: 'PAYMENT_ORDER_NOT_ACTIVE' });
@@ -127,6 +195,12 @@ export default async function handler(req, res) {
         return send(res, 409, { ok: false, error: 'PAYMENT_ALREADY_PROCESSED_OR_CONFLICT' });
       }
     }
+    if (!intent.investigation_id) return send(res, 409, { ok: false, error: 'INVESTIGATION_BINDING_MISSING' });
+    await supabaseRequest(
+      `advanced_investigations?id=eq.${encodeURIComponent(intent.investigation_id)}&user_id=eq.${encodeURIComponent(user.id)}`,
+      'PATCH', serviceKey,
+      { status: 'payment_verified', payment_status: 'paid', payment_verified_at: new Date().toISOString() }
+    );
     return send(res, 200, { ok: true, verified: true, product: PRODUCT, investigation_id: intent.investigation_id, payment_id: paymentId });
   } catch (error) {
     console.error('ADVANCED_VERIFY_ERROR', error?.message || 'unknown');
