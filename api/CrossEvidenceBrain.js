@@ -505,7 +505,7 @@ function selectLatestLinkedInItems(items = [], type = "post", limit = 10) {
    WEBSITE COLLECTION
    ------------------------------------------------------------ */
 
-async function fetchWebsiteEvidence(primaryUrl) {
+async function fetchWebsiteEvidence(primaryUrl, advancedMode = false) {
 
     const normalizedUrl = normalizeUrl(primaryUrl);
 
@@ -524,7 +524,8 @@ async function fetchWebsiteEvidence(primaryUrl) {
      * CEB does not re-filter those results.
      */
     const rawPackage = await loadPublicContentFetcher({
-        profileLinks: [normalizedUrl]
+        profileLinks: [normalizedUrl],
+        advancedMode: !!advancedMode
     });
 
     if (rawPackage?.investigationFailure || rawPackage?.success === false) {
@@ -4395,7 +4396,8 @@ export async function loadCrossEvidenceBrain({
     profileLinks = [],
     footprintPackage = {},
     publicContentPackage = null,
-    truthLoopPackage = {}
+    truthLoopPackage = {},
+    advancedMode = false
 } = {}) {
 
     void truthLoopPackage;
@@ -4425,6 +4427,7 @@ console.log(
         });
     }
 
+    console.log("CEB_COLLECTION_MODE", JSON.stringify({ advancedMode: !!advancedMode, actorDispatchAllowed: !advancedMode }));
     console.log(
         "CEB_START",
         JSON.stringify({
@@ -4511,7 +4514,7 @@ console.log(
         // collect the linked official website and its pages, then continue to
         // the existing CEB LinkedIn Actor and Universal Package path.
         linkedinUrl = primaryUrl;
-        const linkedinPcfResult = await fetchWebsiteEvidence(primaryUrl);
+        const linkedinPcfResult = await fetchWebsiteEvidence(primaryUrl, advancedMode);
         let linkedinPcfSources = [];
 
         if (linkedinPcfResult?.success) {
@@ -4676,7 +4679,7 @@ console.log(
                     technicalDetail: upstreamFailure.technicalDetail || upstreamFailure.reason || upstreamFailure.userMessage || "Upstream PCF collection failed."
                 };
             } else {
-                const websiteResult = await fetchWebsiteEvidence(primaryUrl);
+                const websiteResult = await fetchWebsiteEvidence(primaryUrl, advancedMode);
                 if (websiteResult?.investigationFailure || websiteResult?.success === false) {
                     const failure = websiteResult?.failure || {};
                     websitePcfFailure = {
@@ -4713,7 +4716,7 @@ console.log(
                 suppliedPcfSources: pcfWebsiteSourcesForFallback.length
             }));
 
-            if (!ENABLE_CEB_WEBSITE_SCRAPER || !ENABLE_CEB_APIFY_SCRAPERS || !fallbackDecision.eligible) {
+            if (advancedMode || !ENABLE_CEB_WEBSITE_SCRAPER || !ENABLE_CEB_APIFY_SCRAPERS || !fallbackDecision.eligible) {
                 return buildPrimaryInvestigationFailure({
                     url: websitePcfFailure.requestedUrl || primaryUrl,
                     finalUrl: websitePcfFailure.finalUrl || "",
@@ -4934,9 +4937,15 @@ console.log(
        ------------------------------------------------------------ */
     const reviewDiscoverySources = [...websiteSources, ...websiteScraperSources];
     const reviewProductCandidates = collectWebsiteProductCandidatesFromWebsite(reviewDiscoverySources, primaryUrl);
-    console.log("CEB_REVIEW_DISCOVERY_INPUT", JSON.stringify({ primaryUrl, pcfWebsiteSources: websiteSources.length, websiteScraperSources: websiteScraperSources.length, productCandidates: reviewProductCandidates.slice(0, 5).map(item => ({ productName: item.productName, confidence: item.confidence, signalScore: item.signalScore })) }));
-    reviewEvidence = await fetchThirdPartyReviewsFromApify(reviewProductCandidates, primaryUrl, reviewDiscoverySources);
-    reviewEvidence.productCandidates = reviewProductCandidates;
+    if (advancedMode) {
+        reviewEvidence = { success: false, skipped: true, reason: "Advanced cost-control mode does not dispatch review actors." };
+        reviewEvidence.productCandidates = reviewProductCandidates;
+        console.log("CEB_ADVANCED_REVIEW_ACTORS_SKIPPED", JSON.stringify({ primaryUrl, productCandidatesDetected: reviewProductCandidates.length }));
+    } else {
+        console.log("CEB_REVIEW_DISCOVERY_INPUT", JSON.stringify({ primaryUrl, pcfWebsiteSources: websiteSources.length, websiteScraperSources: websiteScraperSources.length, productCandidates: reviewProductCandidates.slice(0, 5).map(item => ({ productName: item.productName, confidence: item.confidence, signalScore: item.signalScore })) }));
+        reviewEvidence = await fetchThirdPartyReviewsFromApify(reviewProductCandidates, primaryUrl, reviewDiscoverySources);
+        reviewEvidence.productCandidates = reviewProductCandidates;
+    }
 
     /* ------------------------------------------------------------
        LINKEDIN APIFY COLLECTION
@@ -4945,6 +4954,7 @@ console.log(
        ------------------------------------------------------------ */
 
     if (
+        !advancedMode &&
         linkedinUrl &&
         ENABLE_LINKEDIN_APIFY
     ) {
@@ -4970,12 +4980,12 @@ console.log(
                 apifyResult.reason
             );
         }
-    } else if (linkedinUrl && !ENABLE_LINKEDIN_APIFY) {
+    } else if (linkedinUrl && (advancedMode || !ENABLE_LINKEDIN_APIFY)) {
         console.log(
             "CEB_LINKEDIN_APIFY_DISABLED",
             JSON.stringify({
                 linkedinUrl,
-                reason: "APIFY_ACTOR_DISABLED",
+                reason: advancedMode ? "ADVANCED_COST_CONTROL_MODE" : "APIFY_ACTOR_DISABLED",
                 resumeAfter: null,
                 action: "No LinkedIn Apify Actor call was made."
             })
@@ -4989,7 +4999,7 @@ console.log(
 
     // X is the only social Actor collector configured in CEB. Reddit is disabled.
     const socialTasks = [];
-    if (ENABLE_X && xUrl) {
+    if (!advancedMode && ENABLE_X && xUrl) {
         socialTasks.push(fetchSocialProfileAndPostsFromApify("x", xUrl)
             .then(result => ({ platform: "x", result })));
     }
