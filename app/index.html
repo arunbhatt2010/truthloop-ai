@@ -5454,6 +5454,23 @@ return `
   ${directMode ? `
     <div class="tl-direct-brand">TRUTHLOOP AI · FOUNDER &amp; COMPANY INVESTIGATION</div>
     <h2 class="tl-direct-title">Before You Approach Investors, <span class="tl-direct-title-accent">Check Your Fundraising Readiness. </span></h2>
+    <section id="tlModeSelector" aria-label="Choose investigation mode">
+      <div class="tl-mode-selector-label">CHOOSE YOUR INVESTIGATION MODE</div>
+      <div class="tl-mode-options" role="group" aria-label="Investigation mode">
+        <button id="tlModeStandard" class="tl-mode-choice tl-mode-standard is-active" type="button" aria-pressed="true">
+          <span class="tl-mode-choice-tag">STANDARD</span>
+          <strong>Standard Investigation</strong>
+          <small>Public website investigation with the existing free findings preview and full report.</small>
+          <span class="tl-mode-choice-state">CURRENT MODE</span>
+        </button>
+        <button id="tlModeAdvanced" class="tl-mode-choice tl-mode-advanced" type="button" aria-pressed="false">
+          <span class="tl-mode-choice-tag">ADVANCED</span>
+          <strong>Pre-Fundraising Investigation</strong>
+          <small>Compare your pitch deck claims with public company evidence. Account and advance payment required.</small>
+          <span class="tl-mode-choice-state">OPEN ADVANCED</span>
+        </button>
+      </div>
+    </section>
     <div class="tl-direct-intro">Understand what your public footprint reveals about you and your company.</div>
         <div class="tl-investor-intent-chips" aria-label="Investigation areas">
           <div class="tl-investor-chip"><span>Founder &amp; Company</span></div>
@@ -9211,7 +9228,7 @@ TRUTHLOOP_TEMP_ERUDA_DEBUGGER_END
   const modeAdvanced = $("tlModeAdvanced");
   let previousBodyOverflow = "";
   let sb = null, advancedInitPromise = null, authListenerBound = false;
-  function closeAdvancedWorkspace(){ if (!advancedWorkspace) return; advancedWorkspace.hidden = true; advancedWorkspace.setAttribute("aria-hidden", "true"); document.body.style.overflow = previousBodyOverflow; window.__tlInvestigationMode = "standard"; modeStandard?.classList.add("is-active"); modeStandard?.setAttribute("aria-pressed", "true"); modeAdvanced?.classList.remove("is-active"); modeAdvanced?.setAttribute("aria-pressed", "false"); }
+  function closeAdvancedWorkspace(){ if (!advancedWorkspace) return; advancedWorkspace.hidden = true; advancedWorkspace.setAttribute("aria-hidden", "true"); document.body.style.overflow = previousBodyOverflow; window.__tlInvestigationMode = "standard"; $("tlModeStandard")?.classList.add("is-active"); $("tlModeStandard")?.setAttribute("aria-pressed", "true"); $("tlModeAdvanced")?.classList.remove("is-active"); $("tlModeAdvanced")?.setAttribute("aria-pressed", "false"); }
   async function loadSupabaseSdk(){
     if (window.supabase?.createClient) return;
     if (window.__tlSupabaseSdkPromise) return window.__tlSupabaseSdkPromise;
@@ -9259,13 +9276,19 @@ TRUTHLOOP_TEMP_ERUDA_DEBUGGER_END
     advancedWorkspace.hidden=false;
     advancedWorkspace.setAttribute("aria-hidden","false");
     window.__tlInvestigationMode="advanced";
-    modeAdvanced?.classList.add("is-active"); modeAdvanced?.setAttribute("aria-pressed","true");
-    modeStandard?.classList.remove("is-active"); modeStandard?.setAttribute("aria-pressed","false");
+    $("tlModeAdvanced")?.classList.add("is-active"); $("tlModeAdvanced")?.setAttribute("aria-pressed","true");
+    $("tlModeStandard")?.classList.remove("is-active"); $("tlModeStandard")?.setAttribute("aria-pressed","false");
     document.getElementById("tlAdvancedClose")?.focus();
     void initializeAdvancedMode();
   }
-  modeStandard?.addEventListener("click", closeAdvancedWorkspace);
-  modeAdvanced?.addEventListener("click", openAdvancedWorkspace);
+  // The Loop 7 bridge is re-rendered dynamically. Delegate mode clicks so
+  // the controls remain functional after every mountLoop7Bridge() refresh.
+  document.addEventListener("click", event => {
+    const standardChoice = event.target.closest?.("#tlModeStandard");
+    const advancedChoice = event.target.closest?.("#tlModeAdvanced");
+    if (standardChoice) closeAdvancedWorkspace();
+    else if (advancedChoice) openAdvancedWorkspace();
+  });
   document.getElementById("tlAdvancedClose")?.addEventListener("click", closeAdvancedWorkspace);
   advancedWorkspace?.addEventListener("click", event => { if (event.target===advancedWorkspace || event.target?.matches?.("[data-tla-backdrop]")) closeAdvancedWorkspace(); });
   document.addEventListener("keydown", event => { if(!advancedWorkspace?.hidden && event.key==="Escape") closeAdvancedWorkspace(); });
