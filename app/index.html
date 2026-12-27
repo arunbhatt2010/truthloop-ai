@@ -9432,8 +9432,10 @@ TRUTHLOOP_TEMP_ERUDA_DEBUGGER_END
   });
   $("logoutBtn").addEventListener("click", async () => { await ensureSupabaseClient(); await sb.auth.signOut(); session = null; renderAuth(); $("historyList").textContent = "Log in to view your saved investigations."; status("investigationStatus", "Log in with a verified email to begin."); });
 
-  // TEMPORARY ADVANCED TEST BYPASS — authentication and validated deck remain required.
-  const ADVANCED_TEMPORARY_PAYWALL_BYPASS = true;
+  // PRODUCTION: Advanced payment is required before report generation.
+  const ADVANCED_TEMPORARY_PAYWALL_BYPASS = false;
+  // TEMPORARY TEST BYPASS PRESERVED FOR FUTURE USE — keep disabled in production.
+  // const ADVANCED_TEMPORARY_PAYWALL_BYPASS = true;
   async function openAdvancedCheckout(investigationId, button) {
     await ensureSupabaseClient();
     const current = (await sb.auth.getSession()).data.session;
