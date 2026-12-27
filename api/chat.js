@@ -334,10 +334,24 @@ async function processAdvancedInvestigation(req, res, body) {
     }
     return advancedJson(res, 200, { ok: true, completed: true, report: reports[0] });
   }
-  const paymentRows = await advancedRest(
-    `advanced_payment_intents?select=id,status,product,investigation_id&user_id=eq.${encodeURIComponent(user.id)}&investigation_id=eq.${encodeURIComponent(investigationId)}&status=eq.paid&product=eq.${encodeURIComponent(ADVANCED_PRODUCT)}&limit=1`
-  );
-  if (!Array.isArray(paymentRows) || !paymentRows[0]) return advancedJson(res, 402, { ok: false, error: "VERIFIED_ADVANCED_PAYMENT_REQUIRED" });
+  // TEMPORARY ADVANCED TEST BYPASS — REMOVE/COMMENT AFTER SUCCESSFUL TEST.
+  // Server-side switch is required because browser-only bypasses must never unlock processing.
+  // Keep this TRUE only on the test deployment. Set false (or comment this block)
+  // to restore mandatory verified Razorpay payment before any investigation work.
+  const ADVANCED_TEMPORARY_PAYWALL_BYPASS = true;
+  if (ADVANCED_TEMPORARY_PAYWALL_BYPASS) {
+    console.warn("ADVANCED_TEMPORARY_PAYWALL_BYPASS_ACTIVE", { investigationId, userId: user.id });
+    await advancedRest(
+      `advanced_investigations?id=eq.${encodeURIComponent(investigationId)}&user_id=eq.${encodeURIComponent(user.id)}`,
+      "PATCH",
+      { status: "payment_verified", payment_status: "test_bypass" }
+    );
+  } else {
+    const paymentRows = await advancedRest(
+      `advanced_payment_intents?select=id,status,product,investigation_id&user_id=eq.${encodeURIComponent(user.id)}&investigation_id=eq.${encodeURIComponent(investigationId)}&status=eq.paid&product=eq.${encodeURIComponent(ADVANCED_PRODUCT)}&limit=1`
+    );
+    if (!Array.isArray(paymentRows) || !paymentRows[0]) return advancedJson(res, 402, { ok: false, error: "VERIFIED_ADVANCED_PAYMENT_REQUIRED" });
+  }
   if (investigation.upload_status !== "validated" || !investigation.deck_object_path || !String(investigation.deck_object_path).startsWith(`${user.id}/${investigationId}/`)) {
     return advancedJson(res, 409, { ok: false, error: "VALIDATED_PRIVATE_PITCH_DECK_REQUIRED" });
   }
