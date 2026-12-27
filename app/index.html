@@ -9330,6 +9330,11 @@ TRUTHLOOP_TEMP_ERUDA_DEBUGGER_END
   advancedWorkspace?.addEventListener("click", event => { if (event.target===advancedWorkspace || event.target?.matches?.("[data-tla-backdrop]")) closeAdvancedWorkspace(); });
   document.addEventListener("keydown", event => { if(!advancedWorkspace?.hidden && event.key==="Escape") closeAdvancedWorkspace(); });
   window.__tlInvestigationMode="standard";
+  // Supabase email confirmation must return to the single-entry /app route.
+  // Re-open Advanced automatically after the confirmation link redirects here.
+  if (new URLSearchParams(window.location.search).get("tl_advanced") === "1") {
+    openAdvancedWorkspace();
+  }
   let session = null, authMode = "login", activeReportMarkdown = "";
   function status(id, message, kind = "") { const el = $(id); el.className = `tla-status ${kind}`; el.textContent = message; }
   function setBusy(button, busy, label) { button.disabled = busy; button.innerHTML = busy ? `<span class="tla-spinner"></span>${label}` : label; }
@@ -9365,7 +9370,11 @@ TRUTHLOOP_TEMP_ERUDA_DEBUGGER_END
     const email = $("authEmail").value.trim(), password = $("authPassword").value;
     try {
       await ensureSupabaseClient();
-      const result = authMode === "signup" ? await sb.auth.signUp({ email, password }) : await sb.auth.signInWithPassword({ email, password });
+      const result = authMode === "signup" ? await sb.auth.signUp({
+        email,
+        password,
+        options: { emailRedirectTo: `${window.location.origin}/app/?tl_advanced=1` }
+      }) : await sb.auth.signInWithPassword({ email, password });
       if (result.error) throw result.error;
       if (authMode === "signup" && !result.data.session) status("authStatus", "Account created. Verify your email using the confirmation message, then return here and log in.", "good");
       else { session = result.data.session; status("authStatus", "Email verified. Continue to the payment step.", "good"); renderAuth(); await loadHistory(); }
