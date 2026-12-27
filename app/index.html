@@ -9414,6 +9414,8 @@ TRUTHLOOP_TEMP_ERUDA_DEBUGGER_END
   });
   $("logoutBtn").addEventListener("click", async () => { await ensureSupabaseClient(); await sb.auth.signOut(); session = null; renderAuth(); $("historyList").textContent = "Log in to view your saved investigations."; status("investigationStatus", "Log in with a verified email to begin."); });
 
+  // TEMPORARY ADVANCED TEST BYPASS — authentication and validated deck remain required.
+  const ADVANCED_TEMPORARY_PAYWALL_BYPASS = true;
   async function openAdvancedCheckout(investigationId, button) {
     await ensureSupabaseClient();
     const current = (await sb.auth.getSession()).data.session;
@@ -9607,7 +9609,7 @@ TRUTHLOOP_TEMP_ERUDA_DEBUGGER_END
       const report = Array.isArray(item.advanced_reports) ? item.advanced_reports[0] : item.advanced_reports;
       const when = item.completed_at ? new Date(item.completed_at).toLocaleString() : new Date(item.created_at).toLocaleString();
       const retained = item.delete_after ? ` · scheduled for deletion after ${new Date(item.delete_after).toLocaleString()}` : "";
-      return `<div class="tla-history-item"><div><strong>${escapeHtml(new URL(item.website_url).hostname)}</strong><small>${escapeHtml(item.status.replace(/_/g," "))} · ${escapeHtml(when)}${escapeHtml(retained)}</small></div><div class="tla-actions">${report ? `<button class="tla-btn tla-secondary" type="button" data-report-id="${escapeHtml(report.id)}">Open report</button>` : item.payment_status === "paid" && ["failed","payment_verified","processing"].includes(item.status) ? `<button class="tla-btn tla-secondary" type="button" data-retry-id="${escapeHtml(item.id)}">Resume paid investigation</button>` : item.payment_status === "created" && item.status === "ready_for_payment" ? `<button class="tla-btn tla-secondary" type="button" data-resume-payment-id="${escapeHtml(item.id)}">Continue payment</button>` : `<span class="tla-badge">${escapeHtml(item.payment_status)}</span>`}</div></div>`;
+      return `<div class="tla-history-item"><div><strong>${escapeHtml(new URL(item.website_url).hostname)}</strong><small>${escapeHtml(item.status.replace(/_/g," "))} · ${escapeHtml(when)}${escapeHtml(retained)}</small></div><div class="tla-actions">${report ? `<button class="tla-btn tla-secondary" type="button" data-report-id="${escapeHtml(report.id)}">Open report</button>` : (item.payment_status === "paid" || ADVANCED_TEMPORARY_PAYWALL_BYPASS) && ["failed","payment_verified","processing"].includes(item.status) ? `<button class="tla-btn tla-secondary" type="button" data-retry-id="${escapeHtml(item.id)}">Resume paid investigation</button>` : item.payment_status === "created" && item.status === "ready_for_payment" ? `<button class="tla-btn tla-secondary" type="button" data-resume-payment-id="${escapeHtml(item.id)}">Continue payment</button>` : `<span class="tla-badge">${escapeHtml(item.payment_status)}</span>`}</div></div>`;
     }).join("");
     data.forEach(item => {
       const report = Array.isArray(item.advanced_reports) ? item.advanced_reports[0] : item.advanced_reports;
@@ -9658,8 +9660,13 @@ TRUTHLOOP_TEMP_ERUDA_DEBUGGER_END
       if (uploadError) throw uploadError;
       const { error: updateError } = await sb.from("advanced_investigations").update({ deck_object_path: objectPath, upload_status: "validated", status: "ready_for_payment", uploaded_at: new Date().toISOString() }).eq("id", investigationId).eq("user_id", fresh.user.id);
       if (updateError) throw updateError;
-      status("investigationStatus", "Your deck is securely uploaded. Opening the payment gateway…", "good");
-      await openAdvancedCheckout(investigationId, button);
+      if (ADVANCED_TEMPORARY_PAYWALL_BYPASS) {
+        status("investigationStatus", "TEST MODE: payment skipped. Starting Advanced investigation…", "good");
+        await runPaidInvestigation(investigationId);
+      } else {
+        status("investigationStatus", "Your deck is securely uploaded. Opening the payment gateway…", "good");
+        await openAdvancedCheckout(investigationId, button);
+      }
     } catch (error) {
       status("investigationStatus", error.message || "Could not prepare the Advanced investigation.", "bad");
       if (investigationId) await loadHistory();
