@@ -384,11 +384,15 @@ async function callAdvancedModel(system, userPayload, maxTokens = 8000, temperat
         typeof rawOutput?.text === "string" ? rawOutput.text :
         typeof rawOutput?.content === "string" ? rawOutput.content :
         Array.isArray(rawOutput) ? rawOutput.map(item => typeof item === "string" ? item : (item?.text || item?.content || "")).join("") : "";
-      if (response.ok && output.trim()) {
-        console.log("ADVANCED_MODEL_PROVIDER_SELECTED", JSON.stringify({ provider: provider.name, model: provider.model, durationMs: Date.now() - startedAt, replyChars: output.length }));
+      const responseMeta = body?.data || body?.metadata || body || {};
+      const truncated = responseMeta?.truncated === true || body?.truncated === true;
+      const finishReason = String(responseMeta?.finishReason || responseMeta?.finish_reason || body?.finishReason || body?.finish_reason || "");
+      const tokenLimited = /^(?:length|max_tokens|max_output_tokens|token_limit)$/i.test(finishReason.trim());
+      if (response.ok && output.trim() && !truncated && !tokenLimited) {
+        console.log("ADVANCED_MODEL_PROVIDER_SELECTED", JSON.stringify({ provider: provider.name, model: provider.model, durationMs: Date.now() - startedAt, replyChars: output.length, truncated, finishReason: finishReason || null }));
         return output.trim();
       }
-      const failure = { provider: provider.name, model: provider.model, status: response.status, durationMs: Date.now() - startedAt, message: String(body?.message || body?.error || response.statusText || "Empty model response").slice(0, 500) };
+      const failure = { provider: provider.name, model: provider.model, status: response.status, durationMs: Date.now() - startedAt, truncated, finishReason: finishReason || null, message: String(truncated ? "Provider marked response as truncated" : tokenLimited ? `Provider stopped at output limit (${finishReason})` : body?.message || body?.error || response.statusText || "Empty model response").slice(0, 500) };
       failures.push(failure);
       console.warn("ADVANCED_MODEL_PROVIDER_FAILED", JSON.stringify(failure));
     } catch (error) {
@@ -487,16 +491,34 @@ function advancedCleanMarkdownLabel(line) {
     .replace(/\*\*/g, "")
     .trim();
 }
+function advancedParseFindingHeading(line) {
+  const value = String(line || "").trim();
+  // Accept canonical headings and common model variations without treating
+  // ordinary in-body "Finding:" labels as new findings.
+  const patterns = [
+    /^#{1,6}\s*(?:#{1,6}\s*)*(?:\d+[.)]\s*)?\*{0,2}Finding(?:\s+#?\d+)?\s*(?::|：|[-–—|])\s*(.+?)\s*\*{0,2}$/i,
+    /^#{1,6}\s*(?:#{1,6}\s*)*\*{0,2}Finding\s+#?\d+\s+(.+?)\s*\*{0,2}$/i,
+    /^\*{2}Finding(?:\s+#?\d+)?\s*:\s*(.+?)\*{2}$/i,
+    /^Finding(?:\s+#?\d+)?\s*:\s*(.+)$/i
+  ];
+  for (const pattern of patterns) {
+    const match = value.match(pattern);
+    if (match && match[1] && match[1].trim()) return { title: match[1].replace(/\*\*/g, "").trim() };
+  }
+  return null;
+}
 function isAdvancedFindingHeading(line) {
-  // Accept both normal headings and model output that accidentally repeats
-  // the heading marker, e.g. "### ### Finding: ...".
-  return /^\s*#{2,6}\s+(?:#{1,6}\s+)*\*{0,2}Finding\s*:/i.test(String(line || ""));
+  return Boolean(advancedParseFindingHeading(line));
 }
 function advancedFindingTitleFromHeading(line) {
-  return String(line || "")
-    .replace(/^\s*#{2,6}\s+(?:#{1,6}\s+)*\*{0,2}Finding\s*:\s*/i, "")
-    .replace(/\*\*/g, "")
-    .trim();
+  const parsed = advancedParseFindingHeading(line);
+  return parsed?.title || String(line || "").replace(/\*\*/g, "").trim();
+}
+function normalizeAdvancedFindingHeadings(markdown) {
+  return String(markdown || "").replace(/\r/g, "").split("\n").map(line => {
+    const parsed = advancedParseFindingHeading(line);
+    return parsed ? `### Finding: ${parsed.title}` : line;
+  }).join("\n");
 }
 
 function ensureAdvancedInvestigatedWebsiteField(markdown, validatedWebsiteUrl) {
@@ -1709,7 +1731,7 @@ SOURCE TRACEABILITY IS MANDATORY: Under EVERY individual finding, add one single
 
 DUPLICATE CONTROL IS MANDATORY: Create one finding for each distinct underlying claim or investigation question. If the same claim appears on several slides, consolidate it into one finding and preserve all relevant slide numbers. Do not repeat a finding under a second heading, do not repeat the same finding later in the report, and do not split one common funding/use-of-funds plan into several near-identical findings. Merge repeated source URLs into one canonical source registry entry; reuse that single Source ID under every distinct finding it genuinely supports. Different evidence pages from the same domain may remain separate only when they contain materially different evidence. Never delete genuinely distinct claims or evidence merely because they share a source.
 
-SOURCE ROW FORMAT: The single Sources line must appear immediately below each ### Finding heading. Do not add a second Sources line later in the finding. Do not use slide references as public Source IDs; list slide numbers separately as Deck slides referenced. If valid Source IDs exist, never precede them with a generic no-source message.
+SOURCE ROW FORMAT: Each finding must end with exactly one single-line Sources row, placed AFTER the complete finding body and immediately BEFORE the next finding or report section. Never place Source IDs below the Finding heading or between finding fields. Do not add a second Sources line inside the same finding. Do not use slide references as public Source IDs; list slide numbers separately as Deck slides referenced. If valid Source IDs exist, never precede them with a generic no-source message.
 
 EVIDENCE QUALITY AND STATUS CALIBRATION: A pitch deck is the subject being examined, not independent corroboration of the underlying business performance. Be exact about what the claim asks. If the claim is "what does the deck/company publicly state?", the deck or company-controlled page is direct evidence of that representation and may be SUPPORTED within that narrow scope. If the claim asserts that the underlying business fact is true in the real world (for example, actual revenue, customer numbers, market demand, founder credentials, legal registration, partnerships, product performance, or financial outcomes), a first-party statement alone does not independently verify it; require independent/official evidence or appropriate private documentation, or mark the claim PARTIALLY SUPPORTED / NOT ESTABLISHED / REQUIRES PRIVATE EVIDENCE according to its exact scope. A deck-only factual statement can support the fact that the deck makes the statement, but not the underlying operating result. A company-controlled website can support observable facts such as a page, feature description or price being displayed, but not successful transactions or commercial performance. A founder's public profile and company/deck may consistently support public founder association; they do not by themselves prove legal ownership, incorporation, professional credentials or formal executive responsibilities. A GitHub repository under a founder-associated account proves that the repository is publicly available; it does not by itself prove legal founder identity, team size, commercial traction, or product reliability. Plans and proposals must be described as plans stated in the deck, not completed actions. Use confidence percentages that reflect evidence strength; never assign 90–100% merely because the deck states a claim.
 
@@ -1719,7 +1741,7 @@ REPORT HEADER: Begin with # Advanced Pre-Due Diligence Investigation Report, the
 
 PLATFORMS EXAMINED: Only describe platforms represented in the supplied source_registry and the uploaded pitch deck. Do not imply that LinkedIn, X, Reddit, review sites, company registries or any platform was examined unless the source registry contains actual examined sources for it. The website URL supplied is the investigation target; count it as examined only when it appears in the evidence package.
 
-DYNAMIC REPORT CONTENT: Include a concise executive summary, deck overview and coverage audit, then generate only the category-wise investigation sections actually justified by the deck. Format every individual finding as its own ### Finding: [short title] heading. Each finding must include finding title, related slide number(s), exact/faithful claim, investigation question, finding/answer, status, confidence, reasoning/limitations, a plainly worded mandatory **Decision rationale:** explaining exactly why this status was selected, and the single-line Sources entry immediately below that heading. For NOT ESTABLISHED, name the specific evidence gap, explain what was searched/available in this supplied evidence package, identify what would change the status, and say explicitly that this is not a false finding. For PARTIALLY SUPPORTED, separate the supported portion from the unsupported portion and identify the precise boundary. For REQUIRES PRIVATE EVIDENCE, name the exact private records/data required and why public evidence cannot verify them. For SUPPORTED, state what is supported and the scope/limitations; do not imply execution where the source only describes a plan. Decision rationale is mandatory for every status, including SUPPORTED. Include contradictions/risks, private evidence required, investor scrutiny questions, final evidence assessment, additional evidence opportunities, and complete source registry where relevant. Sections and categories are content-driven—not a fixed list. For additional evidence opportunities, only link actual discovered sources in the registry; otherwise label an evidence type/source to seek as a recommendation, with no fake URL or Source ID. Include a one-line source list under each opportunity when an actual registry source exists. Include the explicit limitation that public evidence cannot verify private revenue, exact customer counts or internal financial performance unless independently public.
+DYNAMIC REPORT CONTENT: Include a concise executive summary, deck overview and coverage audit, then generate only the category-wise investigation sections actually justified by the deck. Format every individual finding as its own ### Finding: [short title] heading. Each finding must include finding title, related slide number(s), exact/faithful claim, investigation question, finding/answer, status, confidence, reasoning/limitations, a plainly worded mandatory **Decision rationale:** explaining exactly why this status was selected, and exactly one single-line Sources entry after the complete finding body, immediately before the next finding or report section. For NOT ESTABLISHED, name the specific evidence gap, explain what was searched/available in this supplied evidence package, identify what would change the status, and say explicitly that this is not a false finding. For PARTIALLY SUPPORTED, separate the supported portion from the unsupported portion and identify the precise boundary. For REQUIRES PRIVATE EVIDENCE, name the exact private records/data required and why public evidence cannot verify them. For SUPPORTED, state what is supported and the scope/limitations; do not imply execution where the source only describes a plan. Decision rationale is mandatory for every status, including SUPPORTED. Include contradictions/risks, private evidence required, investor scrutiny questions, final evidence assessment, additional evidence opportunities, and complete source registry where relevant. Sections and categories are content-driven—not a fixed list. For additional evidence opportunities, only link actual discovered sources in the registry; otherwise label an evidence type/source to seek as a recommendation, with no fake URL or Source ID. Include a one-line source list under each opportunity when an actual registry source exists. Include the explicit limitation that public evidence cannot verify private revenue, exact customer counts or internal financial performance unless independently public.
 
 Classification for investor purpose: ${classification}. Do not include investor recommendations because the Investor Discovery Actor is not configured or executed. If fundraising is confirmed, state that the future investor-discovery integration is eligible but was not run in this deployment; do not fabricate matches. Report every slide record in the coverage audit; include actual detected count and extracted/no-text slide numbers as supplied.`,
       {
@@ -1738,8 +1760,16 @@ Classification for investor purpose: ${classification}. Do not include investor 
       0.15
     );
     if (!reportMarkdown || reportMarkdown.length < 800) throw new Error("ADVANCED_REPORT_OUTPUT_INSUFFICIENT");
+    const rawFindingHeadingCount = reportMarkdown.split("\n").filter(isAdvancedFindingHeading).length;
+    console.info("ADVANCED_MODEL_OUTPUT_PREFLIGHT", JSON.stringify({
+      outputChars: reportMarkdown.length,
+      findingHeadingCount: rawFindingHeadingCount,
+      headingFormatNormalized: normalizeAdvancedFindingHeadings(reportMarkdown) !== reportMarkdown
+    }));
+    if (!rawFindingHeadingCount) throw new Error("ADVANCED_REPORT_NO_RECOGNIZABLE_FINDINGS");
     const coverageAudit = buildAdvancedCoverageAudit(deck);
     reportMarkdown = ensureAdvancedInvestigatedWebsiteField(reportMarkdown, websiteUrl);
+    reportMarkdown = normalizeAdvancedFindingHeadings(reportMarkdown);
     reportMarkdown = normalizeAdvancedLegacyFindingFormat(reportMarkdown);
     reportMarkdown = deduplicateAdvancedFindingBlocks(reportMarkdown);
     reportMarkdown = enforceAdvancedFindingSourceRows(reportMarkdown, sourceRegistry);
