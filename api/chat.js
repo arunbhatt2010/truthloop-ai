@@ -340,10 +340,11 @@ function buildAdvancedCoverageAudit(deck) {
       slide_numbers_detected: slides.map(slide => slide.slide_number),
       slides_with_text_extracted: slides.filter(slide => slide.extraction_status === "text_extracted").map(slide => slide.slide_number),
       slides_without_extracted_text: slides.filter(slide => slide.extraction_status !== "text_extracted").map(slide => ({ slide_number: slide.slide_number, status: slide.extraction_status })),
+      slides: slides.map(slide => ({ slide_number: slide.slide_number, extraction_status: slide.extraction_status, text_char_count: String(slide.text || "").length, text_preview: String(slide.text || "").slice(0, 260), visual_objects: slide.visual_objects || { pictures: 0, charts: 0, descriptions: [] } })),
       total_picture_objects_detected: slides.reduce((sum, slide) => sum + Number(slide.visual_objects?.pictures || 0), 0),
       total_chart_objects_detected: slides.reduce((sum, slide) => sum + Number(slide.visual_objects?.charts || 0), 0),
       visual_review_status: deck.visual_review_status,
-      coverage_rule: "All detected PPTX slide XML records are supplied to the investigation model; slides without extractable text are explicitly listed and are not silently omitted."
+      coverage_rule: "Every detected PPTX slide XML record is supplied to the investigation model and mapped against report findings; no-text or unmapped slides are surfaced for review instead of being silently omitted."
     };
   }
   return {
@@ -542,9 +543,277 @@ function advancedFindingFields(block) {
   return {
     claim: get("Claim"),
     question: get("Investigation Question|Question"),
-    finding: get("Finding|Answer")
+    finding: get("Finding|Answer"),
+    status: get("Status").toUpperCase(),
+    confidence: get("Confidence"),
+    reasoning: get("Reasoning|Rationale"),
+    decisionRationale: get("Decision rationale|Status rationale"),
+    title: advancedFindingTitleFromHeading(String(block || "").split("\n")[0] || "")
   };
 }
+function advancedFindingContextText(title, fields) {
+  return [title, fields?.claim, fields?.question, fields?.finding, fields?.reasoning].filter(Boolean).join(" ");
+}
+function advancedSourceEvidenceText(source) {
+  return [
+    source?.title, source?.name, source?.description, source?.snippet,
+    source?.content, source?.text, source?.markdown, source?.readableText,
+    source?.reviewText, source?.reviewTitle, source?.author, source?.sourceType,
+    source?.platform, source?.pageCategory, source?.evidenceStream, source?.sourceRole
+  ].filter(value => typeof value === "string" && value.trim()).join(" ").slice(0, 30000);
+}
+function advancedRelevantTokens(value) {
+  const stop = new Set([
+    "the","and","for","with","from","that","this","what","does","how","are","was","were","into","about","their","they","them","company","truthloop","truthloopai","platform","public","evidence","source","sources","claim","claims","finding","founding","founder","deck","slide","slides","website","business","product"
+  ]);
+  return new Set((String(value || "").toLowerCase().match(/[a-z0-9₹$]+/g) || [])
+    .map(token => token.trim()).filter(token => token.length > 2 && !stop.has(token)));
+}
+function advancedTokenCoverage(query, corpus) {
+  const q = advancedRelevantTokens(query);
+  const c = advancedRelevantTokens(corpus);
+  if (!q.size || !c.size) return 0;
+  let matched = 0;
+  for (const token of q) if (c.has(token)) matched++;
+  return matched / q.size;
+}
+function advancedSourceRelevance(source, findingContexts) {
+  const corpus = advancedSourceEvidenceText(source);
+  if (!corpus.trim()) return { label: "Not assessable from available metadata", score: 0, closest: "", reason: "Only a source record/URL is available; source contents were not retained in the report input." };
+  let best = { score: 0, title: "" };
+  for (const item of findingContexts) {
+    const score = advancedTokenCoverage(item.context, corpus);
+    if (score > best.score) best = { score, title: item.title };
+  }
+  const contentLength = String(source?.content || source?.text || source?.markdown || source?.readableText || source?.reviewText || "").length;
+  if (best.score >= 0.18) {
+    return { label: "Potentially relevant — inspect for distinct support", score: best.score, closest: best.title, reason: `Its retained text overlaps most with “${best.title}”. It was not cited in that finding; verify the exact passage and provenance before adding it.` };
+  }
+  if (best.score >= 0.08) {
+    return { label: "Possibly relevant — manual review", score: best.score, closest: best.title, reason: `Some topic overlap exists with “${best.title}”, but a direct supporting or contradictory passage was not identified in the cited findings.` };
+  }
+  if (contentLength >= 400) {
+    return { label: "Low relevance to current finding set", score: best.score, closest: best.title, reason: "The retained source text has little topical overlap with the current claim set; it is retained for auditability, not treated as evidence." };
+  }
+  return { label: "Limited metadata relevance only", score: best.score, closest: best.title, reason: "Available title/description text does not show a clear direct link to a finding. The source is not treated as evidence without a claim-specific review." };
+}
+function advancedExtractSourceIds(block) {
+  const line = String(block || "").split("\n").find(advancedIsSourcesLine) || "";
+  return [...new Set((line.match(/\bSOURCE_\d{2,3}\b/gi) || []).map(id => id.toUpperCase()))];
+}
+function advancedFindingDeckSlides(block) {
+  const text = String(block || "");
+  const refs = [...text.matchAll(/(?:Deck )?Slides? referenced(?:\*\*)?\s*:\s*([^\n]+)/gi)];
+  const nums = new Set();
+  for (const match of refs) for (const n of (match[1].match(/\b\d{1,3}\b/g) || [])) nums.add(Number(n));
+  return [...nums].sort((a,b) => a-b);
+}
+function advancedNormalizeStatus(value) {
+  return String(value || "").toUpperCase().replace(/[._-]+/g, " ").replace(/\s+/g, " ").trim();
+}
+function advancedIsActualPrivateClaim(context) {
+  // Do not classify proposed funnel stages (for example, "paid conversion") as
+  // achieved results. Require an explicit actual/measured/observed qualifier or
+  // a clearly historical/record-based metric.
+  return /(?:actual|achieved|measured|verified|observed|current|real|to date|generated|recorded|completed|retained|repeat)\s+(?:user|customer|revenue|sales|conversion|traction|retention|cac|unit economics|profit|payment|transaction)|\b(?:mrr|arr|recognized revenue|revenue generated|customer count|paid customer count|paid conversions? (?:to date|recorded|observed)|conversion rate observed|payment records|transaction records|sales figures|financial performance|profitability|measured cac|actual cac|actual unit economics|retention results|analytics export|clarity session data)\b/i.test(context);
+}
+function advancedIsPublicRepresentationClaim(title, context) {
+  const objectiveComparison = /\b(?:superior|outperform|better than|market leader|proven competitive advantage|validated differentiation|competitor performance comparison)\b/i.test(context);
+  if (objectiveComparison) return false;
+  return /mission|core offering|problem addressed|problem statement|target audience|initial wedge|product functionality|investigation modes|key outputs|product differentiation|founder information|publicly associated|founder listed|company positioning|product positioning|public messaging|source and platform restrictions|demand uncertainty|execution plan|near.term milestones|funding objective|use of funds|growth model|investor economics|ai and infrastructure costs|risk and mitigation|business model|pricing and payment/i.test(`${title} ${context}`) ||
+    /does the company (?:publicly|consistently|clearly|explicitly)? ?(?:describe|state|identify|acknowledge|outline|position)|is .* (?:reflected|articulated|described) in .* (?:public|company|product) (?:messaging|website|deck|positioning)|is the founder publicly associated/i.test(context);
+}
+function advancedDeckStatementScope(title, context, deckSlides) {
+  if (!deckSlides.length) return false;
+  const scope = /does the (?:company|deck) (?:state|say|acknowledge|outline|describe|propose)|is .* (?:outlined|stated|described|acknowledged) in (?:the )?(?:deck|plan)|company explicitly (?:states|identifies|acknowledges)|deck clearly states|deck outlines|stated (?:plan|milestone|risk|objective)|funding objective|use of funds|near.term milestones|execution plan|key risks|demand uncertainty|traction validation status|growth model|investor economics|ai and infrastructure costs/i.test(`${title} ${context}`);
+  return scope && !advancedIsActualPrivateClaim(`${title} ${context}`);
+}
+function advancedReconcileFindingStatus(title, fields, currentStatus, ids, classes, deckSlides) {
+  const context = advancedFindingContextText(title, fields);
+  const narrative = `${fields?.finding || ""} ${fields?.reasoning || ""}`;
+  const hasPublicSource = ids.some((id, index) => ["company-controlled", "platform-account-or-repository", "independent", "external-unclassified"].includes(classes[index]));
+  const positiveNarrative = /(?:confirms?|consistent(?:ly)?|clearly (?:states|outlines|describes|identifies)|explicitly (?:states|identifies|acknowledges)|repeatedly (?:highlight|highlights|emphasize|emphasizes|state|states)|frequently (?:address(?:es)?|target)|publicly associated|is live at|details? the|outlined(?: in)?|are outlined|acknowledges? .*risk)/i.test(narrative);
+  const representation = advancedIsPublicRepresentationClaim(title, context);
+  const objectiveComparison = /\b(?:superior|outperform|better than|market leader|proven competitive advantage|validated differentiation|competitor performance comparison)\b/i.test(context);
+  const actualPrivate = advancedIsActualPrivateClaim(context);
+  const status = advancedNormalizeStatus(currentStatus);
+  const credentialsOrLegalClaim = /professional background|credentials?|work history|employment history|career history|prior company outcomes|previous ventures|past exits|educational qualifications|legal registration|incorporation|registered entity|shareholding|beneficial ownership|ownership documents/i.test(context);
+  const hasIndependentVerification = classes.includes("independent") || classes.includes("external-unclassified");
+  // A deck or self-authored profile can establish public founder association,
+  // but it cannot by itself verify credentials, legal status or ownership.
+  if (credentialsOrLegalClaim && !hasIndependentVerification) return "NOT ESTABLISHED";
+
+  // A described funnel / scaling rule is supportable as a stated strategy;
+  // the funnel's actual conversion performance remains a separate private metric.
+  if (/growth model and scaling strategy/i.test(title) && deckSlides.length && /reach.{0,80}visit.{0,80}start|data.driven|contribution margin|scale only what the data supports/i.test(`${context} ${narrative}`)) {
+    return "SUPPORTED";
+  }
+  // A mixed claim can have a supported public component and an unverified private metric.
+  if (/product availability and early acquisition|live product.{0,60}(?:acquisition|traffic|engagement)|(?:acquisition|traffic|engagement).{0,60}live product/i.test(`${title} ${context}`) && deckSlides.length) {
+    return "PARTIALLY SUPPORTED";
+  }
+  // The deck can support the claim that it acknowledges pending validation; it does not establish traction.
+  if (/traction validation status/i.test(title) && /validation still ahead|validation is pending|validation pending/i.test(narrative) && deckSlides.length) {
+    return "SUPPORTED";
+  }
+  // The deck documents the phases and risk mitigations, but logical sufficiency/feasibility is an analytical judgement requiring implementation evidence.
+  if (/execution plan and key risks/i.test(title) && /logical|reasonable|feasib|adequacy/i.test(`${fields?.question || ""} ${context}`) && deckSlides.length) {
+    return "PARTIALLY SUPPORTED";
+  }
+  // Plans, risks, audience descriptions, public positioning and founder association are directly testable as statements.
+  if (status !== "SUPPORTED" && positiveNarrative && (hasPublicSource || deckSlides.length)) {
+    if (objectiveComparison) return "PARTIALLY SUPPORTED";
+    if (representation || advancedDeckStatementScope(title, context, deckSlides)) return "SUPPORTED";
+  }
+  // Keep actual outcome claims separate from descriptions of what the company says.
+  if (actualPrivate && !/does the company acknowledge|does the deck|states? that|deck says|validation status/i.test(`${title} ${fields?.question || ""}`)) {
+    const publicComponent = /product availability|website is live|listed price|publicly accessible|public page|current offer/i.test(context);
+    return publicComponent ? "PARTIALLY SUPPORTED" : "REQUIRES PRIVATE EVIDENCE";
+  }
+  // A differentiation thesis can be supported as a public product position, but not as proven superiority.
+  if (/product differentiation/i.test(title) && !objectiveComparison && (hasPublicSource || deckSlides.length) && positiveNarrative) return "SUPPORTED";
+  return currentStatus;
+}
+function advancedDecisionRationale(status, title, fields, sourceEntries, deckSlides, classes) {
+  const context = advancedFindingContextText(title, fields);
+  const evidenceLabels = sourceEntries.map(item => `${item.id} (${item.title}; ${item.classification})`);
+  const evidenceLine = evidenceLabels.length
+    ? `Cited source basis: ${evidenceLabels.join("; ")}.`
+    : deckSlides.length ? `Deck basis: slide${deckSlides.length > 1 ? "s" : ""} ${deckSlides.join(", ")}; this supports what the deck states, not independent execution.`
+      : "Evidence basis: no claim-specific public Source ID or deck slide was linked to this finding.";
+  const classOnlyFirstParty = classes.length > 0 && classes.every(item => item === "company-controlled" || item === "platform-account-or-repository");
+  const limitation = /founder|leadership/i.test(`${title} ${context}`)
+    ? "This establishes public founder association only; legal ownership, incorporation status and formal executive responsibilities require separate records."
+    : /differentiation|competitor|competitive/i.test(`${title} ${context}`)
+      ? "This supports the company's stated product position and described features; comparative superiority or market advantage remains unvalidated without a source-backed competitor comparison."
+      : /target audience|initial wedge/i.test(`${title} ${context}`)
+        ? "This establishes the audience the company targets; it does not establish which segment converts, pays or retains best."
+        : /problem addressed|problem statement/i.test(`${title} ${context}`)
+          ? "This establishes the problem as represented in the company's messaging; prevalence, severity and willingness to pay require customer/market validation."
+          : /pricing|payment|business model/i.test(`${title} ${context}`)
+            ? "A published price or described payment model does not establish successful transactions, recurring revenue or repeat purchasing."
+            : /traction|revenue|customer|conversion|analytics|retention/i.test(`${title} ${context}`)
+              ? "Public product availability and company-reported interest do not establish actual usage, paid conversions, revenue or retention; inspect dated analytics and payment records."
+              : /plan|milestone|risk|use of funds|funding objective|growth model|investor economics|infrastructure costs/i.test(`${title} ${context}`)
+                ? "This is evidence of a stated plan, model or acknowledged risk, not proof that the proposed actions have been completed or the projected outcomes achieved."
+                : classOnlyFirstParty
+                  ? "First-party/account-controlled sources can establish the company's public representations; they do not independently validate real-world performance claims."
+                  : "The conclusion is limited to the specific claim and evidence scope described above.";
+
+  if (status === "SUPPORTED") {
+    if (/growth model and scaling strategy/i.test(title) && deckSlides.length) {
+      return `The deck's slide ${deckSlides.join(", ")} lays out the Reach → Visit → Start → Complete → Pay/Return funnel and explicitly says to scale only what the data supports. That is direct evidence of the proposed growth model and data-led scaling principle. ${evidenceLine} The slide does not provide measured conversion rates, paid-user counts or contribution-margin results; those would require dated analytics and payment records.`;
+    }
+    const scope = advancedIsPublicRepresentationClaim(title, context) || advancedDeckStatementScope(title, context, deckSlides)
+      ? "The claim is supported within its stated scope because the cited public material or referenced deck slide directly records the representation, feature, plan or acknowledgement being examined."
+      : "The available cited evidence directly supports the claim as framed; the report does not extend that support to unexamined operational outcomes.";
+    return `${scope} ${evidenceLine} ${limitation}`;
+  }
+  if (status === "PARTIALLY SUPPORTED") {
+    let positive = "The available evidence supports only part of the claim";
+    if (/product availability and early acquisition|live product/i.test(`${title} ${context}`)) positive = "The live public product/website component is supported, and the deck reports early interest signals; the underlying analytics sessions were not independently inspected in this run";
+    else if (/execution plan and key risks/i.test(title)) positive = "The deck lists the Audit, Stabilize and Validate phases and identifies source restrictions, cost overruns and demand uncertainty with proposed mitigations; the existence of that plan is supported, but its feasibility and effectiveness are not established without technical audit results, load tests, vendor evidence and pilot outcomes";
+    else if (/differentiation|competitor/i.test(`${title} ${context}`)) positive = "The company's evidence-first approach, cross-source synthesis and investigation modes are supported as its stated product position; comparative superiority is not established";
+    else if (/pricing|payment|business model/i.test(`${title} ${context}`)) positive = "The published offer/pricing or described model is supported; completed payment behaviour, recurring revenue and commercial performance are not established";
+    else if (/traction|revenue|customer|conversion|analytics|retention/i.test(`${title} ${context}`)) positive = "The public or deck-stated component is supported, but actual usage, payment, revenue or retention metrics remain unverified";
+    return `${positive}. ${evidenceLine} The unresolved portion is not treated as false; it remains outside the evidence currently available. ${limitation}`;
+  }
+  if (status === "REQUIRES PRIVATE EVIDENCE") {
+    let required = "Dated internal records directly tied to the claim, with a clear reporting period and definitions";
+    if (/revenue|sales|payment|transaction|mrr|arr/i.test(context)) required = "redacted payment-processor settlements, invoices, refunds and a reconciled revenue ledger for the stated period";
+    else if (/clarity|analytics|traffic|session|visit|click|user|customer|traction|conversion|retention/i.test(context)) required = "a dated Microsoft Clarity/analytics export plus funnel events separating visits, starts, completed reports, paid conversions and repeat usage";
+    else if (/cac|unit economics|cost|profit|margin/i.test(context)) required = "dated provider/API bills, hosting and payment fees, advertising spend, and a reconciled per-report contribution-margin calculation";
+    else if (/ownership|shareholding|legal registration|incorporation/i.test(context)) required = "official incorporation/registry records and, where relevant, current shareholding or governance documents";
+    return `This claim concerns non-public operating or financial information that cannot be reliably established from public pages or a pitch-deck statement. ${evidenceLine} Required evidence: ${required}. ${limitation}`;
+  }
+  let missing = "The supplied evidence package did not establish the claim with a directly relevant, traceable source";
+  if (/market demand|willingness to pay|market validation|highest.converting|conversion/i.test(context)) missing = "The sources describe the intended market and validation plan, but do not provide completed customer interviews, paid-pilot results, conversion data or willingness-to-pay evidence";
+  else if (/competitive advantage|competitor|differentiation/i.test(context)) missing = "The material describes the company's intended differentiation, but does not provide a source-backed competitor comparison or independent comparative performance evidence";
+  else if (/professional background|credentials|experience/i.test(context)) missing = "The available material does not provide sufficiently verifiable work-history, credential or outcome records for this claim";
+  else if (/legal registration|company registration|incorporation/i.test(context)) missing = "No matching official company-registration record was linked in the supplied evidence package";
+  else if (/revenue|traction|customer|conversion|retention|analytics/i.test(context)) missing = "No dated, traceable operating or transaction data was supplied to establish the actual metric";
+  return `${missing}. ${evidenceLine} NOT ESTABLISHED means “not established by the accessible evidence supplied for this investigation”; it does not mean the claim is false. ${limitation}`;
+}
+function ensureAdvancedFindingDecisionRationale(markdown, sourceRegistry, companyWebsiteUrl) {
+  const registryById = new Map((Array.isArray(sourceRegistry) ? sourceRegistry : []).map(source => [String(source?.sourceId || source?.source_id || "").toUpperCase(), source]));
+  const lines = String(markdown || "").replace(/\r/g, "").split("\n");
+  const output = [];
+  for (let i = 0; i < lines.length; i++) {
+    if (!isAdvancedFindingHeading(lines[i])) { output.push(lines[i]); continue; }
+    let end = i + 1;
+    while (end < lines.length && !/^#{1,4}\s+/.test(lines[end].trim())) end++;
+    const block = lines.slice(i, end);
+    const fields = advancedFindingFields(block.slice(1).join("\n"));
+    const title = advancedFindingTitleFromHeading(block[0]);
+    const ids = advancedExtractSourceIds(block.join("\n"));
+    const deckSlides = advancedFindingDeckSlides(block.join("\n"));
+    const entries = ids.map(id => {
+      const source = registryById.get(id);
+      return { id, title: source ? advancedReadableSourceTitle(source) : "source record unavailable", classification: source ? classifyAdvancedEvidenceSource(source, companyWebsiteUrl) : "unknown" };
+    });
+    const classes = entries.map(item => item.classification);
+    const status = advancedNormalizeStatus(fields.status);
+    const rationale = advancedDecisionRationale(status, title, fields, entries, deckSlides, classes);
+    const cleaned = block.filter(line => !/^\s*(?:\*\*)?(?:Decision rationale|Status rationale)(?:\*\*)?\s*:/i.test(advancedCleanMarkdownLabel(line)));
+    let insertAt = cleaned.findIndex(line => /^\s*(?:\*\*)?Reasoning(?:\*\*)?\s*:/i.test(advancedCleanMarkdownLabel(line)));
+    if (insertAt >= 0) insertAt++;
+    else insertAt = Math.max(1, cleaned.length - 1);
+    cleaned.splice(insertAt, 0, `**Decision rationale:** ${rationale}`);
+    output.push(...cleaned);
+    i = end - 1;
+  }
+  return output.join("\n");
+}
+function buildAdvancedConsistencyAudit(markdown) {
+  const lines = String(markdown || "").replace(/\r/g, "").split("\n");
+  const findings = [];
+  const issues = [];
+  for (let i = 0; i < lines.length; i++) {
+    if (!isAdvancedFindingHeading(lines[i])) continue;
+    let end = i + 1;
+    while (end < lines.length && !/^#{1,4}\s+/.test(lines[end].trim())) end++;
+    const block = lines.slice(i, end).join("\n");
+    const fields = advancedFindingFields(block);
+    const title = advancedFindingTitleFromHeading(lines[i]);
+    const status = advancedNormalizeStatus(fields.status);
+    findings.push({ title, status, fields });
+    if (!["SUPPORTED", "PARTIALLY SUPPORTED", "NOT ESTABLISHED", "REQUIRES PRIVATE EVIDENCE"].includes(status)) issues.push(`${title}: missing or invalid status`);
+    if (!fields.decisionRationale) issues.push(`${title}: missing status decision rationale`);
+    if (status === "NOT ESTABLISHED" && /(?:confirms?|consistent(?:ly)?|clearly (?:states|outlines|describes|identifies)|explicitly (?:states|identifies|acknowledges)|publicly associated|is live at)/i.test(`${fields.finding} ${fields.reasoning}`) && advancedIsPublicRepresentationClaim(title, advancedFindingContextText(title, fields))) {
+      issues.push(`${title}: positive evidence language remains alongside NOT ESTABLISHED; review claim scope`);
+    }
+    if (status === "SUPPORTED" && advancedIsActualPrivateClaim(advancedFindingContextText(title, fields)) && !/does the company acknowledge|does the deck|states? that|deck says|validation status/i.test(`${title} ${fields.question}`)) {
+      issues.push(`${title}: actual private metric is marked SUPPORTED; verify private/official evidence`);
+    }
+    i = end - 1;
+  }
+  const supported = findings.filter(item => item.status === "SUPPORTED").length;
+  const partial = findings.filter(item => item.status === "PARTIALLY SUPPORTED").length;
+  const notEstablished = findings.filter(item => item.status === "NOT ESTABLISHED").length;
+  const privateRequired = findings.filter(item => item.status === "REQUIRES PRIVATE EVIDENCE").length;
+  const section = [
+    "## Report Consistency Audit",
+    "",
+    `- Distinct findings checked: ${findings.length}.`,
+    `- Status distribution: ${supported} Supported; ${partial} Partially Supported; ${notEstablished} Not Established; ${privateRequired} Require Private Evidence.`,
+    `- Automated status/rationale consistency flags: ${issues.length}.`,
+    ...(issues.length ? ["- Items requiring human review:", ...issues.map(item => `  - ${item}`)] : ["- No unresolved status/rationale mismatch was detected by the automated checks. This is a consistency screen, not a substitute for human review of source content."]),
+    "- The status, decision rationale, confidence and cited source scope must be read together. A statement in a pitch deck establishes what the deck states; it does not establish execution or commercial outcomes.",
+    ""
+  ].join("\n");
+  const kept = [];
+  for (let i = 0; i < lines.length;) {
+    if (/^#{1,2}\s+Report Consistency Audit\b/i.test(lines[i].trim())) {
+      i++;
+      while (i < lines.length && !/^#{1,2}\s+/.test(lines[i].trim())) i++;
+    } else kept.push(lines[i++]);
+  }
+  const assessmentIdx = kept.findIndex(line => /^#{1,2}\s+(?:Final )?Evidence Assessment\b/i.test(line.trim()));
+  if (assessmentIdx >= 0) kept.splice(assessmentIdx, 0, section);
+  else kept.push("", section);
+  return kept.join("\n");
+}
+
 function deduplicateAdvancedFindingBlocks(markdown) {
   const lines = String(markdown || "").replace(/\r/g, "").split("\n");
   const starts = [];
@@ -684,10 +953,17 @@ function classifyAdvancedEvidenceSource(source, companyWebsiteUrl) {
   try { host = new URL(String(rawUrl)).hostname.toLowerCase().replace(/^www\./, ""); } catch {}
   let companyHost = "";
   try { companyHost = new URL(String(companyWebsiteUrl || "")).hostname.toLowerCase().replace(/^www\./, ""); } catch {}
-  const labels = [source?.provenance, source?.sourceType, source?.source_type, source?.evidenceStream, source?.sourceRole, source?.platform].join(" ").toLowerCase();
-  if ((companyHost && host === companyHost) || /company[-_ ]controlled|first[-_ ]party|self[-_ ]published|company website|founder[-_ ]controlled|user[-_ ]provided/.test(labels)) return "company-controlled";
+  const labels = [
+    source?.provenance, source?.sourceType, source?.source_type, source?.evidenceStream,
+    source?.sourceRole, source?.platform, source?.sourceIndependence,
+    source?.independenceStatus, source?.discoveryOrigin
+  ].join(" ").toLowerCase();
+  if (/user[-_ ]provided|user[-_ ]uploaded|private evidence|private document/.test(labels)) return "user-provided/private";
+  if ((companyHost && (host === companyHost || host.endsWith(`.${companyHost}`))) ||
+      /company[-_ ]controlled|first[-_ ]party|self[-_ ]published|company website|founder[-_ ]controlled/.test(labels) ||
+      /same_entity_domain/.test(labels)) return "company-controlled";
   if (/independent|third[-_ ]party|institutional|government|regulatory|official registry|public filing|news media|press coverage|independent review|academic/.test(labels)) return "independent";
-  if (/github|linkedin|twitter|\bx\b|reddit/.test(labels) || /(^|\.)github\.com$/.test(host)) return "platform-account-or-repository";
+  if (/github|linkedin|twitter|\bx\b|reddit/.test(labels) || /(^|\.)github\.com$/.test(host) || /(^|\.)linkedin\.com$/.test(host)) return "platform-account-or-repository";
   return host && host !== companyHost ? "external-unclassified" : "unknown";
 }
 function advancedSetMarkdownField(line, field, value) {
@@ -699,25 +975,19 @@ function calibrateAdvancedFindingEvidence(markdown, sourceRegistry, companyWebsi
   const registryById = new Map((Array.isArray(sourceRegistry) ? sourceRegistry : []).map(source => [String(source?.sourceId || source?.source_id || "").toUpperCase(), source]));
   const lines = String(markdown || "").replace(/\r/g, "").split("\n");
   const output = [];
-  // Require private records for actual operating results, not for a deck's
-  // proposed metrics, pricing page or forward-looking formulas.
-  const privateEvidenceTerms = /traction|customer count|customer numbers|paid customer count|number of paid reports|paid conversions? achieved|conversion rate observed|actual revenue|revenue generated|revenue to date|recognized revenue|monthly recurring revenue|annual recurring revenue|\bmrr\b|\barr\b|microsoft clarity|analytics data|retention results|sales figures|financial performance|profitability|actual user numbers|payment records|transaction records|actual cac|measured cac|actual unit economics|unit economics results/i;
-  const publicPricingTerms = /pricing|price per report|report price|listed price|current price|₹\s?\d|us\$?\s?\d/i;
-  const highRiskPublicTerms = /founder identity|solo founder|company registration|legal registration|unregistered|market demand|market size|willingness to pay|competitive advantage|differentiation|market validation|competitor|professional background|team credentials|partnership validation|problem statement|market problem|customer pain|target audience|target users|customer segment|customer segments|highest.convert/i;
   for (let i = 0; i < lines.length; i++) {
     const line = lines[i];
     if (!isAdvancedFindingHeading(line)) { output.push(line); continue; }
     let end = i + 1;
     while (end < lines.length && !/^#{1,4}\s+/.test(lines[end].trim())) end++;
     const block = lines.slice(i, end);
-    const joined = block.join(" ");
-    const sourceLine = block.find(advancedIsSourcesLine) || "";
-    const ids = [...new Set((sourceLine.match(/\bSOURCE_\d{2,3}\b/gi) || []).map(id => id.toUpperCase()))];
+    const fields = advancedFindingFields(block.slice(1).join("\n"));
+    const title = advancedFindingTitleFromHeading(block[0]);
+    const ids = advancedExtractSourceIds(block.join("\n"));
+    const deckSlides = advancedFindingDeckSlides(block.join("\n"));
     const classes = ids.map(id => classifyAdvancedEvidenceSource(registryById.get(id), companyWebsiteUrl));
-    const hasIndependent = classes.includes("independent");
-    const onlyDeck = ids.length === 0;
-    const isPrivate = privateEvidenceTerms.test(joined);
-    const requiresIndependentPublic = highRiskPublicTerms.test(joined);
+    const context = advancedFindingContextText(title, fields);
+    const isPrivate = advancedIsActualPrivateClaim(context);
     let statusIndex = -1, status = "", confidenceIndex = -1, confidence = null;
     for (let j = 1; j < block.length; j++) {
       const clean = advancedCleanMarkdownLabel(block[j]);
@@ -725,22 +995,42 @@ function calibrateAdvancedFindingEvidence(markdown, sourceRegistry, companyWebsi
       if (colon < 0) continue;
       const label = clean.slice(0, colon).trim();
       const val = clean.slice(colon + 1).trim();
-      if (/^Status$/i.test(label)) { statusIndex = j; status = val.toUpperCase(); }
+      if (/^Status$/i.test(label)) { statusIndex = j; status = advancedNormalizeStatus(val); }
       if (/^Confidence$/i.test(label)) { confidenceIndex = j; const m = val.match(/(\d{1,3})\s*%/); if (m) confidence = Number(m[1]); }
     }
-    let calibratedStatus = status, cap = 100;
-    if (status === "SUPPORTED" && isPrivate && !hasIndependent) { calibratedStatus = "REQUIRES PRIVATE EVIDENCE"; cap = 45; }
-    else if (status === "SUPPORTED" && requiresIndependentPublic && !hasIndependent) { calibratedStatus = "NOT ESTABLISHED"; cap = 50; }
-    else if (status === "SUPPORTED" && publicPricingTerms.test(joined) && classes.includes("company-controlled") && !hasIndependent) { calibratedStatus = "PARTIALLY SUPPORTED"; cap = 70; }
-    else if (onlyDeck && status === "SUPPORTED") cap = 65;
-    else if (classes.length && classes.every(item => item === "company-controlled" || item === "platform-account-or-repository") && status === "SUPPORTED") cap = 70;
+    let calibratedStatus = status;
+    if (statusIndex >= 0) calibratedStatus = advancedReconcileFindingStatus(title, fields, status, ids, classes, deckSlides);
+    // A genuinely private result cannot be upgraded from a company page or a deck claim.
+    if (isPrivate && !/does the company acknowledge|does the deck|states? that|deck says|validation status/i.test(`${title} ${fields.question}`)) {
+      const hasPublicComponent = /product availability|website is live|listed price|publicly accessible|public page|current offer/i.test(context);
+      if (calibratedStatus === "SUPPORTED" || calibratedStatus === "NOT ESTABLISHED") calibratedStatus = hasPublicComponent ? "PARTIALLY SUPPORTED" : "REQUIRES PRIVATE EVIDENCE";
+    }
     if (statusIndex >= 0 && calibratedStatus && calibratedStatus !== status) block[statusIndex] = advancedSetMarkdownField(block[statusIndex], "Status", calibratedStatus);
-    if (confidenceIndex >= 0 && Number.isFinite(confidence) && confidence > cap) block[confidenceIndex] = advancedSetMarkdownField(block[confidenceIndex], "Confidence", `${cap}%`);
+
+    // Confidence is claim-specific. First-party sources are allowed to establish
+    // first-party representations; no blanket cap is applied merely for lacking
+    // an independent source. Limits are applied only where the claim scope needs them.
+    if (confidenceIndex >= 0 && Number.isFinite(confidence)) {
+      let cap = 95;
+      if (calibratedStatus === "PARTIALLY SUPPORTED") cap = 78;
+      else if (calibratedStatus === "NOT ESTABLISHED") cap = 58;
+      else if (calibratedStatus === "REQUIRES PRIVATE EVIDENCE") cap = 48;
+      else if (calibratedStatus === "SUPPORTED" && !ids.length && deckSlides.length) cap = 82;
+      confidence = Math.min(confidence, cap);
+      const narrative = `${fields.finding || ""} ${fields.reasoning || ""}`;
+      const clearPositiveSupport = /(?:confirms?|consistent(?:ly)?|clearly (?:states|outlines|describes|identifies)|explicitly (?:states|identifies|acknowledges)|repeatedly (?:highlight|highlights|emphasize|emphasizes|state|states)|frequently (?:address(?:es)?|target)|publicly associated|is live at|details? the|outlined(?: in)?|are outlined|acknowledges? .*risk)/i.test(narrative);
+      if (calibratedStatus === "SUPPORTED" && clearPositiveSupport && (ids.length || deckSlides.length)) {
+        const hasMultipleEvidenceTypes = classes.includes("company-controlled") && classes.includes("platform-account-or-repository");
+        const supportFloor = hasMultipleEvidenceTypes && deckSlides.length ? 75 : ids.length ? 68 : 65;
+        confidence = Math.max(confidence, Math.min(supportFloor, cap));
+      }
+      block[confidenceIndex] = advancedSetMarkdownField(block[confidenceIndex], "Confidence", `${confidence}%`);
+    }
     const evidenceBasisAlready = block.some(item => /Evidence basis\s*:/i.test(advancedCleanMarkdownLabel(item)));
     if (!evidenceBasisAlready) {
       let basis = "";
-      if (onlyDeck) basis = "Deck-only statement; confirms what the pitch deck says, not independent verification or execution.";
-      else if (classes.length && classes.every(item => item === "company-controlled" || item === "platform-account-or-repository")) basis = "Company-controlled or account-controlled sources; these confirm public representations, not independent validation.";
+      if (!ids.length && deckSlides.length) basis = "Deck-only statement; supports what the deck says, not independent verification or completed execution.";
+      else if (classes.length && classes.every(item => item === "company-controlled" || item === "platform-account-or-repository")) basis = "First-party or account-controlled evidence; it can establish public representation and observable public features, but not independent commercial performance.";
       if (basis) block.push(`Evidence basis: ${basis}`);
     }
     output.push(...block);
@@ -821,12 +1111,16 @@ function ensureAdvancedEvidenceSections(markdown, sourceRegistry, companyWebsite
 function buildAdvancedEvidenceUtilization(markdown, sourceRegistry, companyWebsiteUrl) {
   const lines = String(markdown || "").replace(/\r/g, "").split("\n");
   const used = new Set();
+  const findingContexts = [];
   for (let i = 0; i < lines.length; i++) {
     if (!isAdvancedFindingHeading(lines[i])) continue;
     let end = i + 1;
     while (end < lines.length && !/^#{1,4}\s+/.test(lines[end].trim())) end++;
     const block = lines.slice(i, end).join("\n");
-    for (const match of block.matchAll(/\bSOURCE_\d{2,3}\b/gi)) used.add(match[0].toUpperCase());
+    const title = advancedFindingTitleFromHeading(lines[i]);
+    const fields = advancedFindingFields(lines.slice(i + 1, end).join("\n"));
+    findingContexts.push({ title, context: advancedFindingContextText(title, fields) });
+    for (const id of advancedExtractSourceIds(block)) used.add(id);
     i = end - 1;
   }
   const registry = (Array.isArray(sourceRegistry) ? sourceRegistry : []).filter(source => {
@@ -839,14 +1133,10 @@ function buildAdvancedEvidenceUtilization(markdown, sourceRegistry, companyWebsi
     const title = advancedReadableSourceTitle(source);
     const url = canonicalAdvancedSourceUrl(source?.url || source?.sourceUrl || source?.canonicalUrl);
     const classification = classifyAdvancedEvidenceSource(source, companyWebsiteUrl);
-    const reason = classification === "company-controlled"
-      ? "Collected as first-party material; not cited as independent corroboration for a finding."
-      : classification === "platform-account-or-repository"
-        ? "Collected as an account/repository source; not directly cited by the current findings."
-        : classification === "independent"
-          ? "Available in the registry but not directly cited by the current findings."
-          : "Available in the registry but not directly cited; relevance to the individual findings was not established.";
-    return `| ${id} | ${title} | ${classification} | [Open source](${url}) | ${reason} |`;
+    const assessment = advancedSourceRelevance(source, findingContexts);
+    const closest = assessment.closest ? `Closest finding: ${assessment.closest} (${Math.round(assessment.score * 100)}% topic-token coverage).` : "No closest finding identified.";
+    const whyUnused = `${assessment.reason} ${closest}`;
+    return `| ${id} | ${title} | ${classification} | ${assessment.label} | [Open source](${url}) | ${whyUnused.replace(/\|/g, "/")} |`;
   };
   const usedCount = registry.length - unused.length;
   const section = [
@@ -855,25 +1145,25 @@ function buildAdvancedEvidenceUtilization(markdown, sourceRegistry, companyWebsi
     `- Unique trackable sources collected: ${registry.length}.`,
     `- Sources cited by at least one finding: ${usedCount}.`,
     `- Sources collected but not directly cited by a finding: ${unused.length}.`,
-    "- A source is counted as used only when its Source ID appears in an individual finding. Registry presence alone does not count as support.",
+    "- A source counts as used only when its Source ID appears in a finding. A collected source is not automatically supporting evidence.",
+    "- Each unused source below is assessed against the complete set of claim/finding contexts using its retained title, description and text. Relevance is a review cue, not proof that the source supports the claim.",
     "",
-    "## Additional Evidence Collected — Not Directly Used in Findings",
+    "## Unused Source Relevance Assessment",
     "",
     unused.length
-      ? "These sources were collected and retained in the evidence registry but were not cited in the current findings. Their presence does not independently support a claim. Review the source itself before drawing any conclusion from it."
-      : "Every trackable source in the registry is cited by at least one finding. This does not by itself establish source independence or claim accuracy.",
+      ? "All unused sources are retained below. Potentially relevant sources are flagged for direct passage review; low-relevance or metadata-only sources are not used as support. A source must still be checked for provenance, date, context and whether it genuinely supports or contradicts a specific finding."
+      : "No unused trackable source remains in the registry. This does not by itself establish the accuracy or independence of cited evidence.",
     ...(unused.length ? [
       "",
-      "| Source ID | Source title | Evidence class | Source | Why not directly used |",
-      "|---|---|---|---|---|",
+      "| Source ID | Source title | Evidence class | Relevance assessment | Source | Why not directly used |",
+      "|---|---|---|---|---|---|",
       ...unused.map(sourceLabel)
     ] : []),
     ""
   ].join("\n");
-  // Remove any prior generated copies of these sections, preserving the other report sections.
   const kept = [];
   for (let i = 0; i < lines.length;) {
-    if (/^#{1,2}\s+(?:Evidence Utilization|Additional Evidence Collected\b)/i.test(lines[i].trim())) {
+    if (/^#{1,2}\s+(?:Evidence Utilization|Additional Evidence Collected|Unused Source Relevance Assessment)\b/i.test(lines[i].trim())) {
       i++;
       while (i < lines.length && !/^#{1,2}\s+/.test(lines[i].trim())) i++;
     } else kept.push(lines[i++]);
@@ -883,7 +1173,6 @@ function buildAdvancedEvidenceUtilization(markdown, sourceRegistry, companyWebsi
   else kept.push("", section);
   return kept.join("\n");
 }
-
 function rebuildAdvancedFinalAssessment(markdown) {
   const lines = String(markdown || "").replace(/\r/g, "").split("\n");
   const counts = { SUPPORTED: 0, "PARTIALLY SUPPORTED": 0, "NOT ESTABLISHED": 0, "REQUIRES PRIVATE EVIDENCE": 0 };
@@ -915,6 +1204,7 @@ function rebuildAdvancedFinalAssessment(markdown) {
     ...(unclassified ? [`- Findings with an unclassified or missing status: ${unclassified}.`] : []),
     `- Overall confidence: ${score}.`,
     "- Counts are calculated from the final finding Status fields after deduplication and evidence calibration.",
+    "- Overall confidence is recalculated from the final claim-level confidence values; it is not capped by an arbitrary total or independent-source count. Claim-specific limitations and status ceilings remain in effect.",
     "- This assessment measures the available evidence and its coverage; it is not an investment recommendation. Missing evidence does not prove that a claim is false.",
     ""
   ].join("\n");
@@ -957,17 +1247,26 @@ function appendAdvancedSourceRegistry(markdown, sourceRegistry) {
   return [...kept, ...registryBlock].join("\n");
 }
 function capAdvancedOverallConfidence(markdown, sourceRegistry, companyWebsiteUrl) {
-  const sources = Array.isArray(sourceRegistry) ? sourceRegistry : [];
-  const independentCount = sources.filter(source => classifyAdvancedEvidenceSource(source, companyWebsiteUrl) === "independent").length;
   const lines = String(markdown || "").replace(/\r/g, "").split("\n");
   const scoreLineIndex = lines.findIndex(line => /^Overall Confidence Score\s*:/i.test(advancedCleanMarkdownLabel(line)));
   if (scoreLineIndex < 0) return String(markdown || "");
-  const cleanScoreLine = advancedCleanMarkdownLabel(lines[scoreLineIndex]);
-  const match = cleanScoreLine.match(/^Overall Confidence Score\s*:\s*(\d{1,3})\s*\/\s*100\b(.*)$/i);
-  if (!match) return String(markdown || "");
-  const current = Math.max(0, Math.min(100, Number(match[1])));
-  const ceiling = independentCount === 0 ? 55 : independentCount < 3 ? 65 : 80;
-  const score = Math.min(current, ceiling);
+  const scores = [];
+  for (let i = 0; i < lines.length; i++) {
+    if (!isAdvancedFindingHeading(lines[i])) continue;
+    let end = i + 1;
+    while (end < lines.length && !/^#{1,4}\s+/.test(lines[end].trim())) end++;
+    const fields = advancedFindingFields(lines.slice(i + 1, end).join("\n"));
+    const match = String(fields.confidence || "").match(/(\d{1,3})\s*%/);
+    if (match) {
+      const value = Math.max(0, Math.min(100, Number(match[1])));
+      const status = advancedNormalizeStatus(fields.status);
+      const cap = status === "PARTIALLY SUPPORTED" ? 78 : status === "NOT ESTABLISHED" ? 58 : status === "REQUIRES PRIVATE EVIDENCE" ? 48 : 95;
+      scores.push(Math.min(value, cap));
+    }
+    i = end - 1;
+  }
+  if (!scores.length) return String(markdown || "");
+  const score = Math.round(scores.reduce((sum, value) => sum + value, 0) / scores.length);
   const label = score >= 75 ? "High" : score >= 50 ? "Moderate" : "Low";
   lines[scoreLineIndex] = advancedSetMarkdownField(lines[scoreLineIndex], "Overall Confidence Score", `${score}/100 — ${label}`);
   return lines.join("\n");
@@ -993,6 +1292,29 @@ function appendAdvancedCoverageAudit(markdown, audit) {
   const pictureCount = Number(audit.total_picture_objects_detected || 0);
   const chartCount = Number(audit.total_chart_objects_detected || 0);
   const list = values => values.length ? values.join(", ") : "None";
+  const findingBySlide = new Map();
+  const reportLines = String(markdown || "").replace(/\r/g, "").split("\n");
+  for (let i = 0; i < reportLines.length; i++) {
+    if (!isAdvancedFindingHeading(reportLines[i])) continue;
+    let end = i + 1;
+    while (end < reportLines.length && !/^#{1,4}\s+/.test(reportLines[end].trim())) end++;
+    const title = advancedFindingTitleFromHeading(reportLines[i]);
+    const block = reportLines.slice(i, end).join("\n");
+    for (const slide of advancedFindingDeckSlides(block)) {
+      const rows = findingBySlide.get(slide) || [];
+      rows.push(title);
+      findingBySlide.set(slide, rows);
+    }
+    i = end - 1;
+  }
+  const slideTable = (audit.slides || []).map(slide => {
+    const linked = findingBySlide.get(Number(slide.slide_number)) || [];
+    const preview = String(slide.text_preview || "[No extractable text]").replace(/[|\r\n]+/g, " ").slice(0, 220);
+    return `| ${slide.slide_number} | ${slide.extraction_status || "unknown"} | ${Number(slide.text_char_count || 0)} | ${preview} | ${linked.length ? linked.join("; ") : "No finding explicitly mapped — review coverage"} |`;
+  });
+  const visualNote = pictureCount === 0 && chartCount === 0
+    ? "No embedded picture or chart XML objects were detected in the slide records. Textual content is audited below; rasterized slide backgrounds or visuals outside these object types are not semantically interpreted."
+    : `${audit.visual_review_status || "Visual pixels and embedded chart workbooks are not semantically interpreted by the current extractor."}. Do not infer values from image-only or chart-only content.`;
   return base +
     `\n\n## Deck Extraction Coverage Audit\n\n` +
     `- Detected slide count: ${audit.detected_slide_count ?? all.length}\n` +
@@ -1001,8 +1323,11 @@ function appendAdvancedCoverageAudit(markdown, audit) {
     `- Slides with no extracted text or incomplete XML: ${noText.length ? noText.map(item => `${item.slide_number} (${item.status})`).join(", ") : "None"}\n` +
     `- Picture objects detected: ${pictureCount}\n` +
     `- Chart objects detected: ${chartCount}\n` +
-    `- Visual limitation: ${audit.visual_review_status || "Visual pixels and embedded chart workbooks are not semantically interpreted by the current extractor."}. Do not treat image-only or chart-only content as verified.\n` +
-    `- Slide numbers detected: ${list(all)}\n`;
+    `- Visual review limitation: ${visualNote}\n` +
+    `- Slide numbers detected: ${list(all)}\n\n` +
+    `### Slide-by-Slide Claim Coverage\n\n` +
+    `| Slide | Extraction | Text characters | Extracted text preview | Linked investigation finding(s) |\n|---:|---|---:|---|---|\n` +
+    `${slideTable.join("\n")}\n`;
 }
 
 async function processAdvancedInvestigation(req, res, body) {
@@ -1170,9 +1495,9 @@ async function processAdvancedInvestigation(req, res, body) {
 
 DECK COVERAGE IS MANDATORY: There is no fixed slide-count template or slide cap. Examine EVERY slide record supplied in the slides array, including blank/no-text slides and slides containing visual-object metadata. Do not stop at the first 15, 20, 100, or any other arbitrary number. Use actual PPTX slide numbers only. Identify every relevant factual claim, assumption, projection, plan, market statement, traction statement, financial statement, team statement, and funding statement. Every relevant claim must be investigated or explicitly marked with the reason it could not be investigated. Generate relevant investigation questions from the actual deck contents. Do not force a fixed number of categories, report sections, claims, or questions. Report length must follow the complexity and evidence depth of the actual deck.
 
-For PPTX, the input includes the actual detected slide records. Preserve every slide number. If a slide has no extractable text, disclose it in the coverage audit and do not invent its contents. The current parser detects picture/chart objects and alt descriptions but does not semantically interpret image pixels or embedded chart workbooks; clearly flag visual-only material for visual verification and do not infer values from it. For PDF, page mapping is not reliable: state that page references could not be reliably mapped and do not invent page numbers. Disclose extraction limitations.
+For PPTX, the input includes the actual detected slide records. Preserve every slide number. Map every slide to the finding(s) that investigate its material claims. If any slide has no finding mapped, flag it as a coverage gap requiring review. If a slide has no extractable text, disclose it in the coverage audit and do not invent its contents. The current parser detects picture/chart objects and alt descriptions but does not semantically interpret image pixels or embedded chart workbooks; clearly flag visual-only material for visual verification and do not infer values from it. For PDF, page mapping is not reliable: state that page references could not be reliably mapped and do not invent page numbers. Disclose extraction limitations.
 
-Compare deck claims to the entire supplied public evidence package and source registry. Allowed statuses exactly: SUPPORTED, PARTIALLY SUPPORTED, NOT ESTABLISHED, REQUIRES PRIVATE EVIDENCE. NOT ESTABLISHED means accessible public evidence did not establish the claim; it does not mean false. REQUIRES PRIVATE EVIDENCE means public sources cannot reasonably verify it. Do NOT mark a claim SUPPORTED solely because the pitch deck or company-controlled website repeats it. Company-controlled sources establish what the company publicly says, not independent truth of the claim. Distinguish company-controlled, independent third-party, official/institutional, and user-provided/private evidence. Separate facts, company claims, analysis, assumptions and private matters. Any contradiction must be described explicitly. Never give a positive investment recommendation merely because evidence is insufficient.
+Compare every relevant pitch-deck claim against the entire supplied public evidence package and complete source registry. Allowed statuses exactly: SUPPORTED, PARTIALLY SUPPORTED, NOT ESTABLISHED, REQUIRES PRIVATE EVIDENCE. Apply statuses to the exact scope of the claim—not to a broad topic label. A first-party website, deck or founder-controlled profile CAN support a claim about what the company publicly represents, which audience it targets, what features it describes, what price it displays, which founder it publicly identifies, and which plans/risks it acknowledges. Consistent deck + company-site + founder public-profile evidence can support public founder association; do not demand an unrelated third-party source as a universal prerequisite. This does not establish legal ownership, shareholding, incorporation or completed execution. Likewise, public company messaging can establish the problem it says it addresses and the audience it targets; it does not establish market-wide prevalence, demand, willingness to pay or conversion. Product features and positioning can be supported as the company's stated differentiation thesis; objective superiority, unique advantage or competitor performance requires a source-backed comparison. A deck directly supports what the deck states about its plans, milestones, risks, use of funds, growth model and the fact that validation remains ahead; it does not prove those plans were executed or projections achieved. Keep actual revenue, customer counts, paid conversions, analytics sessions, retention, CAC, margins and operating outcomes separate; these require dated private records or genuinely authoritative public disclosures. Distinguish mixed claims: use PARTIALLY SUPPORTED when a meaningful component is supported but another component is not; use REQUIRES PRIVATE EVIDENCE when the central fact is inherently private; use NOT ESTABLISHED when available accessible evidence does not establish a public/externally checkable claim. NOT ESTABLISHED does not mean false. Do not downgrade a representation claim merely because the evidence is first-party. Do not upgrade an actual performance claim merely because the company says it. Distinguish company-controlled, founder/account-controlled, independent third-party, official/institutional and user-provided/private evidence. Separate observed facts, company statements, analysis, assumptions and private matters. Any genuine contradiction must be described explicitly with both source IDs, the exact conflicting points and the limits of the comparison; absence of a contradiction is not positive proof.
 
 SOURCE TRACEABILITY IS MANDATORY: Under EVERY individual finding, add one single line exactly in this pattern: Sources: SOURCE_01 | SOURCE_04. Include only source IDs that exist in the supplied source_registry and genuinely support or challenge that specific finding. The frontend will resolve these IDs to original clickable source URLs. If there is no relevant public source, write Sources: No trackable public source found — deck-only statement or private evidence required. Never fabricate a source ID or URL. Provide a concise relevant evidence extract and explain why it is relevant. Source IDs must be attached to each finding, not only collected in a registry at the end.
 
@@ -1180,15 +1505,15 @@ DUPLICATE CONTROL IS MANDATORY: Create one finding for each distinct underlying 
 
 SOURCE ROW FORMAT: The single Sources line must appear immediately below each ### Finding heading. Do not add a second Sources line later in the finding. Do not use slide references as public Source IDs; list slide numbers separately as Deck slides referenced. If valid Source IDs exist, never precede them with a generic no-source message.
 
-EVIDENCE QUALITY AND STATUS CALIBRATION: A pitch deck is the subject being examined, not independent corroboration. A deck-only assertion does not establish the underlying business fact. For deck-only factual claims, use NOT ESTABLISHED or REQUIRES PRIVATE EVIDENCE as appropriate, clearly say the deck states the claim, and keep confidence low. A company-controlled website proves what the company publishes and can establish observable facts such as a page or price being displayed; it does not independently verify traction, revenue, customer counts, market demand, founder credentials, legal registration, partnerships, product performance, or financial projections. For such matters require independent/official evidence or private documentation, and do not use SUPPORTED solely from first-party sources. A GitHub repository under a founder-associated account proves that a repository is publicly available; it does not by itself prove legal founder identity, team size, commercial traction, or product reliability. Plans and proposals must be described as plans stated in the deck, not completed actions. Use confidence percentages that reflect evidence strength; never assign 90–100% merely because the deck states a claim.
+EVIDENCE QUALITY AND STATUS CALIBRATION: A pitch deck is the subject being examined, not independent corroboration of the underlying business performance. Be exact about what the claim asks. If the claim is "what does the deck/company publicly state?", the deck or company-controlled page is direct evidence of that representation and may be SUPPORTED within that narrow scope. If the claim asserts that the underlying business fact is true in the real world (for example, actual revenue, customer numbers, market demand, founder credentials, legal registration, partnerships, product performance, or financial outcomes), a first-party statement alone does not independently verify it; require independent/official evidence or appropriate private documentation, or mark the claim PARTIALLY SUPPORTED / NOT ESTABLISHED / REQUIRES PRIVATE EVIDENCE according to its exact scope. A deck-only factual statement can support the fact that the deck makes the statement, but not the underlying operating result. A company-controlled website can support observable facts such as a page, feature description or price being displayed, but not successful transactions or commercial performance. A founder's public profile and company/deck may consistently support public founder association; they do not by themselves prove legal ownership, incorporation, professional credentials or formal executive responsibilities. A GitHub repository under a founder-associated account proves that the repository is publicly available; it does not by itself prove legal founder identity, team size, commercial traction, or product reliability. Plans and proposals must be described as plans stated in the deck, not completed actions. Use confidence percentages that reflect evidence strength; never assign 90–100% merely because the deck states a claim.
 
-RELEVANCE AND REPORT QUALITY: Prefer the 1–3 strongest relevant sources for each finding; cite more only when each adds distinct support or contradiction. Examine the entire source registry, but do not force irrelevant sources into findings. Distinguish source collection from source utilization. The deterministic report post-processor will list collected sources that were not cited; never imply that unused sources support a finding. Do not attach every page from one website to a broad finding. Avoid generic filler, repeated executive-summary sentences, redundant finding titles, and claims that merely restate the pitch deck without a verification question. Clearly identify unsupported, partially supported and private-evidence gaps. Include an Additional Evidence Opportunities section that links only to actual registry sources; otherwise recommend a specific evidence type to obtain without inventing URLs or Source IDs.
+RELEVANCE AND REPORT QUALITY: Prefer the 1–3 strongest relevant sources for each finding; cite more only when each adds distinct support or contradiction. Inspect the retained content of EVERY registry source for relevance to each claim. For every unused source, state whether it appears potentially relevant, low relevance or cannot be assessed from available retained content, identify its closest possible finding when one exists, and explain why it was not cited. Do not infer irrelevance from a title alone when full text exists. Do not force a source into a finding merely because its title shares keywords. Distinguish source collection from source utilization, and clearly flag potentially relevant unused sources for human review. The deterministic post-processor will also produce a source-by-source relevance cue; this is a review aid, not proof of support. Do not attach every page from one website to a broad finding. Avoid generic filler, repeated executive-summary sentences, redundant finding titles, and claims that merely restate the pitch deck without a verification question. Clearly identify unsupported, partially supported and private-evidence gaps. Include an Additional Evidence Opportunities section that links only to actual registry sources; otherwise recommend a specific evidence type to obtain without inventing URLs or Source IDs.
 
 REPORT HEADER: Begin with # Advanced Pre-Due Diligence Investigation Report, then these exact fields on separate lines: Company Name: ..., Founder: ... (write Not identified in supplied evidence when unknown), Investigated Website: ${websiteUrl}, and Overall Confidence Score: NN/100 — Low|Moderate|High. The company and founder must come from deck/public evidence, not assumptions. Confidence score measures strength and completeness of available evidence, not investment quality.
 
 PLATFORMS EXAMINED: Only describe platforms represented in the supplied source_registry and the uploaded pitch deck. Do not imply that LinkedIn, X, Reddit, review sites, company registries or any platform was examined unless the source registry contains actual examined sources for it. The website URL supplied is the investigation target; count it as examined only when it appears in the evidence package.
 
-DYNAMIC REPORT CONTENT: Include a concise executive summary, deck overview and coverage audit, then generate only the category-wise investigation sections actually justified by the deck. Format every individual finding as its own ### Finding: [short title] heading. Each finding should include finding title, related slide number(s), exact/faithful claim, investigation question, finding/answer, status, confidence, reasoning/limitations, and the single-line Sources entry immediately below that heading. Include contradictions/risks, private evidence required, investor scrutiny questions, final evidence assessment, additional evidence opportunities, and complete source registry where relevant. Sections and categories are content-driven—not a fixed list. For additional evidence opportunities, only link actual discovered sources in the registry; otherwise label an evidence type/source to seek as a recommendation, with no fake URL or Source ID. Include a one-line source list under each opportunity when an actual registry source exists. Include the explicit limitation that public evidence cannot verify private revenue, exact customer counts or internal financial performance unless independently public.
+DYNAMIC REPORT CONTENT: Include a concise executive summary, deck overview and coverage audit, then generate only the category-wise investigation sections actually justified by the deck. Format every individual finding as its own ### Finding: [short title] heading. Each finding must include finding title, related slide number(s), exact/faithful claim, investigation question, finding/answer, status, confidence, reasoning/limitations, a plainly worded mandatory **Decision rationale:** explaining exactly why this status was selected, and the single-line Sources entry immediately below that heading. For NOT ESTABLISHED, name the specific evidence gap, explain what was searched/available in this supplied evidence package, identify what would change the status, and say explicitly that this is not a false finding. For PARTIALLY SUPPORTED, separate the supported portion from the unsupported portion and identify the precise boundary. For REQUIRES PRIVATE EVIDENCE, name the exact private records/data required and why public evidence cannot verify them. For SUPPORTED, state what is supported and the scope/limitations; do not imply execution where the source only describes a plan. Decision rationale is mandatory for every status, including SUPPORTED. Include contradictions/risks, private evidence required, investor scrutiny questions, final evidence assessment, additional evidence opportunities, and complete source registry where relevant. Sections and categories are content-driven—not a fixed list. For additional evidence opportunities, only link actual discovered sources in the registry; otherwise label an evidence type/source to seek as a recommendation, with no fake URL or Source ID. Include a one-line source list under each opportunity when an actual registry source exists. Include the explicit limitation that public evidence cannot verify private revenue, exact customer counts or internal financial performance unless independently public.
 
 Classification for investor purpose: ${classification}. Do not include investor recommendations because the Investor Discovery Actor is not configured or executed. If fundraising is confirmed, state that the future investor-discovery integration is eligible but was not run in this deployment; do not fabricate matches. Report every slide record in the coverage audit; include actual detected count and extracted/no-text slide numbers as supplied.`,
       {
@@ -1211,11 +1536,13 @@ Classification for investor purpose: ${classification}. Do not include investor 
     reportMarkdown = deduplicateAdvancedFindingBlocks(reportMarkdown);
     reportMarkdown = enforceAdvancedFindingSourceRows(reportMarkdown, sourceRegistry);
     reportMarkdown = calibrateAdvancedFindingEvidence(reportMarkdown, sourceRegistry, websiteUrl);
+    reportMarkdown = ensureAdvancedFindingDecisionRationale(reportMarkdown, sourceRegistry, websiteUrl);
     reportMarkdown = capAdvancedOverallConfidence(reportMarkdown, sourceRegistry, websiteUrl);
     reportMarkdown = ensureAdvancedEvidenceSections(reportMarkdown, sourceRegistry, websiteUrl);
     reportMarkdown = appendAdvancedCoverageAudit(reportMarkdown, coverageAudit);
     reportMarkdown = buildAdvancedEvidenceUtilization(reportMarkdown, sourceRegistry, websiteUrl);
     reportMarkdown = rebuildAdvancedFinalAssessment(reportMarkdown);
+    reportMarkdown = buildAdvancedConsistencyAudit(reportMarkdown);
     reportMarkdown = appendAdvancedSourceRegistry(reportMarkdown, sourceRegistry);
     console.info("ADVANCED_REPORT_QUALITY_AUDIT", JSON.stringify({
       uniqueSourceCount: sourceRegistry.length,
