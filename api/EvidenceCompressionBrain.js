@@ -918,9 +918,11 @@ const validateUniversalPackage = universalPackage => {
 
 async function loadEvidenceCompressionBrain({
   truthLoopPackage = {},
-  publicEvidencePackage = {}
+  publicEvidencePackage = {},
+  advancedMode = false
 } = {}) {
   console.log("ECB_START");
+  console.log("ECB_INVESTIGATION_MODE", JSON.stringify({ advancedMode: !!advancedMode, sourceRegistryPreservation: true }));
 
   // A primary-source collection failure is a terminal investigation state.
   // Never convert it into an evidence package or pass it to the report model.
