@@ -9260,9 +9260,9 @@ TRUTHLOOP_TEMP_ERUDA_DEBUGGER_END
   <section class="tla-card tla-hidden" id="paywallCard">
     <h2>5. Unlock your Advanced Investigation</h2>
     <p class="tla-sub">Your account is verified and your deck is ready. Complete payment to begin the investigation.</p>
-    <div class="tla-price" id="advancedPrice">Temporary test mode: Advanced payment is skipped</div>
-    <div class="tla-hint">Temporary test mode: payment is skipped. Public evidence collection and AI analysis start only after your verified account and validated private pitch deck pass server checks.</div>
-    <button class="tla-btn" id="payBtn" type="button">Start investigation (test mode)</button>
+    <div class="tla-price" id="advancedPrice">Complete payment to unlock your Advanced Investigation</div>
+    <div class="tla-hint">Your investigation will begin after successful payment verification and server validation of your account and private pitch deck.</div>
+    <button class="tla-btn" id="payBtn" type="button">Pay and start investigation</button>
   </section>
 
   <section class="tla-card tla-history" id="historyCard">
@@ -9694,7 +9694,7 @@ TRUTHLOOP_TEMP_ERUDA_DEBUGGER_END
     } catch (error) {
       status("investigationStatus", error.message || "Could not prepare the Advanced investigation.", "bad");
       if (investigationId) await loadHistory();
-      setBusy(button, false, "Start investigation (test mode)");
+      setBusy(button, false, "Pay and start investigation");
     }
   });
 
