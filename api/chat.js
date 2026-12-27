@@ -496,11 +496,24 @@ async function processAdvancedInvestigation(req, res, body) {
   }
   if (ADVANCED_TEMPORARY_PAYWALL_BYPASS) {
     console.warn("ADVANCED_TEMPORARY_PAYWALL_BYPASS_ACTIVE", { investigationId, userId: user.id });
-    await advancedRest(
-      `advanced_investigations?id=eq.${encodeURIComponent(investigationId)}&user_id=eq.${encodeURIComponent(user.id)}`,
-      "PATCH",
-      { status: "payment_verified", payment_status: "unpaid" }
-    );
+    // Only promote a newly uploaded, ready-for-test investigation. Do not
+    // overwrite an existing processing state, because that would bypass the
+    // duplicate-processing guard on a concurrent retry.
+    if (investigation.status === "ready_for_payment") {
+      const bypassMarked = await advancedRest(
+        `advanced_investigations?id=eq.${encodeURIComponent(investigationId)}&user_id=eq.${encodeURIComponent(user.id)}&status=eq.ready_for_payment`,
+        "PATCH",
+        { status: "payment_verified", payment_status: "unpaid" }
+      );
+      if (!Array.isArray(bypassMarked) || bypassMarked.length !== 1) {
+        return advancedJson(res, 409, { ok: false, error: "TEST_BYPASS_STATE_UPDATE_FAILED" });
+      }
+      // Keep the in-memory record in sync with the successful DB transition.
+      // Without this assignment the next allowedStates check sees the stale
+      // ready_for_payment value and exits before CEB/ECB/AI processing starts.
+      investigation.status = "payment_verified";
+      investigation.payment_status = "unpaid";
+    }
   } else {
     const paymentRows = await advancedRest(
       `advanced_payment_intents?select=id,status,product,investigation_id&user_id=eq.${encodeURIComponent(user.id)}&investigation_id=eq.${encodeURIComponent(investigationId)}&status=eq.paid&product=eq.${encodeURIComponent(ADVANCED_PRODUCT)}&limit=1`
@@ -530,6 +543,11 @@ async function processAdvancedInvestigation(req, res, body) {
   if (!Array.isArray(claimed) || claimed.length !== 1) {
     return advancedJson(res, 409, { ok: false, error: "INVESTIGATION_PROCESSING_CLAIM_FAILED" });
   }
+  console.info("ADVANCED_INVESTIGATION_PROCESSING_STARTED", {
+    investigationId,
+    userId: user.id,
+    testBypass: ADVANCED_TEMPORARY_PAYWALL_BYPASS
+  });
 
   try {
     const serviceKey = advancedEnv("SUPABASE_SERVICE_ROLE_KEY");
