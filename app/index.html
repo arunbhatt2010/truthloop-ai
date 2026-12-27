@@ -9260,9 +9260,9 @@ TRUTHLOOP_TEMP_ERUDA_DEBUGGER_END
   <section class="tla-card tla-hidden" id="paywallCard">
     <h2>5. Unlock your Advanced Investigation</h2>
     <p class="tla-sub">Your account is verified and your deck is ready. Complete payment to begin the investigation.</p>
-    <div class="tla-price" id="advancedPrice">India ₹1,950 · Other countries $49 USD</div>
+    <div class="tla-price" id="advancedPrice">Temporary test mode: Advanced payment is skipped</div>
     <div class="tla-hint">The server determines your country, currency and final amount. Public evidence collection and AI analysis start only after payment verification.</div>
-    <button class="tla-btn" id="payBtn" type="button">Pay and continue</button>
+    <button class="tla-btn" id="payBtn" type="button">Start investigation (test mode)</button>
   </section>
 
   <section class="tla-card tla-history" id="historyCard">
@@ -9670,7 +9670,7 @@ TRUTHLOOP_TEMP_ERUDA_DEBUGGER_END
     } catch (error) {
       status("investigationStatus", error.message || "Could not prepare the Advanced investigation.", "bad");
       if (investigationId) await loadHistory();
-      setBusy(button, false, "Pay and continue");
+      setBusy(button, false, "Start investigation (test mode)");
     }
   });
 
