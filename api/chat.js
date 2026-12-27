@@ -765,6 +765,113 @@ function ensureAdvancedEvidenceSections(markdown, sourceRegistry, companyWebsite
   }
   return text;
 }
+
+function buildAdvancedEvidenceUtilization(markdown, sourceRegistry, companyWebsiteUrl) {
+  const lines = String(markdown || "").replace(/\r/g, "").split("\n");
+  const used = new Set();
+  for (let i = 0; i < lines.length; i++) {
+    if (!/^#{3,4}\s+Finding\s*:/i.test(lines[i].trim())) continue;
+    let end = i + 1;
+    while (end < lines.length && !/^#{1,4}\s+/.test(lines[end].trim())) end++;
+    const block = lines.slice(i, end).join("\n");
+    for (const match of block.matchAll(/\bSOURCE_\d{2,3}\b/gi)) used.add(match[0].toUpperCase());
+    i = end - 1;
+  }
+  const registry = (Array.isArray(sourceRegistry) ? sourceRegistry : []).filter(source => {
+    const id = String(source?.sourceId || source?.source_id || "").toUpperCase();
+    return /^SOURCE_\d{2,3}$/.test(id) && canonicalAdvancedSourceUrl(source?.url || source?.sourceUrl || source?.canonicalUrl);
+  });
+  const unused = registry.filter(source => !used.has(String(source?.sourceId || source?.source_id || "").toUpperCase()));
+  const sourceLabel = source => {
+    const id = String(source?.sourceId || source?.source_id || "").toUpperCase();
+    const title = String(source?.title || source?.name || source?.description || "Untitled source").replace(/[|\\r\\n]+/g, " ").trim();
+    const url = canonicalAdvancedSourceUrl(source?.url || source?.sourceUrl || source?.canonicalUrl);
+    const classification = classifyAdvancedEvidenceSource(source, companyWebsiteUrl);
+    const reason = classification === "company-controlled"
+      ? "Collected as first-party material; not cited as independent corroboration for a finding."
+      : classification === "platform-account-or-repository"
+        ? "Collected as an account/repository source; not directly cited by the current findings."
+        : classification === "independent"
+          ? "Available in the registry but not directly cited by the current findings."
+          : "Available in the registry but not directly cited; relevance to the individual findings was not established.";
+    return `| ${id} | ${title} | ${classification} | [Open source](${url}) | ${reason} |`;
+  };
+  const usedCount = registry.length - unused.length;
+  const section = [
+    "## Evidence Utilization",
+    "",
+    `- Unique trackable sources collected: ${registry.length}.`,
+    `- Sources cited by at least one finding: ${usedCount}.`,
+    `- Sources collected but not directly cited by a finding: ${unused.length}.`,
+    "- A source is counted as used only when its Source ID appears in an individual finding. Registry presence alone does not count as support.",
+    "",
+    "## Additional Evidence Collected — Not Directly Used in Findings",
+    "",
+    unused.length
+      ? "These sources were collected and retained in the evidence registry but were not cited in the current findings. Their presence does not independently support a claim. Review the source itself before drawing any conclusion from it."
+      : "Every trackable source in the registry is cited by at least one finding. This does not by itself establish source independence or claim accuracy.",
+    ...(unused.length ? [
+      "",
+      "| Source ID | Source title | Evidence class | Source | Why not directly used |",
+      "|---|---|---|---|---|",
+      ...unused.map(sourceLabel)
+    ] : []),
+    ""
+  ].join("\n");
+  // Remove any prior generated copies of these sections, preserving the other report sections.
+  const kept = [];
+  for (let i = 0; i < lines.length;) {
+    if (/^#{1,2}\s+(?:Evidence Utilization|Additional Evidence Collected\b)/i.test(lines[i].trim())) {
+      i++;
+      while (i < lines.length && !/^#{1,2}\s+/.test(lines[i].trim())) i++;
+    } else kept.push(lines[i++]);
+  }
+  const registryHeading = kept.findIndex(line => /^#{1,2}\s+(?:Complete )?(?:Source|Sources|Evidence) Registry\b/i.test(line.trim()));
+  if (registryHeading >= 0) kept.splice(registryHeading, 0, section);
+  else kept.push("", section);
+  return kept.join("\n");
+}
+
+function rebuildAdvancedFinalAssessment(markdown) {
+  const lines = String(markdown || "").replace(/\r/g, "").split("\n");
+  const counts = { SUPPORTED: 0, "PARTIALLY SUPPORTED": 0, "NOT ESTABLISHED": 0, "REQUIRES PRIVATE EVIDENCE": 0 };
+  let total = 0;
+  for (let i = 0; i < lines.length; i++) {
+    if (!/^#{3,4}\s+Finding\s*:/i.test(lines[i].trim())) continue;
+    let end = i + 1;
+    while (end < lines.length && !/^#{1,4}\s+/.test(lines[end].trim())) end++;
+    const statusLine = lines.slice(i + 1, end).map(advancedCleanMarkdownLabel).find(line => /^Status\s*:/i.test(line)) || "";
+    const status = statusLine.split(":").slice(1).join(":").trim().toUpperCase();
+    if (Object.prototype.hasOwnProperty.call(counts, status)) { counts[status]++; total++; }
+    i = end - 1;
+  }
+  const score = getAdvancedReportField(markdown, "Overall Confidence Score") || "Not stated";
+  const section = [
+    "## Final Evidence Assessment",
+    "",
+    `- Total distinct findings: ${total}.`,
+    `- Supported: ${counts.SUPPORTED}.`,
+    `- Partially supported: ${counts["PARTIALLY SUPPORTED"]}.`,
+    `- Not established by accessible public evidence: ${counts["NOT ESTABLISHED"]}.`,
+    `- Require private evidence: ${counts["REQUIRES PRIVATE EVIDENCE"]}.`,
+    `- Overall confidence: ${score}.`,
+    "- Counts are calculated from the final finding Status fields after deduplication and evidence calibration.",
+    "- This assessment measures the available evidence and its coverage; it is not an investment recommendation. Missing evidence does not prove that a claim is false.",
+    ""
+  ].join("\n");
+  const kept = [];
+  for (let i = 0; i < lines.length;) {
+    if (/^#{1,2}\s+(?:Final )?(?:Evidence )?Assessment\b/i.test(lines[i].trim())) {
+      i++;
+      while (i < lines.length && !/^#{1,2}\s+/.test(lines[i].trim())) i++;
+    } else kept.push(lines[i++]);
+  }
+  const idx = kept.findIndex(line => /^#{1,2}\s+Complete Evidence Registry\b/i.test(line.trim()));
+  if (idx >= 0) kept.splice(idx, 0, section);
+  else kept.push("", section);
+  return kept.join("\n");
+}
+
 function appendAdvancedSourceRegistry(markdown, sourceRegistry) {
   const lines = String(markdown || "").replace(/\r/g, "").split("\n");
   const kept = [];
@@ -1011,7 +1118,7 @@ SOURCE ROW FORMAT: The single Sources line must appear immediately below each ##
 
 EVIDENCE QUALITY AND STATUS CALIBRATION: A pitch deck is the subject being examined, not independent corroboration. A deck-only assertion does not establish the underlying business fact. For deck-only factual claims, use NOT ESTABLISHED or REQUIRES PRIVATE EVIDENCE as appropriate, clearly say the deck states the claim, and keep confidence low. A company-controlled website proves what the company publishes and can establish observable facts such as a page or price being displayed; it does not independently verify traction, revenue, customer counts, market demand, founder credentials, legal registration, partnerships, product performance, or financial projections. For such matters require independent/official evidence or private documentation, and do not use SUPPORTED solely from first-party sources. A GitHub repository under a founder-associated account proves that a repository is publicly available; it does not by itself prove legal founder identity, team size, commercial traction, or product reliability. Plans and proposals must be described as plans stated in the deck, not completed actions. Use confidence percentages that reflect evidence strength; never assign 90–100% merely because the deck states a claim.
 
-RELEVANCE AND REPORT QUALITY: Prefer the 1–3 strongest relevant sources for each finding; cite more only when each adds distinct support or contradiction. Do not attach every page from one website to a broad finding. Avoid generic filler, repeated executive-summary sentences, redundant finding titles, and claims that merely restate the pitch deck without a verification question. Clearly identify unsupported, partially supported and private-evidence gaps. Include an Additional Evidence Opportunities section that links only to actual registry sources; otherwise recommend a specific evidence type to obtain without inventing URLs or Source IDs.
+RELEVANCE AND REPORT QUALITY: Prefer the 1–3 strongest relevant sources for each finding; cite more only when each adds distinct support or contradiction. Examine the entire source registry, but do not force irrelevant sources into findings. Distinguish source collection from source utilization. The deterministic report post-processor will list collected sources that were not cited; never imply that unused sources support a finding. Do not attach every page from one website to a broad finding. Avoid generic filler, repeated executive-summary sentences, redundant finding titles, and claims that merely restate the pitch deck without a verification question. Clearly identify unsupported, partially supported and private-evidence gaps. Include an Additional Evidence Opportunities section that links only to actual registry sources; otherwise recommend a specific evidence type to obtain without inventing URLs or Source IDs.
 
 REPORT HEADER: Begin with # Advanced Pre-Due Diligence Investigation Report, then these exact fields on separate lines: Company Name: ..., Founder: ... (write Not identified in supplied evidence when unknown), Investigated Website: ${websiteUrl}, and Overall Confidence Score: NN/100 — Low|Moderate|High. The company and founder must come from deck/public evidence, not assumptions. Confidence score measures strength and completeness of available evidence, not investment quality.
 
@@ -1043,6 +1150,8 @@ Classification for investor purpose: ${classification}. Do not include investor 
     reportMarkdown = capAdvancedOverallConfidence(reportMarkdown, sourceRegistry, websiteUrl);
     reportMarkdown = ensureAdvancedEvidenceSections(reportMarkdown, sourceRegistry, websiteUrl);
     reportMarkdown = appendAdvancedCoverageAudit(reportMarkdown, coverageAudit);
+    reportMarkdown = buildAdvancedEvidenceUtilization(reportMarkdown, sourceRegistry, websiteUrl);
+    reportMarkdown = rebuildAdvancedFinalAssessment(reportMarkdown);
     reportMarkdown = appendAdvancedSourceRegistry(reportMarkdown, sourceRegistry);
     console.info("ADVANCED_REPORT_QUALITY_AUDIT", JSON.stringify({
       uniqueSourceCount: sourceRegistry.length,
