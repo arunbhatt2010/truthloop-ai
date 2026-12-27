@@ -272,58 +272,116 @@ function parseModelJson(text) {
   return null;
 }
 async function callAdvancedModel(system, userPayload, maxTokens = 8000, temperature = 0.15, stage = "unspecified") {
-  const provider = "velona";
-  const model = "qwen-flash";
-  const apiKey = advancedEnv("VELONA_API_KEY");
-  if (!apiKey) {
-    console.error("ADVANCED_MODEL_DIAGNOSTIC", { stage, provider, model, reason: "API_KEY_MISSING", envName: "VELONA_API_KEY" });
-    throw new Error("ADVANCED_MODEL_API_KEY_MISSING");
-  }
-
-  let response;
-  try {
-    response = await fetch("https://velona.in/gateway/v1/inference/run", {
-      method: "POST",
-      headers: { "Content-Type": "application/json", Authorization: `Bearer ${apiKey}` },
-      body: JSON.stringify({
-        model,
-        turns: [
+  // Advanced-only provider chain. Standard Investigation code is untouched.
+  // Configure VELONA_API_KEY, GEMINI_API_KEY and DEEPSEEK_API_KEY in Vercel.
+  const userText = typeof userPayload === "string" ? userPayload : JSON.stringify(userPayload);
+  const providers = [
+    {
+      name: "qwen_flash",
+      provider: "velona",
+      model: "qwen-flash",
+      apiKey: advancedEnv("VELONA_API_KEY"),
+      request: (apiKey) => fetch("https://velona.in/gateway/v1/inference/run", {
+        method: "POST",
+        headers: { "Content-Type": "application/json", Authorization: `Bearer ${apiKey}` },
+        body: JSON.stringify({ model: "qwen-flash", turns: [
           { role: "system", content: system },
-          { role: "user", content: typeof userPayload === "string" ? userPayload : JSON.stringify(userPayload) }
-        ],
-        config: { temperature, max_tokens: maxTokens }
+          { role: "user", content: userText }
+        ], config: { temperature, max_tokens: maxTokens } }),
+        signal: AbortSignal.timeout(90000)
       }),
-      signal: AbortSignal.timeout(90000)
-    });
-  } catch (error) {
-    const reason = error?.name === "TimeoutError" || error?.name === "AbortError" ? "REQUEST_TIMEOUT" : "NETWORK_OR_FETCH_ERROR";
-    console.error("ADVANCED_MODEL_DIAGNOSTIC", {
-      stage, provider, model, reason,
-      errorName: String(error?.name || "Error").slice(0, 80),
-      errorMessage: String(error?.message || "").slice(0, 300)
-    });
-    throw new Error(`ADVANCED_MODEL_${reason}`);
+      extract: (body) => {
+        const output = body?.data?.output?.text || body?.data?.output?.content || body?.data?.output || "";
+        return typeof output === "string" ? output : Array.isArray(output) ? output.map(x => x?.text || x?.content || "").join("") : "";
+      }
+    },
+    {
+      name: "gemini",
+      provider: "google",
+      model: "gemini-2.5-flash",
+      apiKey: advancedEnv("GEMINI_API_KEY"),
+      request: (apiKey) => fetch("https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=" + encodeURIComponent(apiKey), {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          systemInstruction: { parts: [{ text: system }] },
+          contents: [{ role: "user", parts: [{ text: userText }] }],
+          generationConfig: { temperature, maxOutputTokens: maxTokens, responseMimeType: "text/plain" }
+        }),
+        signal: AbortSignal.timeout(90000)
+      }),
+      extract: (body) => body?.candidates?.[0]?.content?.parts?.map(part => part?.text || "").join("\n") || ""
+    },
+    {
+      name: "deepseek",
+      provider: "deepseek",
+      model: "deepseek-chat",
+      apiKey: advancedEnv("DEEPSEEK_API_KEY"),
+      request: (apiKey) => fetch("https://api.deepseek.com/chat/completions", {
+        method: "POST",
+        headers: { "Content-Type": "application/json", Authorization: `Bearer ${apiKey}` },
+        body: JSON.stringify({
+          model: "deepseek-chat",
+          messages: [{ role: "system", content: system }, { role: "user", content: userText }],
+          temperature,
+          max_tokens: maxTokens
+        }),
+        signal: AbortSignal.timeout(90000)
+      }),
+      extract: (body) => body?.choices?.[0]?.message?.content || ""
+    }
+  ];
+
+  const failures = [];
+  for (const config of providers) {
+    if (!config.apiKey) {
+      const missing = { stage, provider: config.provider, model: config.model, reason: "API_KEY_MISSING" };
+      failures.push(missing);
+      console.warn("ADVANCED_MODEL_PROVIDER_SKIPPED", missing);
+      continue;
+    }
+
+    const startedAt = Date.now();
+    try {
+      const response = await config.request(config.apiKey);
+      const rawBody = await response.text().catch(() => "");
+      let body = {};
+      try { body = rawBody ? JSON.parse(rawBody) : {}; } catch { body = {}; }
+      const output = String(config.extract(body) || "").trim();
+      if (response.ok && output) {
+        console.info("ADVANCED_MODEL_PROVIDER_SUCCESS", {
+          stage, provider: config.provider, model: config.model,
+          httpStatus: response.status, outputChars: output.length,
+          durationMs: Date.now() - startedAt,
+          fallbackUsed: config.name !== "qwen_flash"
+        });
+        return output;
+      }
+      const providerMessage = body?.error?.message || body?.message || body?.error || rawBody || "No response body";
+      const failure = {
+        stage, provider: config.provider, model: config.model,
+        httpStatus: response.status,
+        requestId: response.headers.get("x-request-id") || response.headers.get("request-id"),
+        providerError: String(typeof providerMessage === "string" ? providerMessage : JSON.stringify(providerMessage)).slice(0, 800),
+        outputPresent: Boolean(output), durationMs: Date.now() - startedAt
+      };
+      failures.push(failure);
+      console.error("ADVANCED_MODEL_PROVIDER_FAILED", failure);
+    } catch (error) {
+      const failure = {
+        stage, provider: config.provider, model: config.model,
+        reason: error?.name === "TimeoutError" || error?.name === "AbortError" ? "REQUEST_TIMEOUT" : "NETWORK_OR_FETCH_ERROR",
+        errorName: String(error?.name || "Error").slice(0, 80),
+        errorMessage: String(error?.message || "").slice(0, 300),
+        durationMs: Date.now() - startedAt
+      };
+      failures.push(failure);
+      console.error("ADVANCED_MODEL_PROVIDER_FAILED", failure);
+    }
   }
 
-  const rawBody = await response.text().catch(() => "");
-  let body = {};
-  try { body = rawBody ? JSON.parse(rawBody) : {}; } catch { body = {}; }
-  const output = body?.data?.output?.text || body?.data?.output?.content || body?.data?.output || "";
-  const outputText = typeof output === "string" ? output : Array.isArray(output) ? output.map(item => item?.text || item?.content || "").join("") : "";
-  if (!response.ok || !outputText.trim()) {
-    const providerMessage = body?.error?.message || body?.message || body?.error || rawBody || "No response body";
-    console.error("ADVANCED_MODEL_DIAGNOSTIC", {
-      stage, provider, model,
-      httpStatus: response.status,
-      responseContentType: response.headers.get("content-type"),
-      requestId: response.headers.get("x-request-id") || response.headers.get("request-id"),
-      providerError: String(typeof providerMessage === "string" ? providerMessage : JSON.stringify(providerMessage)).slice(0, 800),
-      outputPresent: Boolean(outputText.trim())
-    });
-    throw new Error(`ADVANCED_MODEL_HTTP_${response.status}_OR_EMPTY_OUTPUT`);
-  }
-  console.info("ADVANCED_MODEL_DIAGNOSTIC_SUCCESS", { stage, provider, model, httpStatus: response.status, outputChars: outputText.length });
-  return outputText.trim();
+  console.error("ADVANCED_MODEL_ALL_PROVIDERS_FAILED", { stage, providersAttempted: failures.length, failures });
+  throw new Error("ADVANCED_MODEL_ALL_PROVIDERS_FAILED");
 }
 async function processAdvancedInvestigation(req, res, body) {
   const token = advancedBearer(req);
