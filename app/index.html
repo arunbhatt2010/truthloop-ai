@@ -9501,15 +9501,36 @@ TRUTHLOOP_TEMP_ERUDA_DEBUGGER_END
     return String(value ?? "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;").replace(/'/g, "&#39;");
   }
   function safeReportUrl(value) {
-    try { const url = new URL(String(value || "")); return url.protocol === "https:" || url.protocol === "http:" ? url.href : ""; } catch { return ""; }
+    let raw = String(value || "").trim().replace(/^<|>$/g, "");
+    if (!raw || /(?:\.{3,}|\[truncated\]|\[incomplete\])/i.test(raw)) return "";
+    // Some source collectors return scheme-less but otherwise complete public URLs.
+    if (!/^https?:\/\//i.test(raw)) {
+      if (/^(?:www\.)?[a-z0-9.-]+\.[a-z]{2,}(?::\d{1,5})?(?:[/?#][^\s]*)?$/i.test(raw)) raw = `https://${raw}`;
+      else return "";
+    }
+    try { const url = new URL(raw); return (url.protocol === "https:" || url.protocol === "http:") && url.hostname.includes(".") ? url.href : ""; } catch { return ""; }
   }
-  function sourceRegistryMap(registry) {
+  function sourceRegistryMap(registry, reportMarkdown = "") {
     const map = new Map();
-    (Array.isArray(registry) ? registry : []).forEach(source => {
-      const id = String(source?.sourceId || source?.source_id || "").trim().toUpperCase();
-      const url = safeReportUrl(source?.url || source?.sourceUrl || source?.canonicalUrl);
-      if (/^SOURCE_\d{2,3}$/.test(id) && url && !map.has(id)) map.set(id, { id, url, title: String(source?.title || source?.name || id), type: String(source?.sourceType || source?.source_type || "Public source") });
-    });
+    const add = (idValue, urlValue, titleValue, typeValue) => {
+      const id = String(idValue || "").trim().toUpperCase();
+      const url = safeReportUrl(urlValue);
+      if (/^SOURCE_\d{2,3}$/.test(id) && url && !map.has(id)) {
+        map.set(id, { id, url, title: String(titleValue || id), type: String(typeValue || "Public source") });
+      }
+    };
+    (Array.isArray(registry) ? registry : []).forEach(source => add(
+      source?.sourceId || source?.source_id || source?.id,
+      source?.url || source?.sourceUrl || source?.canonicalUrl || source?.originalUrl || source?.href,
+      source?.title || source?.name,
+      source?.sourceType || source?.source_type || source?.platform
+    ));
+    // History/older saved reports may lack a separate source_registry column.
+    // Recover only explicit ID→URL pairs from the report's own complete registry.
+    for (const line of String(reportMarkdown || "").split(/\r?\n/)) {
+      const row = line.match(/^\s*\|\s*(SOURCE_\d{2,3})\s*\|([^|]*)\|([^|]*)\|[^|]*\|\s*\[Open source\]\((https?:\/\/[^)\s]+)\)\s*\|/i);
+      if (row) add(row[1], row[4], row[2].trim(), row[3].trim());
+    }
     return map;
   }
   function renderReportInline(value, sourceMap) {
@@ -9536,7 +9557,8 @@ TRUTHLOOP_TEMP_ERUDA_DEBUGGER_END
       const source = sourceMap.get(id);
       return source ? `<a href="${escapeReportHtml(source.url)}" target="_blank" rel="noopener noreferrer" title="${escapeReportHtml(source.title)}">${id} ↗</a>` : `<span class="tla-badge">${id} · unavailable</span>`;
     });
-    const content = links.length ? links.join(" ") : `<span>${escapeReportHtml(String(line).replace(/^\s*\*\*Sources?\*\*\s*:/i, "").replace(/^\s*Sources?\s*:/i, "").trim() || "No trackable public source found — deck-only statement or private evidence required.")}</span>`;
+    const clean = String(line).replace(/^\s*(?:[-*+]\s+)?/, "").replace(/^\*\*Sources?\*\*\s*:/i, "").replace(/^Sources?\s*:/i, "").trim();
+    const content = links.length ? links.join(" ") : `<span>${escapeReportHtml(clean || "No trackable public source found — deck-only statement or private evidence required.")}</span>`;
     return `<div class="tla-finding-sources"><strong>Sources:</strong>${content}</div>`;
   }
   function renderAdvancedMarkdown(markdown, sourceMap) {
@@ -9547,7 +9569,7 @@ TRUTHLOOP_TEMP_ERUDA_DEBUGGER_END
       const raw = lines[i]; const line = raw.trim();
       if (!line) { closeList(); i++; continue; }
       if (/^#\s+Advanced Pre-Due Diligence Investigation Report/i.test(line) || /^(?:\*\*)?(?:Company Name|Founder|Investigated Website|Overall Confidence Score)(?:\*\*)?\s*:/i.test(line)) { closeList(); i++; continue; }
-      if (/^\*\*Sources?\*\*\s*:|^Sources?\s*:/i.test(line)) { closeList(); html.push(renderSourceLine(line, sourceMap)); i++; continue; }
+      if (/^(?:(?:[-*+]\s+)|(?:\d+[.)]\s+))?\s*(?:\*\*Sources?\*\*|Sources?)\s*:/i.test(line)) { closeList(); html.push(renderSourceLine(line, sourceMap)); i++; continue; }
       const heading = line.match(/^(#{2,4})\s+(.+)$/);
       if (heading) { closeList(); const level = Math.min(4, heading[1].length); const titleText = heading[2]; const extraClass = /additional evidence opportunit/i.test(titleText) ? ' class="tla-report-opportunity-heading"' : ''; html.push(`<h${level}${extraClass}>${renderReportInline(titleText, sourceMap)}</h${level}>`); i++; continue; }
       if (/^\|.*\|$/.test(line)) {
@@ -9589,7 +9611,7 @@ TRUTHLOOP_TEMP_ERUDA_DEBUGGER_END
   function showReport(report) {
     activeReportMarkdown = report?.report_markdown || report?.report_json?.report_markdown || "";
     const registry = report?.source_registry || report?.report_json?.source_registry || [];
-    const sourceMap = sourceRegistryMap(registry);
+    const sourceMap = sourceRegistryMap(registry, activeReportMarkdown);
     const meta = parseReportMetadata(activeReportMarkdown, report);
     const websiteUrl = safeReportUrl(meta.investigated_website);
     const platformHtml = meta.platforms_examined.map(item => {
