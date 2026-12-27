@@ -449,6 +449,9 @@ function appendAdvancedCoverageAudit(markdown, audit) {
 }
 
 async function processAdvancedInvestigation(req, res, body) {
+  // TEMPORARY ADVANCED TEST BYPASS — TEST WINDOW ONLY.
+  // Authentication, validated private deck and website checks remain mandatory.
+  const ADVANCED_TEMPORARY_PAYWALL_BYPASS = true;
   const token = advancedBearer(req);
   if (!token) return advancedJson(res, 401, { ok: false, error: "AUTH_REQUIRED" });
   const user = await advancedVerifyUser(token);
@@ -486,15 +489,24 @@ async function processAdvancedInvestigation(req, res, body) {
       await advancedRest(
         `advanced_investigations?id=eq.${encodeURIComponent(investigationId)}&user_id=eq.${encodeURIComponent(user.id)}`,
         "PATCH",
-        { status: "completed", payment_status: "paid", report_id: reports[0].id, completed_at: reports[0].created_at }
+        { status: "completed", payment_status: ADVANCED_TEMPORARY_PAYWALL_BYPASS ? "unpaid" : "paid", report_id: reports[0].id, completed_at: reports[0].created_at }
       );
     }
     return advancedJson(res, 200, { ok: true, completed: true, report: reports[0] });
   }
-  const paymentRows = await advancedRest(
-    `advanced_payment_intents?select=id,status,product,investigation_id&user_id=eq.${encodeURIComponent(user.id)}&investigation_id=eq.${encodeURIComponent(investigationId)}&status=eq.paid&product=eq.${encodeURIComponent(ADVANCED_PRODUCT)}&limit=1`
-  );
-  if (!Array.isArray(paymentRows) || !paymentRows[0]) return advancedJson(res, 402, { ok: false, error: "VERIFIED_ADVANCED_PAYMENT_REQUIRED" });
+  if (ADVANCED_TEMPORARY_PAYWALL_BYPASS) {
+    console.warn("ADVANCED_TEMPORARY_PAYWALL_BYPASS_ACTIVE", { investigationId, userId: user.id });
+    await advancedRest(
+      `advanced_investigations?id=eq.${encodeURIComponent(investigationId)}&user_id=eq.${encodeURIComponent(user.id)}`,
+      "PATCH",
+      { status: "payment_verified", payment_status: "unpaid" }
+    );
+  } else {
+    const paymentRows = await advancedRest(
+      `advanced_payment_intents?select=id,status,product,investigation_id&user_id=eq.${encodeURIComponent(user.id)}&investigation_id=eq.${encodeURIComponent(investigationId)}&status=eq.paid&product=eq.${encodeURIComponent(ADVANCED_PRODUCT)}&limit=1`
+    );
+    if (!Array.isArray(paymentRows) || !paymentRows[0]) return advancedJson(res, 402, { ok: false, error: "VERIFIED_ADVANCED_PAYMENT_REQUIRED" });
+  }
   if (investigation.upload_status !== "validated" || !investigation.deck_object_path || !String(investigation.deck_object_path).startsWith(`${user.id}/${investigationId}/`)) {
     return advancedJson(res, 409, { ok: false, error: "VALIDATED_PRIVATE_PITCH_DECK_REQUIRED" });
   }
@@ -654,7 +666,7 @@ Classification for investor purpose: ${classification}. Do not include investor 
     const completedAt = new Date().toISOString();
     const updateData = {
       status: "completed",
-      payment_status: "paid",
+      payment_status: ADVANCED_TEMPORARY_PAYWALL_BYPASS ? "unpaid" : "paid",
       purpose_classification: classification,
       purpose_evidence: purposeEvidence,
       report_id: report.id,
@@ -686,9 +698,9 @@ Classification for investor purpose: ${classification}. Do not include investor 
     await advancedRest(
       `advanced_investigations?id=eq.${encodeURIComponent(investigationId)}&user_id=eq.${encodeURIComponent(user.id)}`,
       "PATCH",
-      { status: "failed", payment_status: "paid", last_error_code: errorCode }
+      { status: "failed", payment_status: ADVANCED_TEMPORARY_PAYWALL_BYPASS ? "unpaid" : "paid", last_error_code: errorCode }
     ).catch(() => {});
-    return advancedJson(res, 502, { ok: false, paid: true, retryable: true, error: "ADVANCED_INVESTIGATION_PROCESSING_FAILED", message: "Your payment is recorded. The investigation could not finish in this attempt; the paid investigation remains available for retry." });
+    return advancedJson(res, 502, { ok: false, paid: !ADVANCED_TEMPORARY_PAYWALL_BYPASS, test_bypass: ADVANCED_TEMPORARY_PAYWALL_BYPASS, retryable: true, error: "ADVANCED_INVESTIGATION_PROCESSING_FAILED", message: ADVANCED_TEMPORARY_PAYWALL_BYPASS ? "The test investigation could not finish in this attempt; it remains available for retry." : "Your payment is recorded. The investigation could not finish in this attempt; the paid investigation remains available for retry." });
   }
 }
 
