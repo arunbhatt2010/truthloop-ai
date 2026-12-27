@@ -2539,6 +2539,31 @@ body.tl-report-not-ready #starterPatterns {
 </style>
 
 
+<style id="tl-mode-chooser-first-screen">
+html.tl-mode-chooser-only #loop7EntryBridge .tl-investor-intent-chips,
+html.tl-mode-chooser-only #loop7EntryBridge .tl-free-investigation,
+html.tl-mode-chooser-only #loop7EntryBridge .tl-direct-action-intro,
+html.tl-mode-chooser-only #loop7EntryBridge .tl-investigation-context,
+html.tl-mode-chooser-only #loop7EntryBridge #loop7ProfileLink,
+html.tl-mode-chooser-only #loop7EntryBridge #tlDirectReportBtn,
+html.tl-mode-chooser-only #loop7EntryBridge .tl-direct-verify,
+html.tl-mode-chooser-only #loop7EntryBridge .tl-direct-preview,
+html.tl-mode-chooser-only #loop7EntryBridge .tl-direct-disclaimer,
+html.tl-mode-chooser-only #loop7EntryBridge .tl-direct-cost-note,
+html.tl-mode-chooser-only #loop7EntryBridge .tl-direct-finding-preview,
+html.tl-mode-chooser-only #loop7EntryBridge .tl-direct-faq,
+html.tl-mode-chooser-only #loop7EntryBridge .tl-direct-feedback{display:none!important}
+html.tl-mode-chooser-only #loop7EntryBridge .tl-direct-intro{display:block!important;margin:12px 0 0!important}
+html.tl-mode-chooser-only #loop7EntryBridge #tlModeSelector{margin-top:18px!important}
+/* Strict first screen: show only brand, headline and the two mode cards. */
+html.tl-mode-chooser-only #loop7EntryBridge > :not(.tl-direct-brand):not(.tl-direct-title):not(#tlModeSelector){display:none!important}
+html.tl-mode-chooser-only #loop7EntryBridge .tl-direct-intro{display:none!important}
+html.tl-mode-chooser-only #loop7EntryBridge #tlModeSelector{margin:18px 0 0!important}
+html.tl-mode-chooser-only #loop7EntryBridge .tl-mode-choice-state{font-size:0!important}
+html.tl-mode-chooser-only #loop7EntryBridge .tl-mode-standard .tl-mode-choice-state:after{content:'SELECT STANDARD';font-size:9px}
+html.tl-mode-chooser-only #loop7EntryBridge .tl-mode-advanced .tl-mode-choice-state:after{content:'OPEN ADVANCED';font-size:9px}
+</style>
+<script>document.documentElement.classList.add('tl-mode-chooser-only');</script>
 <style id="truthloop-single-entry-mode-selector">
 #tlModeSelector{margin:17px 0 18px;padding:13px;border:1px solid rgba(148,163,184,.18);border-radius:15px;background:rgba(4,9,20,.42)}
 #tlModeSelector .tl-mode-selector-label{margin:0 0 9px;color:#9faec5;font:850 10px/1.3 Arial,Helvetica,sans-serif;letter-spacing:1.5px}
@@ -9178,30 +9203,36 @@ TRUTHLOOP_TEMP_ERUDA_DEBUGGER_END
     <div class="tla-hint">Full report after successful payment and processing · No free findings preview · PDF or PPTX deck · Private account-linked history</div>
   </section>
 
-  <div class="tla-grid">
-    <section class="tla-card" id="authCard">
-      <h2>Your Advanced account</h2><p class="tla-sub">Sign up or log in to save your investigations and reports securely.</p>
-      <div class="tla-tabs"><button class="tla-btn" id="showLogin" type="button">Log in</button><button class="tla-btn tla-secondary" id="showSignup" type="button">Sign up</button></div>
-      <form id="authForm">
-        <div class="tla-field"><label for="authEmail">Email</label><input id="authEmail" type="email" autocomplete="email" required></div>
-        <div class="tla-field"><label for="authPassword">Password</label><input id="authPassword" type="password" autocomplete="current-password" minlength="8" required></div>
-        <button class="tla-btn" id="authSubmit" type="submit">Log in</button>
-      </form>
-      <div id="authStatus" class="tla-status" aria-live="polite">Email verification may be required before you can start an investigation.</div>
-      <div id="signedIn" class="tla-hidden"><strong id="signedInEmail"></strong><div class="tla-actions"><button class="tla-btn tla-secondary" id="logoutBtn" type="button">Log out</button></div></div>
-    </section>
+  <section class="tla-card" id="investigationCard">
+    <h2>Start your Advanced investigation</h2>
+    <p class="tla-sub">Enter your company website and upload your pitch deck. We validate both before asking you to create an account.</p>
+    <form id="investigationForm" novalidate>
+      <div class="tla-field"><label for="companyWebsite">1. Public company website URL</label><input id="companyWebsite" type="url" placeholder="https://yourcompany.com" required></div>
+      <div class="tla-field"><label for="pitchDeck">2. Upload pitch deck · PDF or PPTX</label><input id="pitchDeck" type="file" accept=".pdf,.pptx,application/pdf,application/vnd.openxmlformats-officedocument.presentationml.presentation" required><div class="tla-hint">Maximum 12 MB. Your deck is uploaded to private storage only after account verification.</div></div>
+      <button class="tla-btn" id="validateBtn" type="button">3. Validate website &amp; pitch deck</button>
+    </form>
+    <div id="investigationStatus" class="tla-status" aria-live="polite">No upload or investigation starts until you continue.</div>
+  </section>
 
-    <section class="tla-card" id="investigationCard">
-      <h2>Start a new investigation</h2><p class="tla-sub">Both inputs are mandatory. No public scraping or AI analysis starts before payment is verified.</p>
-      <form id="investigationForm">
-        <div class="tla-field"><label for="companyWebsite">Public company website URL</label><input id="companyWebsite" type="url" placeholder="https://yourcompany.com" required></div>
-        <div class="tla-field"><label for="pitchDeck">Pitch deck · PDF or PPTX</label><input id="pitchDeck" type="file" accept=".pdf,.pptx,application/pdf,application/vnd.openxmlformats-officedocument.presentationml.presentation" required><div class="tla-hint">Maximum 12 MB. Upload is stored in a private bucket, not a public URL.</div></div>
-        <div class="tla-price" id="advancedPrice">₹1,950 / $49</div><div class="tla-hint">India: ₹1,950 · Other countries: $49 USD. Final currency and amount are fixed by the server.</div>
-        <button class="tla-btn" id="payBtn" type="submit">Validate deck &amp; continue to payment</button>
-      </form>
-      <div id="investigationStatus" class="tla-status" aria-live="polite">Log in with a verified email to begin.</div>
-    </section>
-  </div>
+  <section class="tla-card tla-hidden" id="authCard">
+    <h2>4. Create your account or sign in</h2><p class="tla-sub">Your validated inputs are ready. Sign up or sign in with a verified email to securely save your investigation.</p>
+    <div class="tla-tabs"><button class="tla-btn" id="showLogin" type="button">Sign in</button><button class="tla-btn tla-secondary" id="showSignup" type="button">Sign up</button></div>
+    <form id="authForm">
+      <div class="tla-field"><label for="authEmail">Email</label><input id="authEmail" type="email" autocomplete="email" required></div>
+      <div class="tla-field"><label for="authPassword">Password</label><input id="authPassword" type="password" autocomplete="current-password" minlength="8" required></div>
+      <button class="tla-btn" id="authSubmit" type="submit">Sign in</button>
+    </form>
+    <div id="authStatus" class="tla-status" aria-live="polite">Email verification is required before payment.</div>
+    <div id="signedIn" class="tla-hidden"><strong id="signedInEmail"></strong><div class="tla-actions"><button class="tla-btn tla-secondary" id="logoutBtn" type="button">Log out</button></div></div>
+  </section>
+
+  <section class="tla-card tla-hidden" id="paywallCard">
+    <h2>5. Unlock your Advanced Investigation</h2>
+    <p class="tla-sub">Your account is verified and your deck is ready. Complete payment to begin the investigation.</p>
+    <div class="tla-price" id="advancedPrice">India ₹1,950 · Other countries $49 USD</div>
+    <div class="tla-hint">The server determines your country, currency and final amount. Public evidence collection and AI analysis start only after payment verification.</div>
+    <button class="tla-btn" id="payBtn" type="button">Pay and continue</button>
+  </section>
 
   <section class="tla-card tla-history" id="historyCard">
     <h2>Investigation history</h2><p class="tla-sub">Completed reports stay in your account. A previous report’s 72-hour retention timer starts only after its successor is successfully generated.</p>
@@ -9215,6 +9246,12 @@ TRUTHLOOP_TEMP_ERUDA_DEBUGGER_END
   </div>
 </div>
 
+
+<style id="tl-advanced-sequential-stage-fix">
+#tlAdvancedWorkspace .tla-grid{display:block!important}
+#tlAdvancedWorkspace #investigationCard,#tlAdvancedWorkspace #authCard,#tlAdvancedWorkspace #paywallCard{margin:14px 0}
+#tlAdvancedWorkspace .tla-hidden{display:none!important}
+</style>
 <script id="truthloop-advanced-mode-client">
 
 (() => {
@@ -9228,7 +9265,7 @@ TRUTHLOOP_TEMP_ERUDA_DEBUGGER_END
   const modeAdvanced = $("tlModeAdvanced");
   let previousBodyOverflow = "";
   let sb = null, advancedInitPromise = null, authListenerBound = false;
-  function closeAdvancedWorkspace(){ if (!advancedWorkspace) return; advancedWorkspace.hidden = true; advancedWorkspace.setAttribute("aria-hidden", "true"); document.body.style.overflow = previousBodyOverflow; window.__tlInvestigationMode = "standard"; $("tlModeStandard")?.classList.add("is-active"); $("tlModeStandard")?.setAttribute("aria-pressed", "true"); $("tlModeAdvanced")?.classList.remove("is-active"); $("tlModeAdvanced")?.setAttribute("aria-pressed", "false"); }
+  function closeAdvancedWorkspace(){ if (!advancedWorkspace) return; advancedWorkspace.hidden = true; advancedWorkspace.setAttribute("aria-hidden", "true"); document.body.style.overflow = previousBodyOverflow; window.__tlInvestigationMode = "standard"; document.documentElement.classList.add("tl-mode-chooser-only"); $("tlModeStandard")?.classList.add("is-active"); $("tlModeStandard")?.setAttribute("aria-pressed", "true"); $("tlModeAdvanced")?.classList.remove("is-active"); $("tlModeAdvanced")?.setAttribute("aria-pressed", "false"); }
   async function loadSupabaseSdk(){
     if (window.supabase?.createClient) return;
     if (window.__tlSupabaseSdkPromise) return window.__tlSupabaseSdkPromise;
@@ -9286,7 +9323,7 @@ TRUTHLOOP_TEMP_ERUDA_DEBUGGER_END
   document.addEventListener("click", event => {
     const standardChoice = event.target.closest?.("#tlModeStandard");
     const advancedChoice = event.target.closest?.("#tlModeAdvanced");
-    if (standardChoice) closeAdvancedWorkspace();
+    if (standardChoice) { closeAdvancedWorkspace(); document.documentElement.classList.remove("tl-mode-chooser-only"); }
     else if (advancedChoice) openAdvancedWorkspace();
   });
   document.getElementById("tlAdvancedClose")?.addEventListener("click", closeAdvancedWorkspace);
@@ -9306,8 +9343,20 @@ TRUTHLOOP_TEMP_ERUDA_DEBUGGER_END
     $("showSignup").classList.toggle("tla-hidden", signed);
     $("signedIn").classList.toggle("tla-hidden", !signed);
     $("signedInEmail").textContent = session?.user?.email || "";
-    $("investigationForm").querySelectorAll("input,button").forEach(el => el.disabled = !signed);
-    if (signed) status("investigationStatus", "Signed in. Enter the company website and upload the pitch deck to continue.", "good");
+    if (signed) {
+      $("signedIn").classList.remove("tla-hidden");
+      if (validatedAdvancedInput) {
+        $("paywallCard").classList.remove("tla-hidden");
+        status("authStatus", "Email verified. Your Advanced payment is ready.", "good");
+      } else {
+        $("paywallCard").classList.add("tla-hidden");
+        status("authStatus", "You are signed in. Validate your website and pitch deck to continue.", "good");
+      }
+      $("historyCard").classList.remove("tla-hidden");
+    } else {
+      $("paywallCard").classList.add("tla-hidden");
+      $("historyCard").classList.add("tla-hidden");
+    }
   }
   $("showLogin").addEventListener("click", () => { authMode = "login"; $("showLogin").className = "tla-btn"; $("showSignup").className = "tla-btn tla-secondary"; $("authSubmit").textContent = "Log in"; $("authPassword").autocomplete = "current-password"; });
   $("showSignup").addEventListener("click", () => { authMode = "signup"; $("showSignup").className = "tla-btn"; $("showLogin").className = "tla-btn tla-secondary"; $("authSubmit").textContent = "Create account"; $("authPassword").autocomplete = "new-password"; });
@@ -9319,7 +9368,7 @@ TRUTHLOOP_TEMP_ERUDA_DEBUGGER_END
       const result = authMode === "signup" ? await sb.auth.signUp({ email, password }) : await sb.auth.signInWithPassword({ email, password });
       if (result.error) throw result.error;
       if (authMode === "signup" && !result.data.session) status("authStatus", "Account created. Verify your email using the confirmation message, then return here and log in.", "good");
-      else { session = result.data.session; status("authStatus", "You are signed in.", "good"); renderAuth(); await loadHistory(); }
+      else { session = result.data.session; status("authStatus", "Email verified. Continue to the payment step.", "good"); renderAuth(); await loadHistory(); }
     } catch (error) { status("authStatus", error.message || "Authentication failed.", "bad"); }
     finally { setBusy(button, false, authMode === "signup" ? "Create account" : "Log in"); }
   });
@@ -9419,11 +9468,9 @@ TRUTHLOOP_TEMP_ERUDA_DEBUGGER_END
       const resumePayment = $("historyList").querySelector(`[data-resume-payment-id="${item.id}"]`); if (resumePayment) resumePayment.addEventListener("click", async () => { setBusy(resumePayment, true, "Opening checkout…"); try { await openAdvancedCheckout(item.id, resumePayment); } catch (error) { status("investigationStatus", error.message || "Could not resume payment.", "bad"); setBusy(resumePayment, false, "Continue payment"); } });
     });
   }
-  $("investigationForm").addEventListener("submit", async event => {
-    if (window.__tlInvestigationMode !== "advanced") { event.preventDefault(); return; }
-    event.preventDefault();
-    const button = $("payBtn");
-    if (!session) { status("investigationStatus", "Please log in with a verified email first.", "bad"); return; }
+  let validatedAdvancedInput = null;
+  $("validateBtn").addEventListener("click", async () => {
+    if (window.__tlInvestigationMode !== "advanced") return;
     const website = normaliseWebsite($("companyWebsite").value);
     const file = $("pitchDeck").files?.[0];
     if (!website) { status("investigationStatus", "Enter a valid public HTTPS company website URL.", "bad"); return; }
@@ -9432,11 +9479,29 @@ TRUTHLOOP_TEMP_ERUDA_DEBUGGER_END
     const isPdf = file.name.toLowerCase().endsWith(".pdf") && String.fromCharCode(...signature) === "%PDF-";
     const isPptx = file.name.toLowerCase().endsWith(".pptx") && signature[0] === 0x50 && signature[1] === 0x4b;
     if (!isPdf && !isPptx) { status("investigationStatus", "The file signature does not match a PDF or PPTX deck.", "bad"); return; }
-    setBusy(button, true, "Validating and uploading securely…");
+    validatedAdvancedInput = { website, file, validatedAt: Date.now() };
+    $("investigationCard").classList.add("tla-hidden");
+    $("authCard").classList.remove("tla-hidden");
+    status("authStatus", "Website and pitch deck validated. Create your account or sign in with a verified email to continue.", "good");
+    $("authCard").scrollIntoView({ behavior: "smooth", block: "start" });
+    await initializeAdvancedMode();
+  });
+
+  $("payBtn").addEventListener("click", async () => {
+    if (window.__tlInvestigationMode !== "advanced") return;
+    if (!session?.access_token) { status("authStatus", "Please sign in with a verified email before payment.", "bad"); $("authCard").classList.remove("tla-hidden"); return; }
+    if (!validatedAdvancedInput || Date.now() - validatedAdvancedInput.validatedAt > 30 * 60 * 1000) {
+      $("paywallCard").classList.add("tla-hidden"); $("investigationCard").classList.remove("tla-hidden");
+      status("investigationStatus", "Please validate your website and pitch deck again before continuing.", "bad"); return;
+    }
+    const button = $("payBtn"); setBusy(button, true, "Securing your deck…");
     let investigationId = null;
     try {
       await ensureSupabaseClient();
-      const fresh = (await sb.auth.getSession()).data.session; if (!fresh?.access_token) throw new Error("Your session expired. Please log in again.");
+      const fresh = (await sb.auth.getSession()).data.session;
+      if (!fresh?.access_token || !fresh.user?.email_confirmed_at) throw new Error("Please verify your email and sign in again.");
+      const { website, file } = validatedAdvancedInput;
+      const isPdf = file.name.toLowerCase().endsWith(".pdf");
       const { data: row, error: insertError } = await sb.from("advanced_investigations").insert({ user_id: fresh.user.id, website_url: website, original_filename: file.name.replace(/[\\/]/g,"_").slice(0,180), mime_type: isPdf ? "application/pdf" : "application/vnd.openxmlformats-officedocument.presentationml.presentation", file_size_bytes: file.size, status: "draft", upload_status: "pending", payment_status: "unpaid" }).select("id").single();
       if (insertError) throw insertError; investigationId = row.id;
       const safeName = file.name.replace(/[^A-Za-z0-9._-]/g,"_").slice(-100);
@@ -9445,12 +9510,12 @@ TRUTHLOOP_TEMP_ERUDA_DEBUGGER_END
       if (uploadError) throw uploadError;
       const { error: updateError } = await sb.from("advanced_investigations").update({ deck_object_path: objectPath, upload_status: "validated", status: "ready_for_payment", uploaded_at: new Date().toISOString() }).eq("id", investigationId).eq("user_id", fresh.user.id);
       if (updateError) throw updateError;
-      status("investigationStatus", "Deck uploaded privately. Creating your Advanced payment order…");
+      status("investigationStatus", "Your deck is securely uploaded. Opening the payment gateway…", "good");
       await openAdvancedCheckout(investigationId, button);
     } catch (error) {
       status("investigationStatus", error.message || "Could not prepare the Advanced investigation.", "bad");
       if (investigationId) await loadHistory();
-      setBusy(button, false, "Validate deck & continue to payment");
+      setBusy(button, false, "Pay and continue");
     }
   });
 
