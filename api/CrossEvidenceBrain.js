@@ -57,6 +57,22 @@ const ENABLE_X = ENABLE_CEB_APIFY_SCRAPERS;
 const ENABLE_OTHER_SOCIAL = false;
 
 const SOURCE_CACHE = new Map();
+// Advanced investigations share one reservation budget across every Apify actor.
+// Reservations use each actor call's configured maxTotalChargeUsd, not actual billing.
+function reserveAdvancedApifyBudget(budget, actor, maxChargeUsd) {
+    if (!budget) return true; // Existing non-Advanced flows retain their configured actor limits.
+    const charge = Number(maxChargeUsd);
+    const limit = Number(budget.limitUsd);
+    const reserved = Number(budget.reservedUsd || 0);
+    if (!Number.isFinite(charge) || charge < 0 || !Number.isFinite(limit) || reserved + charge > limit + 1e-9) {
+        console.warn("CEB_ADVANCED_APIFY_BUDGET_DENIED", JSON.stringify({ actor, requestedUsd: maxChargeUsd, reservedUsd: Number(reserved.toFixed(4)), limitUsd: limit }));
+        return false;
+    }
+    budget.reservedUsd = Number((reserved + charge).toFixed(4));
+    console.info("CEB_ADVANCED_APIFY_BUDGET_RESERVED", JSON.stringify({ actor, requestedUsd: maxChargeUsd, reservedUsd: budget.reservedUsd, limitUsd: limit }));
+    return true;
+}
+
 
 /* ------------------------------------------------------------
    BASIC URL HELPERS
@@ -1144,7 +1160,7 @@ function profileHandleFromUrl(url, platform) {
     } catch { return ""; }
 }
 
-async function fetchSocialProfileAndPostsFromApify(platform, url = "") {
+async function fetchSocialProfileAndPostsFromApify(platform, url = "", advancedApifyBudget = null) {
     if (platform === "reddit") {
         console.warn("CEB_REDDIT_COLLECTION_DISABLED", "No Reddit collector is configured; no Reddit Actor call was made.");
         return { success: false, reason: "Reddit collection is disabled in CEB.", source: null };
@@ -1168,8 +1184,11 @@ async function fetchSocialProfileAndPostsFromApify(platform, url = "") {
     const handle = profileHandleFromUrl(normalizedUrl, platform);
     if (!handle) return { success: false, reason: `Could not extract ${platform} profile handle.`, source: null };
 
-    // Actor spend caps are run options (query parameters), not input fields.
+    // Actor spend caps are run options. Reserve the configured maximum before dispatch.
     const maxCost = "0.01";
+    if (!reserveAdvancedApifyBudget(advancedApifyBudget, `x_${actorId}`, maxCost)) {
+        return { success: false, reason: "Advanced investigation Apify budget exhausted; X Actor was not dispatched.", source: null, skipped: true };
+    }
     const endpoint = `https://api.apify.com/v2/acts/${encodeURIComponent(actorId)}/run-sync-get-dataset-items?timeout=${APIFY_TIMEOUT_SECONDS}&maxItems=10&maxTotalChargeUsd=${maxCost}`;
 
     // X Actor schema: one public profile URL and up to three recent posts.
@@ -1813,7 +1832,7 @@ function makeReviewSourceUrl(platform, item, productUrl = "") {
     return "";
 }
 
-async function fetchThirdPartyReviewsFromApify(productCandidates = [], primaryUrl = "", websiteEvidenceSources = []) {
+async function fetchThirdPartyReviewsFromApify(productCandidates = [], primaryUrl = "", websiteEvidenceSources = [], advancedApifyBudget = null) {
     const firstText = (...values) => {
         for (const value of values) {
             if (typeof value === "string" && value.trim()) return value.trim();
@@ -1879,12 +1898,15 @@ async function fetchThirdPartyReviewsFromApify(productCandidates = [], primaryUr
     const reviews = [];
     const runActor = async (batch, phase) => {
         if (!batch.length) return [];
-        const endpoint = `https://api.apify.com/v2/acts/${encodeURIComponent(ALL_IN_ONE_REVIEWS_ACTOR_ID)}/run-sync-get-dataset-items?token=${encodeURIComponent(apiToken)}&timeout=60&maxTotalChargeUsd=${REVIEW_ACTOR_MAX_TOTAL_CHARGE_USD}`;
+        if (!reserveAdvancedApifyBudget(advancedApifyBudget, `reviews_${phase}`, REVIEW_ACTOR_MAX_TOTAL_CHARGE_USD)) {
+            throw new Error("ADVANCED_APIFY_BUDGET_EXHAUSTED: review Actor was not dispatched.");
+        }
+        const endpoint = `https://api.apify.com/v2/acts/${encodeURIComponent(ALL_IN_ONE_REVIEWS_ACTOR_ID)}/run-sync-get-dataset-items?timeout=60&maxTotalChargeUsd=${REVIEW_ACTOR_MAX_TOTAL_CHARGE_USD}`;
         const startedAt = Date.now();
         console.log("CEB_REVIEW_ACTOR_DISPATCH", JSON.stringify({ actorId: ALL_IN_ONE_REVIEWS_ACTOR_ID, phase, requestCount: batch.length, endpoints: batch.map(item => item.endpoint), maxConcurrency: 1, maxRetries: 0, maxTotalChargeUsd: REVIEW_ACTOR_MAX_TOTAL_CHARGE_USD }));
         const response = await fetch(endpoint, {
             method: "POST",
-            headers: { "Content-Type": "application/json" },
+            headers: { "Authorization": `Bearer ${apiToken}`, "Content-Type": "application/json" },
             body: JSON.stringify({ requests: batch, includeErrors: true, maxConcurrency: 1, maxRetries: 0 })
         });
         const raw = await response.text();
@@ -2034,12 +2056,20 @@ async function fetchThirdPartyReviewsFromApify(productCandidates = [], primaryUr
         console.log("CEB_MULTI_PLATFORM_REVIEW_AUDIT", JSON.stringify({ actorId: ALL_IN_ONE_REVIEWS_ACTOR_ID, discoveryCandidates: candidates.map(item => item.productName), productsVerified: products.length, reviewRecords: reviews.length, platformsWithReviews, platformStatuses: statuses, traceability: reviews.every(item => !!item.url && !!item.reviewId) }));
         return { success: reviews.length > 0, status, products, reviews, platformStatuses: statuses, productCandidates: candidates, employeeReviewStatus: statuses.employee_reviews, actorId: ALL_IN_ONE_REVIEWS_ACTOR_ID, requestCount: requests.length + secondRequests.length, maxTotalChargeUsdPerRun: REVIEW_ACTOR_MAX_TOTAL_CHARGE_USD, reason: reviews.length ? null : "No verified individual review records were returned by applicable sources." };
     } catch (error) {
-        console.error("CEB_MULTI_PLATFORM_REVIEW_EXCEPTION", error?.message || String(error));
-        return { ...empty, status: "failed", reason: error?.message || "All-in-One Reviews Actor request failed.", products, reviews, platformStatuses: statuses, productCandidates: candidates, actorId: ALL_IN_ONE_REVIEWS_ACTOR_ID };
+        const reason = error?.message || "All-in-One Reviews Actor request failed.";
+        if (/ADVANCED_APIFY_BUDGET_EXHAUSTED/.test(reason)) {
+            for (const [platform, value] of Object.entries(statuses)) {
+                if (value?.status === "pending" || value?.status === "product_verified_reviews_pending" || value?.status === "app_verified_reviews_pending") {
+                    statuses[platform] = { ...value, status: "skipped_budget", reason: "The configured per-investigation Apify budget was exhausted before this actor phase; no further review request was dispatched." };
+                }
+            }
+        }
+        console.error("CEB_MULTI_PLATFORM_REVIEW_EXCEPTION", reason);
+        return { ...empty, status: /ADVANCED_APIFY_BUDGET_EXHAUSTED/.test(reason) ? "skipped_budget_or_partial" : "failed", reason, products, reviews, platformStatuses: statuses, productCandidates: candidates, actorId: ALL_IN_ONE_REVIEWS_ACTOR_ID };
     }
 }
 
-async function fetchLinkedInFromApify(url = "") {
+async function fetchLinkedInFromApify(url = "", advancedApifyBudget = null) {
     const normalizedUrl = normalizeUrl(url);
     if (!normalizedUrl || detectPlatform(normalizedUrl) !== "linkedin" || !isLinkedInActorTargetUrl(normalizedUrl)) {
         return { success: false, reason: "A valid public LinkedIn company (/company/) or person (/in/) URL is required.", source: null };
@@ -2087,6 +2117,10 @@ async function fetchLinkedInFromApify(url = "") {
                 useApifyProxy: true
             }
         };
+    }
+
+    if (!reserveAdvancedApifyBudget(advancedApifyBudget, `linkedin_${actorId}`, APIFY_MAX_TOTAL_CHARGE_USD)) {
+        return { success: false, reason: "Advanced investigation Apify budget exhausted; LinkedIn Actor was not dispatched.", source: null, skipped: true };
     }
 
     const endpoint =
@@ -4402,6 +4436,15 @@ export async function loadCrossEvidenceBrain({
 
     void truthLoopPackage;
 
+    const configuredAdvancedApifyBudget = Number(process.env.ADVANCED_APIFY_MAX_CHARGE_USD || "0.10");
+    const advancedApifyBudget = advancedMode ? {
+        limitUsd: Number.isFinite(configuredAdvancedApifyBudget) ? Math.max(0, configuredAdvancedApifyBudget) : 0.10,
+        reservedUsd: 0
+    } : null;
+    if (advancedMode) {
+        console.info("CEB_ADVANCED_APIFY_BUDGET_START", JSON.stringify({ limitUsd: advancedApifyBudget.limitUsd, policy: "reserve configured actor maximum before each dispatch" }));
+    }
+
     const requestedLinks =
         Array.isArray(profileLinks)
             ? profileLinks
@@ -4938,7 +4981,7 @@ console.log(
     const reviewDiscoverySources = [...websiteSources, ...websiteScraperSources];
     const reviewProductCandidates = collectWebsiteProductCandidatesFromWebsite(reviewDiscoverySources, primaryUrl);
     console.log("CEB_REVIEW_DISCOVERY_INPUT", JSON.stringify({ primaryUrl, advancedMode: !!advancedMode, pcfWebsiteSources: websiteSources.length, websiteScraperSources: websiteScraperSources.length, productCandidates: reviewProductCandidates.slice(0, 5).map(item => ({ productName: item.productName, confidence: item.confidence, signalScore: item.signalScore })) }));
-    reviewEvidence = await fetchThirdPartyReviewsFromApify(reviewProductCandidates, primaryUrl, reviewDiscoverySources);
+    reviewEvidence = await fetchThirdPartyReviewsFromApify(reviewProductCandidates, primaryUrl, reviewDiscoverySources, advancedApifyBudget);
     reviewEvidence.productCandidates = reviewProductCandidates;
 
     /* ------------------------------------------------------------
@@ -4962,7 +5005,7 @@ console.log(
             })
         );
 
-        const apifyResult = await fetchLinkedInFromApify(linkedinUrl);
+        const apifyResult = await fetchLinkedInFromApify(linkedinUrl, advancedApifyBudget);
 
         if (apifyResult?.success && apifyResult?.source) {
             linkedinSource = apifyResult.source;
@@ -4993,7 +5036,7 @@ console.log(
     // X is the only social Actor collector configured in CEB. Reddit is disabled.
     const socialTasks = [];
     if (ENABLE_X && xUrl) {
-        socialTasks.push(fetchSocialProfileAndPostsFromApify("x", xUrl)
+        socialTasks.push(fetchSocialProfileAndPostsFromApify("x", xUrl, advancedApifyBudget)
             .then(result => ({ platform: "x", result })));
     }
     const socialResults = await Promise.all(socialTasks);
@@ -5053,6 +5096,16 @@ console.log(
             signalResult,
             crossEvidenceIntelligence: signalResult?.crossEvidenceIntelligence || null
         });
+    if (advancedApifyBudget) {
+        universalPackage.collectionBudget = {
+            provider: "Apify",
+            configuredMaximumUsd: advancedApifyBudget.limitUsd,
+            reservedMaximumUsd: Number(advancedApifyBudget.reservedUsd.toFixed(4)),
+            accounting: "Reservations use each actor call's configured maxTotalChargeUsd, not actual billed usage.",
+            reviewStatus: reviewEvidence?.status || "not_run"
+        };
+        console.info("CEB_ADVANCED_APIFY_BUDGET_FINAL", JSON.stringify(universalPackage.collectionBudget));
+    }
 
     const sourcesSucceeded =
         websiteSources.length +
