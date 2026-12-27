@@ -9461,7 +9461,7 @@ TRUTHLOOP_TEMP_ERUDA_DEBUGGER_END
   async function loadHistory() {
     if (!session) return;
     $("historyList").textContent = "Loading saved investigations…";
-    const { data, error } = await sb.from("advanced_investigations").select("id,website_url,status,payment_status,created_at,completed_at,delete_after,advanced_reports(id,report_markdown,report_json,created_at)").eq("user_id", session.user.id).order("created_at", { ascending: false }).limit(30);
+    const { data, error } = await sb.from("advanced_investigations").select("id,website_url,status,payment_status,created_at,completed_at,delete_after,advanced_reports!advanced_reports_investigation_id_fkey(id,report_markdown,report_json,created_at)").eq("user_id", session.user.id).order("created_at", { ascending: false }).limit(30);
     if (error) { $("historyList").textContent = "History is not available: " + error.message; return; }
     if (!data?.length) { $("historyList").textContent = "No Advanced investigations yet."; return; }
     $("historyList").innerHTML = data.map(item => {
