@@ -9261,7 +9261,7 @@ TRUTHLOOP_TEMP_ERUDA_DEBUGGER_END
     <h2>5. Unlock your Advanced Investigation</h2>
     <p class="tla-sub">Your account is verified and your deck is ready. Complete payment to begin the investigation.</p>
     <div class="tla-price" id="advancedPrice">Temporary test mode: Advanced payment is skipped</div>
-    <div class="tla-hint">The server determines your country, currency and final amount. Public evidence collection and AI analysis start only after payment verification.</div>
+    <div class="tla-hint">Temporary test mode: payment is skipped. Public evidence collection and AI analysis start only after your verified account and validated private pitch deck pass server checks.</div>
     <button class="tla-btn" id="payBtn" type="button">Start investigation (test mode)</button>
   </section>
 
@@ -9383,7 +9383,7 @@ TRUTHLOOP_TEMP_ERUDA_DEBUGGER_END
       $("signedIn").classList.remove("tla-hidden");
       if (validatedAdvancedInput) {
         $("paywallCard").classList.remove("tla-hidden");
-        status("authStatus", "Email verified. Your Advanced payment is ready.", "good");
+        status("authStatus", ADVANCED_TEMPORARY_PAYWALL_BYPASS ? "Email verified. Your Advanced test mode is ready; payment is skipped." : "Email verified. Your Advanced payment is ready.", "good");
       } else {
         $("paywallCard").classList.add("tla-hidden");
         status("authStatus", "You are signed in. Validate your website and pitch deck to continue.", "good");
@@ -9408,7 +9408,7 @@ TRUTHLOOP_TEMP_ERUDA_DEBUGGER_END
       }) : await sb.auth.signInWithPassword({ email, password });
       if (result.error) throw result.error;
       if (authMode === "signup" && !result.data.session) status("authStatus", "Account created. Verify your email using the confirmation message, then return here and log in.", "good");
-      else { session = result.data.session; status("authStatus", "Email verified. Continue to the payment step.", "good"); renderAuth(); await loadHistory(); }
+      else { session = result.data.session; status("authStatus", ADVANCED_TEMPORARY_PAYWALL_BYPASS ? "Email verified. Continue to the Advanced test investigation; payment is skipped." : "Email verified. Continue to the payment step.", "good"); renderAuth(); await loadHistory(); }
     } catch (error) { status("authStatus", error.message || "Authentication failed.", "bad"); }
     finally { setBusy(button, false, authMode === "signup" ? "Create account" : "Log in"); }
   });
@@ -9470,7 +9470,7 @@ TRUTHLOOP_TEMP_ERUDA_DEBUGGER_END
   async function runPaidInvestigation(investigationId) {
     if (window.__tlInvestigationMode !== "advanced") throw new Error("ADVANCED_MODE_NOT_SELECTED");
     await ensureSupabaseClient();
-    status("investigationStatus", "Payment verified. Collecting public evidence and generating the complete report. Keep this page open; you can return to history if the request is interrupted.");
+    status("investigationStatus", ADVANCED_TEMPORARY_PAYWALL_BYPASS ? "TEST MODE: payment skipped. Collecting public evidence and generating the complete report. Keep this page open; you can return to history if the request is interrupted." : "Payment verified. Collecting public evidence and generating the complete report. Keep this page open; you can return to history if the request is interrupted.");
     const currentSession = (await sb.auth.getSession()).data.session;
     const response = await fetch("/api/chat", { method: "POST", headers: { "Content-Type": "application/json", Authorization: `Bearer ${currentSession.access_token}` }, body: JSON.stringify({ mode: "advanced_pre_due_diligence", investigation_id: investigationId }) });
     const payload = await response.json().catch(() => ({}));
@@ -9609,12 +9609,16 @@ TRUTHLOOP_TEMP_ERUDA_DEBUGGER_END
       const report = Array.isArray(item.advanced_reports) ? item.advanced_reports[0] : item.advanced_reports;
       const when = item.completed_at ? new Date(item.completed_at).toLocaleString() : new Date(item.created_at).toLocaleString();
       const retained = item.delete_after ? ` · scheduled for deletion after ${new Date(item.delete_after).toLocaleString()}` : "";
-      return `<div class="tla-history-item"><div><strong>${escapeHtml(new URL(item.website_url).hostname)}</strong><small>${escapeHtml(item.status.replace(/_/g," "))} · ${escapeHtml(when)}${escapeHtml(retained)}</small></div><div class="tla-actions">${report ? `<button class="tla-btn tla-secondary" type="button" data-report-id="${escapeHtml(report.id)}">Open report</button>` : (item.payment_status === "paid" || ADVANCED_TEMPORARY_PAYWALL_BYPASS) && ["failed","payment_verified","processing"].includes(item.status) ? `<button class="tla-btn tla-secondary" type="button" data-retry-id="${escapeHtml(item.id)}">Resume paid investigation</button>` : item.payment_status === "created" && item.status === "ready_for_payment" ? `<button class="tla-btn tla-secondary" type="button" data-resume-payment-id="${escapeHtml(item.id)}">Continue payment</button>` : `<span class="tla-badge">${escapeHtml(item.payment_status)}</span>`}</div></div>`;
+      const testResumable = ADVANCED_TEMPORARY_PAYWALL_BYPASS && item.payment_status === "unpaid" && ["ready_for_payment","failed","payment_verified","processing"].includes(item.status);
+      const testStateLabels = { ready_for_payment: "ready to run", payment_verified: "ready to run", processing: "processing", failed: "failed · retry available" };
+      const historyStatus = testResumable ? `test mode · payment skipped · ${testStateLabels[item.status] || item.status}` : item.status.replace(/_/g," ");
+      const resumeLabel = ADVANCED_TEMPORARY_PAYWALL_BYPASS ? "Resume test investigation" : "Resume paid investigation";
+      return `<div class="tla-history-item"><div><strong>${escapeHtml(new URL(item.website_url).hostname)}</strong><small>${escapeHtml(historyStatus)} · ${escapeHtml(when)}${escapeHtml(retained)}</small></div><div class="tla-actions">${report ? `<button class="tla-btn tla-secondary" type="button" data-report-id="${escapeHtml(report.id)}">Open report</button>` : testResumable || (item.payment_status === "paid" && ["failed","payment_verified","processing"].includes(item.status)) ? `<button class="tla-btn tla-secondary" type="button" data-retry-id="${escapeHtml(item.id)}">${resumeLabel}</button>` : item.payment_status === "created" && item.status === "ready_for_payment" ? `<button class="tla-btn tla-secondary" type="button" data-resume-payment-id="${escapeHtml(item.id)}">Continue payment</button>` : `<span class="tla-badge">${escapeHtml(item.payment_status)}</span>`}</div></div>`;
     }).join("");
     data.forEach(item => {
       const report = Array.isArray(item.advanced_reports) ? item.advanced_reports[0] : item.advanced_reports;
       if (report) { const button = $("historyList").querySelector(`[data-report-id="${report.id}"]`); if (button) button.addEventListener("click", () => showReport(report)); }
-      const retry = $("historyList").querySelector(`[data-retry-id="${item.id}"]`); if (retry) retry.addEventListener("click", async () => { setBusy(retry, true, "Resuming…"); try { await runPaidInvestigation(item.id); } catch (error) { status("investigationStatus", "Payment is already recorded. " + (error.message || "Processing failed; you can retry."), "bad"); } finally { setBusy(retry, false, "Resume paid investigation"); } });
+      const retry = $("historyList").querySelector(`[data-retry-id="${item.id}"]`); if (retry) retry.addEventListener("click", async () => { setBusy(retry, true, "Resuming…"); try { await runPaidInvestigation(item.id); } catch (error) { status("investigationStatus", (ADVANCED_TEMPORARY_PAYWALL_BYPASS ? "Test-mode investigation needs attention. " : "Payment is already recorded. ") + (error.message || "Processing failed; you can retry."), "bad"); } finally { setBusy(retry, false, ADVANCED_TEMPORARY_PAYWALL_BYPASS ? "Resume test investigation" : "Resume paid investigation"); } });
       const resumePayment = $("historyList").querySelector(`[data-resume-payment-id="${item.id}"]`); if (resumePayment) resumePayment.addEventListener("click", async () => { setBusy(resumePayment, true, "Opening checkout…"); try { await openAdvancedCheckout(item.id, resumePayment); } catch (error) { status("investigationStatus", error.message || "Could not resume payment.", "bad"); setBusy(resumePayment, false, "Continue payment"); } });
     });
   }
