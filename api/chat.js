@@ -471,7 +471,59 @@ function advancedTokenSimilarity(left, right) {
   return common / (a.size + b.size - common);
 }
 function advancedCleanMarkdownLabel(line) {
-  return String(line || "").replace(/^\s*(?:[-*]\s*)?/, "").replace(/\*\*/g, "").trim();
+  // A Markdown bullet marker must be followed by whitespace. Do not strip
+  // the first asterisk from bold labels such as **Status:** or **Sources:**.
+  return String(line || "")
+    .replace(/^\s*(?:[-*]\s+)/, "")
+    .replace(/^\*\*(.*?)\*\*/, "$1")
+    .replace(/\*\*/g, "")
+    .trim();
+}
+function isAdvancedFindingHeading(line) {
+  // Accept both normal headings and model output that accidentally repeats
+  // the heading marker, e.g. "### ### Finding: ...".
+  return /^\s*#{2,6}\s+(?:#{1,6}\s+)*\*{0,2}Finding\s*:/i.test(String(line || ""));
+}
+function advancedFindingTitleFromHeading(line) {
+  return String(line || "")
+    .replace(/^\s*#{2,6}\s+(?:#{1,6}\s+)*\*{0,2}Finding\s*:\s*/i, "")
+    .replace(/\*\*/g, "")
+    .trim();
+}
+function advancedReadableSourceTitle(source) {
+  const rawTitle = String(source?.title || source?.name || source?.description || "").replace(/[|\r\n]+/g, " ").trim();
+  const words = rawTitle.match(/[A-Za-z0-9]+/g) || [];
+  const commonShortWords = new Set([
+    "a", "an", "of", "to", "in", "on", "as", "by", "do", "it", "we", "ai", "is",
+    "my", "me", "vs", "i", "the", "and", "for", "with", "from", "why", "you",
+    "how", "not", "are", "can", "who", "your", "our", "all", "at", "be", "no",
+    "so", "if", "or", "up", "out", "new", "get", "one", "two", "use", "its",
+    "too", "this", "that", "what", "own", "per", "due"
+  ]);
+  const suspiciousShortWords = words.filter(word => word.length <= 3 && !commonShortWords.has(word.toLowerCase())).length;
+  const singleLetterWords = words.filter(word => word.length === 1 && !commonShortWords.has(word.toLowerCase())).length;
+  const looksFragmented =
+    (words.length >= 6 && singleLetterWords >= 1 && singleLetterWords / words.length >= 0.1) ||
+    (words.length >= 3 && suspiciousShortWords >= 1 && suspiciousShortWords / words.length >= 0.3) ||
+    (words.length === 2 && singleLetterWords === 1);
+  if (rawTitle && !looksFragmented) return rawTitle;
+
+  const rawUrl = source?.url || source?.sourceUrl || source?.canonicalUrl || "";
+  try {
+    const parsed = new URL(String(rawUrl));
+    const segments = parsed.pathname.split("/").filter(Boolean);
+    let slug = segments.length ? segments[segments.length - 1] : "";
+    slug = decodeURIComponent(slug).replace(/\.(?:html?|php|aspx?)$/i, "").replace(/[_-]+/g, " ").trim();
+    if (slug && !/^\d+$/.test(slug)) {
+      const readableSlug = slug.replace(/\b[a-z]/g, letter => letter.toUpperCase());
+      return readableSlug.slice(0, 160);
+    }
+    const hostLabel = parsed.hostname.replace(/^www\./i, "").split(".")[0].replace(/[_-]+/g, " ");
+    const brand = hostLabel.replace(/\b[a-z]/g, letter => letter.toUpperCase());
+    return `${brand || "External"} homepage`;
+  } catch {
+    return rawTitle || "Source title unavailable";
+  }
 }
 function advancedIsSourcesLine(line) {
   return /^Sources?\s*:/i.test(advancedCleanMarkdownLabel(line));
@@ -496,7 +548,7 @@ function advancedFindingFields(block) {
 function deduplicateAdvancedFindingBlocks(markdown) {
   const lines = String(markdown || "").replace(/\r/g, "").split("\n");
   const starts = [];
-  for (let i = 0; i < lines.length; i++) if (/^\s*#{3,4}\s+Finding\s*:/i.test(lines[i])) starts.push(i);
+  for (let i = 0; i < lines.length; i++) if (isAdvancedFindingHeading(lines[i])) starts.push(i);
   if (starts.length < 2) return String(markdown || "");
   const entries = starts.map((start, index) => {
     let end = index + 1 < starts.length ? starts[index + 1] : lines.length;
@@ -504,7 +556,7 @@ function deduplicateAdvancedFindingBlocks(markdown) {
       if (/^\s*#{1,4}\s+/.test(lines[i])) { end = i; break; }
     }
     const block = lines.slice(start, end);
-    const title = block[0].replace(/^\s*#{3,4}\s+Finding\s*:\s*/i, "").trim();
+    const title = advancedFindingTitleFromHeading(block[0]);
     const fields = advancedFindingFields(block.slice(1).join("\n"));
     return { start, end, block, title, fields, body: block.slice(1).join("\n") };
   });
@@ -567,6 +619,7 @@ function deduplicateAdvancedFindingBlocks(markdown) {
       if (removed.has(entry.start)) { i = entry.end; continue; }
       const representative = representatives.find(item => item.start === entry.start) || entry;
       const block = [...representative.block];
+      block[0] = `### Finding: ${representative.title || advancedFindingTitleFromHeading(block[0])}`;
       const citations = [...(representative.sourceIds || [])].sort((a, b) => Number(a.split("_")[1]) - Number(b.split("_")[1]));
       const slideRefs = [...(representative.slideRefs || [])].sort((a, b) => Number(a.match(/\d+/)?.[0] || 0) - Number(b.match(/\d+/)?.[0] || 0));
       if (citations.length) block.splice(1, 0, `Sources: ${citations.join(" | ")}`);
@@ -591,10 +644,9 @@ function enforceAdvancedFindingSourceRows(markdown, sourceRegistry) {
   }
   const lines = String(markdown || "").replace(/\r/g, "").split("\n");
   const output = [];
-  const findingHeading = /^#{3,4}\s+Finding(?:\s*[:#-]|\s+[A-Z0-9-])/i;
   for (let index = 0; index < lines.length; index++) {
     const line = lines[index];
-    if (!findingHeading.test(line.trim())) { output.push(line); continue; }
+    if (!isAdvancedFindingHeading(line)) { output.push(line); continue; }
     output.push(line);
     let end = index + 1;
     while (end < lines.length && !/^#{1,4}\s+/.test(lines[end].trim())) end++;
@@ -654,7 +706,7 @@ function calibrateAdvancedFindingEvidence(markdown, sourceRegistry, companyWebsi
   const highRiskPublicTerms = /founder identity|solo founder|company registration|legal registration|unregistered|market demand|market size|willingness to pay|competitive advantage|differentiation|market validation|competitor|professional background|team credentials|partnership validation|problem statement|market problem|customer pain|target audience|target users|customer segment|customer segments|highest.convert/i;
   for (let i = 0; i < lines.length; i++) {
     const line = lines[i];
-    if (!/^#{3,4}\s+Finding\s*:/i.test(line.trim())) { output.push(line); continue; }
+    if (!isAdvancedFindingHeading(line)) { output.push(line); continue; }
     let end = i + 1;
     while (end < lines.length && !/^#{1,4}\s+/.test(lines[end].trim())) end++;
     const block = lines.slice(i, end);
@@ -702,11 +754,11 @@ function ensureAdvancedEvidenceSections(markdown, sourceRegistry, companyWebsite
   const lines = text.replace(/\r/g, "").split("\n");
   const gaps = [];
   for (let i = 0; i < lines.length; i++) {
-    if (!/^#{3,4}\s+Finding\s*:/i.test(lines[i].trim())) continue;
+    if (!isAdvancedFindingHeading(lines[i])) continue;
     let end = i + 1;
     while (end < lines.length && !/^#{1,4}\s+/.test(lines[end].trim())) end++;
     const block = lines.slice(i, end).join(" ");
-    const title = lines[i].replace(/^\s*#{3,4}\s+Finding\s*:\s*/i, "").trim();
+    const title = advancedFindingTitleFromHeading(lines[i]);
     const statusLine = lines.slice(i + 1, end).find(item => /^Status\s*:/i.test(advancedCleanMarkdownLabel(item))) || "";
     const status = advancedCleanMarkdownLabel(statusLine).split(":").slice(1).join(":").trim().toUpperCase();
     if (["NOT ESTABLISHED", "REQUIRES PRIVATE EVIDENCE", "PARTIALLY SUPPORTED"].includes(status)) gaps.push({ title, block, status });
@@ -770,7 +822,7 @@ function buildAdvancedEvidenceUtilization(markdown, sourceRegistry, companyWebsi
   const lines = String(markdown || "").replace(/\r/g, "").split("\n");
   const used = new Set();
   for (let i = 0; i < lines.length; i++) {
-    if (!/^#{3,4}\s+Finding\s*:/i.test(lines[i].trim())) continue;
+    if (!isAdvancedFindingHeading(lines[i])) continue;
     let end = i + 1;
     while (end < lines.length && !/^#{1,4}\s+/.test(lines[end].trim())) end++;
     const block = lines.slice(i, end).join("\n");
@@ -784,7 +836,7 @@ function buildAdvancedEvidenceUtilization(markdown, sourceRegistry, companyWebsi
   const unused = registry.filter(source => !used.has(String(source?.sourceId || source?.source_id || "").toUpperCase()));
   const sourceLabel = source => {
     const id = String(source?.sourceId || source?.source_id || "").toUpperCase();
-    const title = String(source?.title || source?.name || source?.description || "Untitled source").replace(/[|\\r\\n]+/g, " ").trim();
+    const title = advancedReadableSourceTitle(source);
     const url = canonicalAdvancedSourceUrl(source?.url || source?.sourceUrl || source?.canonicalUrl);
     const classification = classifyAdvancedEvidenceSource(source, companyWebsiteUrl);
     const reason = classification === "company-controlled"
@@ -836,13 +888,19 @@ function rebuildAdvancedFinalAssessment(markdown) {
   const lines = String(markdown || "").replace(/\r/g, "").split("\n");
   const counts = { SUPPORTED: 0, "PARTIALLY SUPPORTED": 0, "NOT ESTABLISHED": 0, "REQUIRES PRIVATE EVIDENCE": 0 };
   let total = 0;
+  let unclassified = 0;
   for (let i = 0; i < lines.length; i++) {
-    if (!/^#{3,4}\s+Finding\s*:/i.test(lines[i].trim())) continue;
+    if (!isAdvancedFindingHeading(lines[i])) continue;
     let end = i + 1;
     while (end < lines.length && !/^#{1,4}\s+/.test(lines[end].trim())) end++;
     const statusLine = lines.slice(i + 1, end).map(advancedCleanMarkdownLabel).find(line => /^Status\s*:/i.test(line)) || "";
-    const status = statusLine.split(":").slice(1).join(":").trim().toUpperCase();
-    if (Object.prototype.hasOwnProperty.call(counts, status)) { counts[status]++; total++; }
+    const status = statusLine.split(":").slice(1).join(":").trim().toUpperCase().replace(/[._-]+/g, " ").replace(/\s+/g, " ");
+    total++;
+    if (status === "SUPPORTED") counts.SUPPORTED++;
+    else if (status === "PARTIALLY SUPPORTED" || status === "PARTIAL") counts["PARTIALLY SUPPORTED"]++;
+    else if (/^NOT ESTABLISHED(?: BY ACCESSIBLE PUBLIC EVIDENCE)?$/.test(status)) counts["NOT ESTABLISHED"]++;
+    else if (/^(?:REQUIRES?|NEEDS?) PRIVATE EVIDENCE$/.test(status)) counts["REQUIRES PRIVATE EVIDENCE"]++;
+    else unclassified++;
     i = end - 1;
   }
   const score = getAdvancedReportField(markdown, "Overall Confidence Score") || "Not stated";
@@ -854,6 +912,7 @@ function rebuildAdvancedFinalAssessment(markdown) {
     `- Partially supported: ${counts["PARTIALLY SUPPORTED"]}.`,
     `- Not established by accessible public evidence: ${counts["NOT ESTABLISHED"]}.`,
     `- Require private evidence: ${counts["REQUIRES PRIVATE EVIDENCE"]}.`,
+    ...(unclassified ? [`- Findings with an unclassified or missing status: ${unclassified}.`] : []),
     `- Overall confidence: ${score}.`,
     "- Counts are calculated from the final finding Status fields after deduplication and evidence calibration.",
     "- This assessment measures the available evidence and its coverage; it is not an investment recommendation. Missing evidence does not prove that a claim is false.",
@@ -889,7 +948,7 @@ function appendAdvancedSourceRegistry(markdown, sourceRegistry) {
     const id = String(source?.sourceId || source?.source_id || "").toUpperCase();
     const url = canonicalAdvancedSourceUrl(source?.url || source?.sourceUrl || source?.canonicalUrl);
     if (!/^SOURCE_\d{2,3}$/.test(id) || !url) continue;
-    const title = esc(source?.title || source?.name || source?.description || id);
+    const title = esc(advancedReadableSourceTitle(source) || id);
     const type = esc(source?.sourceType || source?.source_type || source?.platform || source?.evidenceStream || "Public source");
     const date = esc(source?.publishedAt || source?.published_at || source?.accessedAt || source?.accessed_at || "Not stated");
     rows.push(`| ${id} | ${title} | ${type} | ${date} | [Open source](${url}) |`);
@@ -900,13 +959,18 @@ function appendAdvancedSourceRegistry(markdown, sourceRegistry) {
 function capAdvancedOverallConfidence(markdown, sourceRegistry, companyWebsiteUrl) {
   const sources = Array.isArray(sourceRegistry) ? sourceRegistry : [];
   const independentCount = sources.filter(source => classifyAdvancedEvidenceSource(source, companyWebsiteUrl) === "independent").length;
-  const match = String(markdown || "").match(/^(\s*(?:\*\*)?Overall Confidence Score(?:\*\*)?\s*:\s*)(\d{1,3})\s*\/\s*100(.*)$/im);
+  const lines = String(markdown || "").replace(/\r/g, "").split("\n");
+  const scoreLineIndex = lines.findIndex(line => /^Overall Confidence Score\s*:/i.test(advancedCleanMarkdownLabel(line)));
+  if (scoreLineIndex < 0) return String(markdown || "");
+  const cleanScoreLine = advancedCleanMarkdownLabel(lines[scoreLineIndex]);
+  const match = cleanScoreLine.match(/^Overall Confidence Score\s*:\s*(\d{1,3})\s*\/\s*100\b(.*)$/i);
   if (!match) return String(markdown || "");
-  const current = Math.max(0, Math.min(100, Number(match[2])));
+  const current = Math.max(0, Math.min(100, Number(match[1])));
   const ceiling = independentCount === 0 ? 55 : independentCount < 3 ? 65 : 80;
   const score = Math.min(current, ceiling);
   const label = score >= 75 ? "High" : score >= 50 ? "Moderate" : "Low";
-  return String(markdown || "").replace(match[0], `${match[1]}${score}/100 — ${label}`);
+  lines[scoreLineIndex] = advancedSetMarkdownField(lines[scoreLineIndex], "Overall Confidence Score", `${score}/100 — ${label}`);
+  return lines.join("\n");
 }
 function appendAdvancedCoverageAudit(markdown, audit) {
   // The model may already draft this audit. Replace that section with the
@@ -1156,7 +1220,7 @@ Classification for investor purpose: ${classification}. Do not include investor 
     console.info("ADVANCED_REPORT_QUALITY_AUDIT", JSON.stringify({
       uniqueSourceCount: sourceRegistry.length,
       duplicateSourceIdsRemapped: [...dedupedSources.idRemap.entries()].filter(([id, keeper]) => id !== keeper).length,
-      findingHeadingsAfterDeduplication: (reportMarkdown.match(/^#{3,4}\s+Finding\s*:/gmi) || []).length,
+      findingHeadingsAfterDeduplication: reportMarkdown.split("\\n").filter(isAdvancedFindingHeading).length,
       findingSourceRows: (reportMarkdown.match(/^Sources:/gmi) || []).length
     }));
 
