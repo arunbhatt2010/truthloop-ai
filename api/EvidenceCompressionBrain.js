@@ -1,5 +1,5 @@
 /* =========================================================
-   EVIDENCE COMPRESSION BRAIN v29.0 — MULTI-PLATFORM REVIEW SOURCE REGISTRY
+   EVIDENCE COMPRESSION BRAIN v30.0 — TRACEABLE EVIDENCE PRESERVATION
    TruthLoop AI
 
    CONTRACT — downstream names intentionally preserved:
@@ -221,46 +221,61 @@ const scoreSentence = (sentence, index, total) => {
   return score;
 };
 
+const preserveEvidenceExcerpt = (value, maxChars = 700) => {
+  const text = cleanText(value);
+  const limit = Math.max(0, Math.floor(Number(maxChars) || 0));
+  if (!text || !limit) return null;
+  if (text.length <= limit) return text;
+
+  // Evidence text is not ranked by positive/negative/business keywords.
+  // Retain evenly distributed verbatim windows so caveats and later passages
+  // are less likely to disappear merely because they occur near the end.
+  const marker = (index, total, from, to) =>
+    `[Excerpt ${index}/${total}; extracted-text characters ${from + 1}-${to}]`;
+  const windowCount = limit >= 1200 ? 4 : limit >= 500 ? 3 : 2;
+  const markerBudget = windowCount * 60;
+  const contentBudget = Math.max(windowCount, limit - markerBudget);
+  const windowSize = Math.max(1, Math.floor(contentBudget / windowCount));
+  const maxStart = Math.max(0, text.length - windowSize);
+  const chunks = [];
+  const usedRanges = new Set();
+
+  for (let i = 0; i < windowCount; i++) {
+    const ratio = windowCount === 1 ? 0 : i / (windowCount - 1);
+    const start = Math.min(maxStart, Math.floor(maxStart * ratio));
+    const end = Math.min(text.length, start + windowSize);
+    const key = `${start}:${end}`;
+    if (usedRanges.has(key)) continue;
+    usedRanges.add(key);
+    chunks.push(`${marker(chunks.length + 1, windowCount, start, end)}\n${text.slice(start, end)}`);
+  }
+
+  let output = chunks.join("\n\n");
+  if (output.length > limit) output = output.slice(0, limit).trimEnd();
+  return output;
+};
+
+// Signal summaries may be ranked; source evidence excerpts may not.
 const meaningfulText = (value, maxChars = 700, maxSentences = 5) => {
   const text = cleanText(value);
   if (!text) return null;
   if (text.length <= maxChars) return text;
-
   const sentences = splitSentences(text);
-
-  if (!sentences.length) {
-    return text.slice(0, maxChars).trim();
-  }
-
+  if (!sentences.length) return text.slice(0, maxChars).trim();
   const ranked = sentences
-    .map((sentence, index) => ({
-      sentence,
-      index,
-      score: scoreSentence(sentence, index, sentences.length)
-    }))
+    .map((sentence, index) => ({ sentence, index, score: scoreSentence(sentence, index, sentences.length) }))
     .sort((a, b) => b.score - a.score || a.index - b.index);
-
   const selected = [];
   let used = 0;
-
   for (const item of ranked) {
     if (selected.length >= maxSentences) break;
-
     const extra = item.sentence.length + (selected.length ? 1 : 0);
     if (used + extra > maxChars) continue;
-
     selected.push(item);
     used += extra;
   }
-
   if (!selected.length) return text.slice(0, maxChars).trim();
-
-  return selected
-    .sort((a, b) => a.index - b.index)
-    .map(item => item.sentence)
-    .join(" ")
-    .slice(0, maxChars)
-    .trim();
+  return selected.sort((a, b) => a.index - b.index).map(item => item.sentence).join(" ").slice(0, maxChars).trim();
 };
 
 /* ---------------------------------------------------------
@@ -425,13 +440,7 @@ const selectChecklistWebsitePages = (items, limit = MAX_WEBSITE_SOURCES) => {
 const compressWebsitePageToBudget = (content, maxChars) => {
   const original = String(content || "");
   if (!original || original.length <= maxChars) return original;
-  // Permit enough complete sentences to use the allocated website budget.
-  // A 5,000-sentence ceiling could discard large amounts of valid evidence
-  // even when the page was only slightly above the 1.5M combined cap.
-  const sentenceAllowance = Math.min(30000, Math.max(100, Math.ceil(Math.max(250, maxChars) / 60)));
-  const selected = meaningfulText(original, Math.max(250, maxChars), sentenceAllowance);
-  if (selected && selected.length <= maxChars) return selected;
-  return original.slice(0, Math.max(250, maxChars)).trimEnd();
+  return preserveEvidenceExcerpt(original, Math.max(250, maxChars)) || original.slice(0, Math.max(250, maxChars));
 };
 
 // Allocate the combined website-content budget without needlessly cutting
@@ -505,63 +514,44 @@ const allocateWebsitePageBudgets = (sources = [], totalBudget = MAX_PCF_WEBSITE_
    SOURCE EXTRACTION
 --------------------------------------------------------- */
 
+const collectEvidenceText = source => {
+  if (!source || typeof source !== "object") return "";
+  const candidates = [
+    source?.visibleText,
+    source?.fullText,
+    source?.full_text,
+    source?.selftext,
+    source?.body,
+    source?.postText,
+    source?.publicEvidence?.content,
+    source?.publicEvidence?.evidence,
+    source?.publicEvidence?.observation,
+    source?.content,
+    source?.contentSnippet,
+    source?.description,
+    source?.summary,
+    source?.text,
+    source?.headline
+  ];
+  const seen = new Set();
+  const parts = [];
+  for (const candidate of candidates) {
+    if (typeof candidate !== "string") continue;
+    const text = cleanText(candidate);
+    if (!text || seen.has(text)) continue;
+    seen.add(text);
+    parts.push(text);
+  }
+  return parts.join("\n\n");
+};
+
 const extractEvidenceText = (source, maxChars = 700, maxSentences = 5) =>
-  meaningfulText(
-    firstText(
-      source?.visibleText,
-      source?.fullText,
-      source?.full_text,
-      source?.selftext,
-      source?.body,
-      source?.postText,
-      source?.publicEvidence?.content,
-      source?.publicEvidence?.evidence,
-      source?.publicEvidence?.observation,
-      source?.content,
-      source?.body,
-      source?.contentSnippet,
-      source?.description,
-      source?.summary,
-      source?.text,
-      source?.headline
-    ),
-    maxChars,
-    maxSentences
-  );
+  preserveEvidenceExcerpt(collectEvidenceText(source), maxChars);
 
-
-const rawEvidenceText = source =>
-  cleanText(
-    firstText(
-      source?.visibleText,
-      source?.fullText,
-      source?.full_text,
-      source?.selftext,
-      source?.body,
-      source?.postText,
-      source?.publicEvidence?.content,
-      source?.publicEvidence?.evidence,
-      source?.publicEvidence?.observation,
-      source?.content,
-      source?.body,
-      source?.contentSnippet,
-      source?.description,
-      source?.summary,
-      source?.text,
-      source?.headline
-    )
-  );
+const rawEvidenceText = source => cleanText(collectEvidenceText(source));
 
 const sourceScore = (source, kind = "website") => {
-  const text = firstText(
-    source?.visibleText,
-    source?.content,
-    source?.body,
-    source?.description,
-    source?.text,
-    source?.about,
-    source?.summary
-  );
+  const text = collectEvidenceText(source);
 
   let score = Math.min(text.length / 500, 10);
 
@@ -750,19 +740,19 @@ const reduceDeepSignalFamilies = (deepFamilies = {}) => {
       family,
       memberCount: members.length,
       finding: meaningfulText(
-        findings.join(" "),
-        65,
-        1
+        [...new Set(findings)].join(" "),
+        600,
+        4
       ),
       basis: meaningfulText(
-        basis.join(" "),
-        20,
-        1
+        [...new Set(basis)].join(" "),
+        500,
+        4
       ),
-      supportingSourceUrls: sourceUrls.slice(0, 1),
-      confidence: Number(
-        Math.min(0.98, Math.max(0.75, averageConfidence)).toFixed(2)
-      )
+      supportingSourceUrls: sourceUrls.slice(0, 10),
+      confidence: confidenceValues.length
+        ? Number(Math.min(0.98, Math.max(0, averageConfidence)).toFixed(2))
+        : null
     };
   }
 
@@ -839,10 +829,9 @@ const buildGithubEvidence = source => {
     title: firstText(source?.title, source?.name).slice(0, 220) || null,
     url: getUrl(source),
     date: getDate(source),
-    description: meaningfulText(
+    description: preserveEvidenceExcerpt(
       firstText(source?.description, source?.summary),
-      500,
-      3
+      500
     ),
     content: extractEvidenceText(source, 6000, 60)
   };
@@ -1338,16 +1327,15 @@ async function loadEvidenceCompressionBrain({
         name:
           firstText(profileInput?.name).slice(0, 150) || null,
         headline:
-          meaningfulText(profileInput?.headline, 600, 4),
+          preserveEvidenceExcerpt(profileInput?.headline, 600),
         about:
-          meaningfulText(
+          preserveEvidenceExcerpt(
             firstText(
               profileInput?.about,
               profileInput?.summary,
               profileInput?.bio
             ),
-            2500,
-            10
+            2500
           ),
         location:
           firstText(profileInput?.location).slice(0, 120) || null,
@@ -1464,8 +1452,8 @@ async function loadEvidenceCompressionBrain({
     sourceType: `${platform}_profile`,
     platform,
     name: firstText(input?.profile?.name, input?.name, input?.profile?.username, input?.username).slice(0, 150) || null,
-    headline: meaningfulText(firstText(input?.profile?.headline, input?.profile?.description, input?.description), 500, 3),
-    about: meaningfulText(firstText(input?.profile?.about, input?.profile?.bio, input?.description), 1800, 8),
+    headline: preserveEvidenceExcerpt(firstText(input?.profile?.headline, input?.profile?.description, input?.description), 500),
+    about: preserveEvidenceExcerpt(firstText(input?.profile?.about, input?.profile?.bio, input?.description), 1800),
     profileUrl: getUrl(input?.profile || input) || getUrl(input) || null,
     url: getUrl(input?.profile || input) || getUrl(input) || null
   }) : null;
@@ -1579,7 +1567,7 @@ async function loadEvidenceCompressionBrain({
       reviewId: reviewId || null, title: displayReviewTitle, url: reviewUrl,
       date: publishedDate, publishedDate, collectedAt, rating, originalSite, reviewSource,
       traceabilityStatus: isGooglePlayListingFallback ? "provider_review_id_plus_app_listing" : "individual_review_permalink",
-      content: meaningfulText(reviewContent || reviewTitle, MAX_CAPTERRA_REVIEW_CONTENT_CHARS, 45) };
+      content: preserveEvidenceExcerpt(reviewContent || reviewTitle, MAX_CAPTERRA_REVIEW_CONTENT_CHARS) };
   }).filter(Boolean);
 
   const capterraInternalSourceAliases = [...capterraAliasMap.entries()].map(([alias, sourceId]) => ({ alias, sourceId }));
@@ -2108,9 +2096,9 @@ async function loadEvidenceCompressionBrain({
 
      The package is constructed with explicit section budgets instead
      of compressing a huge object recursively. If a package is still
-     over budget, reduce complete evidence sentences in stages.
-     Never replace evidence with arbitrary tiny fragments and never
-     return null merely because the first reduction pass missed budget.
+     over budget, reduce evidence with source-position-balanced verbatim
+     excerpts. Never rewrite evidence or silently discard caveats. If the
+     minimum preservation budgets still cannot fit, fail closed.
   ------------------------------------------------------- */
 
   const packageSize = pkg => JSON.stringify(pkg).length;
@@ -2145,6 +2133,9 @@ async function loadEvidenceCompressionBrain({
       productName: source.productName || null,
       vendorName: source.vendorName || null,
       reviewerName: source.reviewerName || null,
+      reviewId: source.reviewId || null,
+      traceabilityStatus: source.traceabilityStatus || (source.url ? "direct_url" : (source.reviewId ? "platform_id_without_permalink" : "no_direct_url")),
+      platform: source.platform || null,
       rating: source.rating ?? null,
       averageRating: source.averageRating ?? null,
       aggregateReviewCount: source.aggregateReviewCount ?? null,
@@ -2231,11 +2222,7 @@ const websiteScraper = websiteScraperSources.map(source => ({
   topicEvidenceSignals: Array.isArray(source.topicEvidenceSignals) ? source.topicEvidenceSignals.slice(0, 8) : [],
   sourceDomain: source.sourceDomain || null,
   sourceIndependence: source.sourceIndependence || null,
-  content: meaningfulText(
-    extractEvidenceText(source, budgetFor("cebWebsiteScraper"), 60),
-    budgetFor("cebWebsiteScraper"),
-    60
-  ),
+  content: extractEvidenceText(source, budgetFor("cebWebsiteScraper"), 60),
   metadata: source.metadata ?? null,
   structuredData: source.structuredData ?? null
 }));
@@ -2246,16 +2233,8 @@ const linkedinProfile = profile
       sourceType: profile.sourceType,
       profileUrl: profile.profileUrl,
       name: firstText(profile.name).slice(0, 120) || null,
-      headline: meaningfulText(
-        profile.headline,
-        Math.min(500, profileBudget),
-        4
-      ),
-      about: meaningfulText(
-        profile.about,
-        Math.min(1500, profileBudget),
-        8
-      ),
+      headline: preserveEvidenceExcerpt(profile.headline, Math.min(500, profileBudget)),
+      about: preserveEvidenceExcerpt(profile.about, Math.min(1500, profileBudget)),
       location: firstText(profile.location).slice(0, 80) || null,
       currentCompany: firstText(profile.currentCompany).slice(0, 100) || null
     }
@@ -2267,11 +2246,7 @@ const posts = linkedinPosts.map(post => ({
   url: getUrl(post),
   date: getDate(post),
   title: firstText(post.title, post.headline).slice(0, 100) || null,
-  content: meaningfulText(
-    extractEvidenceText(post, budgetFor("linkedinPosts"), 60),
-    budgetFor("linkedinPosts"),
-    60
-  )
+  content: extractEvidenceText(post, budgetFor("linkedinPosts"), 60)
 }));
 
 const articles = linkedinArticles.map(article => ({
@@ -2280,11 +2255,7 @@ const articles = linkedinArticles.map(article => ({
   url: getUrl(article),
   date: getDate(article),
   title: firstText(article.title, article.headline).slice(0, 100) || null,
-  content: meaningfulText(
-    extractEvidenceText(article, budgetFor("linkedinArticles"), 60),
-    budgetFor("linkedinArticles"),
-    60
-  )
+  content: extractEvidenceText(article, budgetFor("linkedinArticles"), 60)
 }));
 
 const github = githubEvidence
@@ -2295,16 +2266,11 @@ const github = githubEvidence
       title: firstText(githubEvidence.title, githubEvidence.name).slice(0, 160) || null,
       url: getUrl(githubEvidence),
       date: getDate(githubEvidence),
-      description: meaningfulText(
+      description: preserveEvidenceExcerpt(
         firstText(githubEvidence.description, githubEvidence.content),
-        Math.min(1000, profileBudget),
-        6
+        Math.min(1000, profileBudget)
       ),
-      content: meaningfulText(
-        extractEvidenceText(githubEvidence, budgetFor("github"), 60),
-        budgetFor("github"),
-        60
-      )
+      content: extractEvidenceText(githubEvidence, budgetFor("github"), 60)
     }
   : null;
 
@@ -2313,8 +2279,8 @@ const buildSocialProfileCompact = (source, platform) => source ? ({
   sourceType: source.sourceType || `${platform}_profile`,
   platform,
   name: firstText(source.name, source.username).slice(0, 150) || null,
-  headline: meaningfulText(source.headline, Math.min(500, profileBudget), 4),
-  about: meaningfulText(source.about, Math.min(900, profileBudget), 6),
+  headline: preserveEvidenceExcerpt(source.headline, Math.min(500, profileBudget)),
+  about: preserveEvidenceExcerpt(source.about, Math.min(900, profileBudget)),
   profileUrl: getUrl(source.profile || source) || getUrl(source),
   url: getUrl(source.profile || source) || getUrl(source)
 }) : null;
@@ -2331,11 +2297,7 @@ const buildSocialPostCompact = (posts, platform, limit) =>
     url: getUrl(post),
     date: getDate(post),
     title: firstText(post.title, post.headline, post.text).slice(0, 180) || null,
-    content: meaningfulText(
-      extractEvidenceText(post, budgetFor(platform === "x" ? "xPosts" : "redditPosts"), 50),
-      budgetFor(platform === "x" ? "xPosts" : "redditPosts"),
-      50
-    )
+    content: extractEvidenceText(post, budgetFor(platform === "x" ? "xPosts" : "redditPosts"), 50)
   })).filter(post => post.url || post.content);
 
 const xPostsCompact = buildSocialPostCompact(xPosts, "x", MAX_X_POSTS);
@@ -2353,7 +2315,7 @@ const thirdPartyProductsCompact = capterraProducts.map(product => ({
   averageRating: product.averageRating ?? null,
   aggregateReviewCount: product.aggregateReviewCount ?? null,
   collectedAt: product.collectedAt || null,
-  content: meaningfulText(product.content, Math.min(1800, budgetFor("thirdPartyProducts")), 18)
+  content: preserveEvidenceExcerpt(product.content, Math.min(1800, budgetFor("thirdPartyProducts")))
 }));
 
 const thirdPartyReviewsCompact = capterraReviewRecords.map(review => ({
@@ -2373,7 +2335,7 @@ const thirdPartyReviewsCompact = capterraReviewRecords.map(review => ({
   rating: review.rating ?? null,
   originalSite: review.originalSite || null,
   reviewSource: review.reviewSource || null,
-  content: meaningfulText(review.content, budgetFor("thirdPartyReviews"), 45)
+  content: preserveEvidenceExcerpt(review.content, budgetFor("thirdPartyReviews"))
 }));
 
 const capterraProductsCompact = thirdPartyProductsCompact.filter(item => item.platform === "capterra");
@@ -2529,11 +2491,11 @@ const capterraReviewsCompact = thirdPartyReviewsCompact.filter(item => item.plat
   const preCompressionPackageSize = finalSize;
 
   /*
-   * v29 budget contract:
+   * v30 budget contract:
    * - Keep all selected PCF page text unchanged when the combined website
    *   content is <= 300,000 characters.
-   * - If that combined website content exceeds the budget, compress selected
-   *   page text proportionally using complete evidence sentences.
+   * - If that combined website content exceeds the budget, preserve balanced
+   *   verbatim excerpts from the beginning, middle and end of each selected page.
    * - Non-PCF evidence streams share their existing additional 100,000-char cap.
    * - The complete serialized Loop 7 package must remain <= 1,600,000 chars.
    */
@@ -2559,9 +2521,11 @@ const capterraReviewsCompact = thirdPartyReviewsCompact.filter(item => item.plat
 
   const makeAdditionalFamilyBudgets = scale => Object.fromEntries(Object.entries(evidenceFamilies).map(([key, items]) => {
     const totalChars = familyTextChars[key] || 0;
-    if (!items.length || !totalChars) return [key, 1];
+    if (!items.length || !totalChars) return [key, 240];
     const familyBudget = Math.floor(totalChars * scale);
-    return [key, Math.max(1, Math.floor(familyBudget / items.length))];
+    // Keep a minimally useful verbatim excerpt per retained evidence record.
+    // If metadata plus these excerpts cannot fit, the final guard fails closed.
+    return [key, Math.max(240, Math.floor(familyBudget / items.length))];
   }));
 
   const dynamicTargetChars = MAX_TOTAL_PACKAGE_CHARS;
@@ -2577,7 +2541,7 @@ const capterraReviewsCompact = thirdPartyReviewsCompact.filter(item => item.plat
 
   if (finalSize > MAX_TOTAL_PACKAGE_CHARS || needsAdditionalBudgeting || websiteContentScale < 0.999) {
     let scale = additionalBudgetScale;
-    finalPackage = rebuildAtBudget(makeAdditionalFamilyBudgets(scale), Math.max(1, Math.floor(2200 * scale)), 0);
+    finalPackage = rebuildAtBudget(makeAdditionalFamilyBudgets(scale), Math.max(600, Math.floor(2200 * scale)), 0);
     finalSize = packageSize(finalPackage);
 
     // If package metadata/registries push the serialized package over 1.6M,
@@ -2585,7 +2549,7 @@ const capterraReviewsCompact = thirdPartyReviewsCompact.filter(item => item.plat
     // remain fixed so source content is not repeatedly re-compressed.
     for (let attempt = 0; finalSize > MAX_TOTAL_PACKAGE_CHARS && attempt < 8; attempt += 1) {
       scale *= 0.72;
-      finalPackage = rebuildAtBudget(makeAdditionalFamilyBudgets(scale), Math.max(1, Math.floor(1500 * scale)), 0);
+      finalPackage = rebuildAtBudget(makeAdditionalFamilyBudgets(scale), Math.max(600, Math.floor(1500 * scale)), 0);
       finalSize = packageSize(finalPackage);
     }
   }
@@ -2607,16 +2571,9 @@ const capterraReviewsCompact = thirdPartyReviewsCompact.filter(item => item.plat
     finalSize = packageSize(finalPackage);
   }
 
-  if (finalSize > MAX_TOTAL_PACKAGE_CHARS) {
-    // Last evidence-preserving reduction: selected PCF website content remains intact.
-    finalPackage = rebuildAtBudget(makeAdditionalFamilyBudgets(0.0001), 1, 0);
-    finalPackage.sourceLinks = undefined;
-    if (finalPackage.evidenceUniverse) {
-      finalPackage.evidenceUniverse.sourceLinks = [];
-      finalPackage.evidenceUniverse.sourceRegistry = undefined;
-    }
-    finalSize = packageSize(finalPackage);
-  }
+  // Do not silently reduce evidence bodies to one-character remnants merely
+  // to force a package under the transport ceiling. The validation below
+  // returns an explicit failure when the meaningful evidence cannot fit.
 
   const finalEvidenceUniverse = finalPackage?.evidenceUniverse || {};
   const finalPcfWebsiteSelectedChars =
