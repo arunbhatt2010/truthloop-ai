@@ -402,8 +402,15 @@ async function callAdvancedModel(system, userPayload, maxTokens = 8000, temperat
 }
 function canonicalAdvancedSourceUrl(value) {
   try {
-    const url = new URL(String(value || ""));
+    let raw = String(value || "").trim().replace(/^<|>$/g, "");
+    if (!raw || /(?:\.{3,}|\[truncated\]|\[incomplete\])/i.test(raw)) return "";
+    if (!/^https?:\/\//i.test(raw)) {
+      if (!/^(?:www\.)?[a-z0-9.-]+\.[a-z]{2,}(?::\d{1,5})?(?:[/?#][^\s]*)?$/i.test(raw)) return "";
+      raw = `https://${raw}`;
+    }
+    const url = new URL(raw);
     if (url.protocol !== "https:" && url.protocol !== "http:") return "";
+    if (!url.hostname.includes(".")) return "";
     url.hash = "";
     url.hostname = url.hostname.toLowerCase().replace(/^www\./i, "");
     for (const key of [...url.searchParams.keys()]) {
@@ -422,7 +429,7 @@ function dedupeAdvancedSourceRegistry(input) {
     const rawUrl = raw?.url || raw?.sourceUrl || raw?.canonicalUrl || "";
     const canonicalUrl = canonicalAdvancedSourceUrl(rawUrl);
     if (!/^SOURCE_\d{2,3}$/.test(id) || !canonicalUrl) continue;
-    const item = { ...raw, sourceId: id, url: String(rawUrl) };
+    const item = { ...raw, sourceId: id, url: canonicalUrl };
     const existing = byUrl.get(canonicalUrl);
     if (!existing) {
       byUrl.set(canonicalUrl, item);
@@ -490,6 +497,85 @@ function advancedFindingTitleFromHeading(line) {
     .replace(/^\s*#{2,6}\s+(?:#{1,6}\s+)*\*{0,2}Finding\s*:\s*/i, "")
     .replace(/\*\*/g, "")
     .trim();
+}
+
+function ensureAdvancedInvestigatedWebsiteField(markdown, validatedWebsiteUrl) {
+  const safeUrl = canonicalAdvancedSourceUrl(validatedWebsiteUrl);
+  if (!safeUrl) throw new Error("ADVANCED_VALIDATED_WEBSITE_URL_INVALID");
+  const lines = String(markdown || "").replace(/\r/g, "").split("\n");
+  const fieldPattern = /^\s*(?:\*\*)?Investigated Website(?:\*\*)?\s*:/i;
+  const existingIndex = lines.findIndex(line => fieldPattern.test(line));
+  const canonicalLine = `**Investigated Website:** ${safeUrl}`;
+  if (existingIndex >= 0) lines[existingIndex] = canonicalLine;
+  else {
+    const founderIndex = lines.findIndex(line => /^\s*(?:\*\*)?Founder(?:\*\*)?\s*:/i.test(line));
+    const companyIndex = lines.findIndex(line => /^\s*(?:\*\*)?Company Name(?:\*\*)?\s*:/i.test(line));
+    const insertAfter = founderIndex >= 0 ? founderIndex + 1 : companyIndex >= 0 ? companyIndex + 1 : 1;
+    lines.splice(insertAfter, 0, canonicalLine);
+  }
+  return lines.join("\n");
+}
+
+function advancedLegacySlideHeading(line) {
+  const match = String(line || "").trim().match(/^\*{2}\s*Slide\s+(\d+)\s*:\s*(.*?)\s*\*{2}$/i);
+  return match ? { slide: Number(match[1]), title: match[2].replace(/\*\*/g, "").trim() } : null;
+}
+
+// Normalize the two formats that have appeared in real model output into one
+// canonical finding representation before ANY downstream report processor runs.
+// This prevents a formatting variation from silently zeroing source/status audits.
+function normalizeAdvancedLegacyFindingFormat(markdown) {
+  const lines = String(markdown || "").replace(/\r/g, "").split("\n");
+  const output = [];
+  for (let i = 0; i < lines.length;) {
+    const legacy = advancedLegacySlideHeading(lines[i]);
+    if (!legacy) { output.push(lines[i++]); continue; }
+    let end = i + 1;
+    while (end < lines.length && !advancedLegacySlideHeading(lines[end]) && !/^\s*#{1,6}\s+/.test(lines[end])) end++;
+    const block = lines.slice(i + 1, end);
+    const sourceIds = new Set();
+    const slideNumbers = new Set([legacy.slide]);
+    const retained = [];
+    for (const line of block) {
+      if (advancedIsSourcesLine(line)) {
+        for (const id of line.match(/\bSOURCE_\d{2,3}\b/gi) || []) sourceIds.add(id.toUpperCase());
+        for (const ref of line.match(/\bSLIDE\s*#?\s*(\d+)\b/gi) || []) {
+          const number = Number(ref.match(/\d+/)?.[0]);
+          if (Number.isInteger(number) && number > 0) slideNumbers.add(number);
+        }
+        continue;
+      }
+      const existingSlides = line.match(/^\s*(?:[-*]\s*)?(?:\*\*)?Deck slides referenced(?:\*\*)?\s*:\s*(.*)$/i);
+      if (existingSlides) {
+        for (const value of existingSlides[1].match(/\b\d{1,3}\b/g) || []) slideNumbers.add(Number(value));
+      }
+      retained.push(line);
+    }
+    output.push(`### Finding: ${legacy.title || `Slide ${legacy.slide} finding`}`);
+    output.push(sourceIds.size
+      ? `Sources: ${[...sourceIds].sort((a,b) => Number(a.split("_")[1]) - Number(b.split("_")[1])).join(" | ")}`
+      : "Sources: No trackable public source found — deck-only statement or private evidence required.");
+    output.push(`Deck slides referenced: ${[...slideNumbers].filter(Number.isFinite).sort((a,b) => a-b).join(", ")}`);
+    output.push(...retained);
+    i = end;
+  }
+  return output.join("\n");
+}
+
+function advancedSafeSlidePreview(value, maxLength = 220) {
+  const text = String(value || "[No extractable text]").replace(/[|\r\n]+/g, " ").replace(/\s+/g, " ").trim();
+  if (text.length <= maxLength) return text;
+  const urls = [...text.matchAll(/https?:\/\/[^\s]+/gi)];
+  for (const match of urls) {
+    const start = match.index || 0;
+    const finish = start + match[0].length;
+    if (start < maxLength && finish > maxLength) {
+      return `${text.slice(0, start).trimEnd()} [URL omitted from preview; full URL retained in the finding/source registry]`;
+    }
+  }
+  const cut = text.slice(0, maxLength);
+  const boundary = cut.lastIndexOf(" ");
+  return `${(boundary > maxLength * 0.65 ? cut.slice(0, boundary) : cut).trimEnd()}…`;
 }
 function advancedReadableSourceTitle(source) {
   const rawTitle = String(source?.title || source?.name || source?.description || "").replace(/[|\r\n]+/g, " ").trim();
@@ -579,23 +665,26 @@ function advancedTokenCoverage(query, corpus) {
 }
 function advancedSourceRelevance(source, findingContexts) {
   const corpus = advancedSourceEvidenceText(source);
-  if (!corpus.trim()) return { label: "Not assessable from available metadata", score: 0, closest: "", reason: "Only a source record/URL is available; source contents were not retained in the report input." };
+  if (!corpus.trim()) return { label: "Not assessable — no retained source content", score: 0, closest: "", reason: "Only a source record/URL is available; no title, description, snippet or source body was retained for relevance review." };
   let best = { score: 0, title: "" };
   for (const item of findingContexts) {
     const score = advancedTokenCoverage(item.context, corpus);
     if (score > best.score) best = { score, title: item.title };
   }
-  const contentLength = String(source?.content || source?.text || source?.markdown || source?.readableText || source?.reviewText || "").length;
+  const body = String(source?.content || source?.text || source?.markdown || source?.readableText || source?.reviewText || "").trim();
+  const bodyLength = body.length;
+  if (bodyLength < 400) {
+    const label = best.score >= 0.08 ? "Potential relevance from metadata only — manual review" : "Metadata-only — content relevance not established";
+    const closest = best.title ? ` Closest topic match: “${best.title}” (${Math.round(best.score * 100)}% token overlap).` : "";
+    return { label, score: best.score, closest: best.title, reason: `Assessment is based only on retained title, description, snippet or source metadata; the original source body was not retained, so support or contradiction cannot be determined.${closest}` };
+  }
   if (best.score >= 0.18) {
-    return { label: "Potentially relevant — inspect for distinct support", score: best.score, closest: best.title, reason: `Its retained text overlaps most with “${best.title}”. It was not cited in that finding; verify the exact passage and provenance before adding it.` };
+    return { label: "Potentially relevant — inspect for distinct support", score: best.score, closest: best.title, reason: `Its retained source text overlaps most with “${best.title}”. It was not cited in that finding; verify the exact passage and provenance before adding it.` };
   }
   if (best.score >= 0.08) {
     return { label: "Possibly relevant — manual review", score: best.score, closest: best.title, reason: `Some topic overlap exists with “${best.title}”, but a direct supporting or contradictory passage was not identified in the cited findings.` };
   }
-  if (contentLength >= 400) {
-    return { label: "Low relevance to current finding set", score: best.score, closest: best.title, reason: "The retained source text has little topical overlap with the current claim set; it is retained for auditability, not treated as evidence." };
-  }
-  return { label: "Limited metadata relevance only", score: best.score, closest: best.title, reason: "Available title/description text does not show a clear direct link to a finding. The source is not treated as evidence without a claim-specific review." };
+  return { label: "Low relevance to current finding set", score: best.score, closest: best.title, reason: "The retained source body has little topical overlap with the current claim set; it is retained for auditability, not treated as evidence." };
 }
 function advancedExtractSourceIds(block) {
   const line = String(block || "").split("\n").find(advancedIsSourcesLine) || "";
@@ -637,11 +726,16 @@ function advancedReconcileFindingStatus(title, fields, currentStatus, ids, class
   const objectiveComparison = /\b(?:superior|outperform|better than|market leader|proven competitive advantage|validated differentiation|competitor performance comparison)\b/i.test(context);
   const actualPrivate = advancedIsActualPrivateClaim(context);
   const status = advancedNormalizeStatus(currentStatus);
-  const credentialsOrLegalClaim = /professional background|credentials?|work history|employment history|career history|prior company outcomes|previous ventures|past exits|educational qualifications|legal registration|incorporation|registered entity|shareholding|beneficial ownership|ownership documents/i.test(context);
-  const hasIndependentVerification = classes.includes("independent") || classes.includes("external-unclassified");
-  // A deck or self-authored profile can establish public founder association,
-  // but it cannot by itself verify credentials, legal status or ownership.
-  if (credentialsOrLegalClaim && !hasIndependentVerification) return "NOT ESTABLISHED";
+  const credentialsOrLegalClaim = /professional background|credentials?|work history|employment history|career history|prior company outcomes|previous ventures|past exits|educational qualifications|legal registration|incorporation|registered entity|unregistered|not registered|not incorporated|shareholding|beneficial ownership|ownership documents/i.test(context);
+  // A LinkedIn/profile account or an unclassified external page is not, by
+  // itself, independent verification of credentials, legal status or ownership.
+  const hasIndependentVerification = classes.includes("independent");
+  if (credentialsOrLegalClaim && !hasIndependentVerification) {
+    // The deck supports that the company disclosed an unregistered status;
+    // without an official registry result the underlying legal status remains unverified.
+    if (/unregistered|not registered|not incorporated/i.test(context) && deckSlides.length) return "PARTIALLY SUPPORTED";
+    return "NOT ESTABLISHED";
+  }
 
   // A described funnel / scaling rule is supportable as a stated strategy;
   // the funnel's actual conversion performance remains a separate private metric.
@@ -649,7 +743,8 @@ function advancedReconcileFindingStatus(title, fields, currentStatus, ids, class
     return "SUPPORTED";
   }
   // A mixed claim can have a supported public component and an unverified private metric.
-  if (/product availability and early acquisition|live product.{0,60}(?:acquisition|traffic|engagement)|(?:acquisition|traffic|engagement).{0,60}live product/i.test(`${title} ${context}`) && deckSlides.length) {
+  if ((/product availability and early acquisition|live product.{0,60}(?:acquisition|traffic|engagement)|(?:acquisition|traffic|engagement).{0,60}live product/i.test(`${title} ${context}`) ||
+       (/microsoft clarity|clarity session|linkedin.referred sessions|sessions recorded/i.test(context) && /live product|truthloop\.in\/app|website.*live/i.test(context))) && deckSlides.length) {
     return "PARTIALLY SUPPORTED";
   }
   // The deck can support the claim that it acknowledges pending validation; it does not establish traction.
@@ -677,10 +772,10 @@ function advancedReconcileFindingStatus(title, fields, currentStatus, ids, class
 function advancedDecisionRationale(status, title, fields, sourceEntries, deckSlides, classes) {
   const context = advancedFindingContextText(title, fields);
   const evidenceLabels = sourceEntries.map(item => `${item.id} (${item.title}; ${item.classification})`);
-  const evidenceLine = evidenceLabels.length
-    ? `Cited source basis: ${evidenceLabels.join("; ")}.`
-    : deckSlides.length ? `Deck basis: slide${deckSlides.length > 1 ? "s" : ""} ${deckSlides.join(", ")}; this supports what the deck states, not independent execution.`
-      : "Evidence basis: no claim-specific public Source ID or deck slide was linked to this finding.";
+  const evidenceParts = [];
+  if (evidenceLabels.length) evidenceParts.push(`Cited source basis: ${evidenceLabels.join("; ")}.`);
+  if (deckSlides.length) evidenceParts.push(`Pitch-deck basis: slide${deckSlides.length > 1 ? "s" : ""} ${deckSlides.join(", ")}; this supports what the deck states, not independent execution.`);
+  const evidenceLine = evidenceParts.length ? evidenceParts.join(" ") : "Evidence basis: no claim-specific public Source ID or deck slide was linked to this finding.";
   const classOnlyFirstParty = classes.length > 0 && classes.every(item => item === "company-controlled" || item === "platform-account-or-repository");
   const limitation = /founder|leadership/i.test(`${title} ${context}`)
     ? "This establishes public founder association only; legal ownership, incorporation status and formal executive responsibilities require separate records."
@@ -716,6 +811,7 @@ function advancedDecisionRationale(status, title, fields, sourceEntries, deckSli
     else if (/differentiation|competitor/i.test(`${title} ${context}`)) positive = "The company's evidence-first approach, cross-source synthesis and investigation modes are supported as its stated product position; comparative superiority is not established";
     else if (/pricing|payment|business model/i.test(`${title} ${context}`)) positive = "The published offer/pricing or described model is supported; completed payment behaviour, recurring revenue and commercial performance are not established";
     else if (/traction|revenue|customer|conversion|analytics|retention/i.test(`${title} ${context}`)) positive = "The public or deck-stated component is supported, but actual usage, payment, revenue or retention metrics remain unverified";
+    else if (/unregistered|not registered|not incorporated|incorporation|legal status/i.test(context)) positive = "The pitch deck explicitly discloses that the venture is unregistered; that supports the disclosure being made, but no official registry extract was supplied to verify the current legal status";
     return `${positive}. ${evidenceLine} The unresolved portion is not treated as false; it remains outside the evidence currently available. ${limitation}`;
   }
   if (status === "REQUIRES PRIVATE EVIDENCE") {
@@ -996,7 +1092,7 @@ function calibrateAdvancedFindingEvidence(markdown, sourceRegistry, companyWebsi
       const label = clean.slice(0, colon).trim();
       const val = clean.slice(colon + 1).trim();
       if (/^Status$/i.test(label)) { statusIndex = j; status = advancedNormalizeStatus(val); }
-      if (/^Confidence$/i.test(label)) { confidenceIndex = j; const m = val.match(/(\d{1,3})\s*%/); if (m) confidence = Number(m[1]); }
+      if (/^Confidence$/i.test(label)) { confidenceIndex = j; const m = val.match(/(\d{1,3})\s*(?:%|\/\s*100)/); if (m) confidence = Number(m[1]); }
     }
     let calibratedStatus = status;
     if (statusIndex >= 0) calibratedStatus = advancedReconcileFindingStatus(title, fields, status, ids, classes, deckSlides);
@@ -1015,7 +1111,12 @@ function calibrateAdvancedFindingEvidence(markdown, sourceRegistry, companyWebsi
       if (calibratedStatus === "PARTIALLY SUPPORTED") cap = 78;
       else if (calibratedStatus === "NOT ESTABLISHED") cap = 58;
       else if (calibratedStatus === "REQUIRES PRIVATE EVIDENCE") cap = 48;
-      else if (calibratedStatus === "SUPPORTED" && !ids.length && deckSlides.length) cap = 82;
+      else if (calibratedStatus === "SUPPORTED") {
+        const hasIndependentSource = classes.includes("independent");
+        // Company/deck/account-controlled sources support representations, but
+        // they do not justify near-certainty about real-world facts.
+        cap = hasIndependentSource ? 90 : (ids.length || deckSlides.length ? 84 : 65);
+      }
       confidence = Math.min(confidence, cap);
       const narrative = `${fields.finding || ""} ${fields.reasoning || ""}`;
       const clearPositiveSupport = /(?:confirms?|consistent(?:ly)?|clearly (?:states|outlines|describes|identifies)|explicitly (?:states|identifies|acknowledges)|repeatedly (?:highlight|highlights|emphasize|emphasizes|state|states)|frequently (?:address(?:es)?|target)|publicly associated|is live at|details? the|outlined(?: in)?|are outlined|acknowledges? .*risk)/i.test(narrative);
@@ -1024,7 +1125,7 @@ function calibrateAdvancedFindingEvidence(markdown, sourceRegistry, companyWebsi
         const supportFloor = hasMultipleEvidenceTypes && deckSlides.length ? 75 : ids.length ? 68 : 65;
         confidence = Math.max(confidence, Math.min(supportFloor, cap));
       }
-      block[confidenceIndex] = advancedSetMarkdownField(block[confidenceIndex], "Confidence", `${confidence}%`);
+      block[confidenceIndex] = advancedSetMarkdownField(block[confidenceIndex], "Confidence", `${confidence}/100`);
     }
     const evidenceBasisAlready = block.some(item => /Evidence basis\s*:/i.test(advancedCleanMarkdownLabel(item)));
     if (!evidenceBasisAlready) {
@@ -1146,7 +1247,7 @@ function buildAdvancedEvidenceUtilization(markdown, sourceRegistry, companyWebsi
     `- Sources cited by at least one finding: ${usedCount}.`,
     `- Sources collected but not directly cited by a finding: ${unused.length}.`,
     "- A source counts as used only when its Source ID appears in a finding. A collected source is not automatically supporting evidence.",
-    "- Each unused source below is assessed against the complete set of claim/finding contexts using its retained title, description and text. Relevance is a review cue, not proof that the source supports the claim.",
+    "- Each unused source is screened against the finding contexts using only the fields actually retained (title, description, snippet and/or source body). Metadata-only matches are explicitly labelled; they do not establish that the original source supports or contradicts a claim.",
     "",
     "## Unused Source Relevance Assessment",
     "",
@@ -1221,6 +1322,74 @@ function rebuildAdvancedFinalAssessment(markdown) {
   return kept.join("\n");
 }
 
+function expectedDeckSlideCount(deckAudit) {
+  const slides = Array.isArray(deckAudit?.slide_numbers_detected) ? deckAudit.slide_numbers_detected : [];
+  return slides.length || Number(deckAudit?.detected_slide_count || 0) || 0;
+}
+function auditAdvancedReportIntegrity(markdown, sourceRegistry, deckAudit, expectedWebsiteUrl) {
+  const lines = String(markdown || "").replace(/\r/g, "").split("\n");
+  const registry = Array.isArray(sourceRegistry) ? sourceRegistry : [];
+  const registryById = new Map();
+  for (const source of registry) {
+    const id = String(source?.sourceId || source?.source_id || "").trim().toUpperCase();
+    const url = canonicalAdvancedSourceUrl(source?.url || source?.sourceUrl || source?.canonicalUrl);
+    if (/^SOURCE_\d{2,3}$/.test(id) && url) registryById.set(id, { source, url });
+  }
+  const findings = [];
+  const citedIds = new Set();
+  const issues = [];
+  for (let i = 0; i < lines.length; i++) {
+    if (!isAdvancedFindingHeading(lines[i])) continue;
+    let end = i + 1;
+    while (end < lines.length && !/^#{1,4}\s+/.test(lines[end].trim())) end++;
+    const block = lines.slice(i, end).join("\n");
+    const fields = advancedFindingFields(lines.slice(i + 1, end).join("\n"));
+    const title = advancedFindingTitleFromHeading(lines[i]);
+    const status = advancedNormalizeStatus(fields.status);
+    const ids = advancedExtractSourceIds(block);
+    const slides = advancedFindingDeckSlides(block);
+    findings.push({ title, status, fields, ids, slides });
+    if (!fields.claim || !fields.finding) issues.push(`${title}: missing Claim or Finding field`);
+    if (!["SUPPORTED", "PARTIALLY SUPPORTED", "NOT ESTABLISHED", "REQUIRES PRIVATE EVIDENCE"].includes(status)) issues.push(`${title}: invalid/missing status`);
+    if (!fields.decisionRationale) issues.push(`${title}: missing decision rationale`);
+    const pptxSlideMappingRequired = String(deckAudit?.deck_format || "").toUpperCase() === "PPTX" && expectedDeckSlideCount(deckAudit) > 0;
+    if (pptxSlideMappingRequired && !slides.length) issues.push(`${title}: no deck slide reference`);
+    for (const id of ids) {
+      citedIds.add(id);
+      if (!registryById.has(id)) issues.push(`${title}: ${id} has no valid registry URL`);
+    }
+    i = end - 1;
+  }
+  if (!findings.length) issues.push("No canonical findings were parsed; report generation format is unsupported");
+  const validUsed = new Set([...citedIds].filter(id => registryById.has(id)));
+  const trackableCount = registryById.size;
+  const unusedCount = trackableCount - validUsed.size;
+  const utilizationUsed = lines.find(line => /^- Sources cited by at least one finding:/i.test(line.trim()));
+  const utilizationUnused = lines.find(line => /^- Sources collected but not directly cited by a finding:/i.test(line.trim()));
+  if (!utilizationUsed || Number(utilizationUsed.match(/(\d+)/)?.[1]) !== validUsed.size) issues.push("Evidence Utilization used-source count does not match finding citations");
+  if (!utilizationUnused || Number(utilizationUnused.match(/(\d+)/)?.[1]) !== unusedCount) issues.push("Evidence Utilization unused-source count does not match registry minus cited IDs");
+  const finalTotalLine = lines.find(line => /^- Total distinct findings:/i.test(line.trim()));
+  if (!finalTotalLine || Number(finalTotalLine.match(/(\d+)/)?.[1]) !== findings.length) issues.push("Final Evidence Assessment finding total does not match parsed findings");
+  const consistencyLine = lines.find(line => /^- Distinct findings checked:/i.test(line.trim()));
+  if (!consistencyLine || Number(consistencyLine.match(/(\d+)/)?.[1]) !== findings.length) issues.push("Consistency Audit count does not match parsed findings");
+  const reportWebsiteLine = lines.find(line => /^\s*(?:\*\*)?Investigated Website(?:\*\*)?\s*:/i.test(line));
+  const reportWebsite = reportWebsiteLine ? reportWebsiteLine.replace(/^.*?:\s*/, "").replace(/\*\*/g, "").trim() : "";
+  if (!canonicalAdvancedSourceUrl(reportWebsite) || canonicalAdvancedSourceUrl(reportWebsite) !== canonicalAdvancedSourceUrl(expectedWebsiteUrl)) issues.push("Investigated Website field is missing, partial, or does not match the validated submitted URL");
+  const expectedSlides = new Set((deckAudit?.slide_numbers_detected || []).map(Number));
+  const mappedSlides = new Set(findings.flatMap(item => item.slides));
+  // Slides without a relevant finding are allowed, but every mapped slide must exist in the deck.
+  for (const slide of mappedSlides) if (expectedSlides.size && !expectedSlides.has(slide)) issues.push(`Finding references non-existent deck slide ${slide}`);
+  return {
+    ok: issues.length === 0,
+    findingCount: findings.length,
+    statusCounts: findings.reduce((counts, item) => { counts[item.status] = (counts[item.status] || 0) + 1; return counts; }, {}),
+    citedSourceCount: validUsed.size,
+    unusedSourceCount: unusedCount,
+    citedSourceIds: [...validUsed].sort(),
+    issues
+  };
+}
+
 function appendAdvancedSourceRegistry(markdown, sourceRegistry) {
   const lines = String(markdown || "").replace(/\r/g, "").split("\n");
   const kept = [];
@@ -1247,6 +1416,7 @@ function appendAdvancedSourceRegistry(markdown, sourceRegistry) {
   return [...kept, ...registryBlock].join("\n");
 }
 function capAdvancedOverallConfidence(markdown, sourceRegistry, companyWebsiteUrl) {
+  const registryById = new Map((Array.isArray(sourceRegistry) ? sourceRegistry : []).map(source => [String(source?.sourceId || source?.source_id || "").toUpperCase(), source]));
   const lines = String(markdown || "").replace(/\r/g, "").split("\n");
   const scoreLineIndex = lines.findIndex(line => /^Overall Confidence Score\s*:/i.test(advancedCleanMarkdownLabel(line)));
   if (scoreLineIndex < 0) return String(markdown || "");
@@ -1256,18 +1426,26 @@ function capAdvancedOverallConfidence(markdown, sourceRegistry, companyWebsiteUr
     let end = i + 1;
     while (end < lines.length && !/^#{1,4}\s+/.test(lines[end].trim())) end++;
     const fields = advancedFindingFields(lines.slice(i + 1, end).join("\n"));
-    const match = String(fields.confidence || "").match(/(\d{1,3})\s*%/);
+    const match = String(fields.confidence || "").match(/(\d{1,3})\s*(?:%|\/\s*100)/);
     if (match) {
       const value = Math.max(0, Math.min(100, Number(match[1])));
       const status = advancedNormalizeStatus(fields.status);
-      const cap = status === "PARTIALLY SUPPORTED" ? 78 : status === "NOT ESTABLISHED" ? 58 : status === "REQUIRES PRIVATE EVIDENCE" ? 48 : 95;
+      let cap = 95;
+      if (status === "PARTIALLY SUPPORTED") cap = 78;
+      else if (status === "NOT ESTABLISHED") cap = 58;
+      else if (status === "REQUIRES PRIVATE EVIDENCE") cap = 48;
+      else if (status === "SUPPORTED") {
+        const ids = advancedExtractSourceIds(lines.slice(i, end).join("\n"));
+        const classes = ids.map(id => classifyAdvancedEvidenceSource(registryById.get(id), companyWebsiteUrl));
+        cap = classes.includes("independent") ? 90 : (ids.length || advancedFindingDeckSlides(lines.slice(i, end).join("\n")).length ? 84 : 65);
+      }
       scores.push(Math.min(value, cap));
     }
     i = end - 1;
   }
   if (!scores.length) return String(markdown || "");
   const score = Math.round(scores.reduce((sum, value) => sum + value, 0) / scores.length);
-  const label = score >= 75 ? "High" : score >= 50 ? "Moderate" : "Low";
+  const label = score >= 85 ? "High" : score >= 60 ? "Moderate" : "Low";
   lines[scoreLineIndex] = advancedSetMarkdownField(lines[scoreLineIndex], "Overall Confidence Score", `${score}/100 — ${label}`);
   return lines.join("\n");
 }
@@ -1309,7 +1487,7 @@ function appendAdvancedCoverageAudit(markdown, audit) {
   }
   const slideTable = (audit.slides || []).map(slide => {
     const linked = findingBySlide.get(Number(slide.slide_number)) || [];
-    const preview = String(slide.text_preview || "[No extractable text]").replace(/[|\r\n]+/g, " ").slice(0, 220);
+    const preview = advancedSafeSlidePreview(slide.text_preview || "[No extractable text]", 220);
     return `| ${slide.slide_number} | ${slide.extraction_status || "unknown"} | ${Number(slide.text_char_count || 0)} | ${preview} | ${linked.length ? linked.join("; ") : "No finding explicitly mapped — review coverage"} |`;
   });
   const visualNote = pictureCount === 0 && chartCount === 0
@@ -1533,6 +1711,8 @@ Classification for investor purpose: ${classification}. Do not include investor 
     );
     if (!reportMarkdown || reportMarkdown.length < 800) throw new Error("ADVANCED_REPORT_OUTPUT_INSUFFICIENT");
     const coverageAudit = buildAdvancedCoverageAudit(deck);
+    reportMarkdown = ensureAdvancedInvestigatedWebsiteField(reportMarkdown, websiteUrl);
+    reportMarkdown = normalizeAdvancedLegacyFindingFormat(reportMarkdown);
     reportMarkdown = deduplicateAdvancedFindingBlocks(reportMarkdown);
     reportMarkdown = enforceAdvancedFindingSourceRows(reportMarkdown, sourceRegistry);
     reportMarkdown = calibrateAdvancedFindingEvidence(reportMarkdown, sourceRegistry, websiteUrl);
@@ -1544,10 +1724,16 @@ Classification for investor purpose: ${classification}. Do not include investor 
     reportMarkdown = rebuildAdvancedFinalAssessment(reportMarkdown);
     reportMarkdown = buildAdvancedConsistencyAudit(reportMarkdown);
     reportMarkdown = appendAdvancedSourceRegistry(reportMarkdown, sourceRegistry);
+    const reportIntegrity = auditAdvancedReportIntegrity(reportMarkdown, sourceRegistry, coverageAudit, websiteUrl);
+    console.info("ADVANCED_REPORT_INTEGRITY_GATE", JSON.stringify(reportIntegrity));
+    if (!reportIntegrity.ok) {
+      console.error("ADVANCED_REPORT_INTEGRITY_GATE_FAILED", JSON.stringify(reportIntegrity.issues));
+      throw new Error("ADVANCED_REPORT_INTEGRITY_GATE_FAILED");
+    }
     console.info("ADVANCED_REPORT_QUALITY_AUDIT", JSON.stringify({
       uniqueSourceCount: sourceRegistry.length,
       duplicateSourceIdsRemapped: [...dedupedSources.idRemap.entries()].filter(([id, keeper]) => id !== keeper).length,
-      findingHeadingsAfterDeduplication: reportMarkdown.split("\\n").filter(isAdvancedFindingHeading).length,
+      findingHeadingsAfterDeduplication: reportMarkdown.split("\n").filter(isAdvancedFindingHeading).length,
       findingSourceRows: (reportMarkdown.match(/^Sources:/gmi) || []).length
     }));
 
