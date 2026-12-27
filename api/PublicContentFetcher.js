@@ -1,3 +1,6 @@
+import { lookup as pcfDnsLookup } from "node:dns/promises";
+import { isIP as pcfIsIP } from "node:net";
+
 /* ============================================================
    PUBLIC CONTENT FETCHER v7 — PUBLIC WEB DISCOVERY + FIRST-PARTY/EXTERNAL EVIDENCE
    TruthLoop Universal Public Evidence Pipeline
@@ -592,7 +595,7 @@ function extractSitemapLocs(text = "", baseUrl = "") {
     );
 }
 
-async function discoverSitemapUrls(rootUrl = "") {
+async function discoverSitemapUrls(rootUrl = "", advancedMode = false) {
     let origin = "";
 
     try {
@@ -602,6 +605,9 @@ async function discoverSitemapUrls(rootUrl = "") {
     }
 
     const discoveredSitemaps = new Set();
+    const sitemapFetch = (url) => advancedMode
+        ? fetchAdvancedPublicUrlWithRedirects(url)
+        : fetchWithTimeout(url);
 
     const candidates = [
     `${origin}/sitemap.xml`,
@@ -618,7 +624,7 @@ async function discoverSitemapUrls(rootUrl = "") {
 ];
 
     try {
-        const robotsResponse = await fetchWithTimeout(`${origin}/robots.txt`);
+        const robotsResponse = await sitemapFetch(`${origin}/robots.txt`);
         if (robotsResponse.ok) {
             const robotsText = await robotsResponse.text();
             const robotMatches = robotsText.match(/^\s*Sitemap:\s*(\S+)/gim) || [];
@@ -637,7 +643,7 @@ async function discoverSitemapUrls(rootUrl = "") {
         discoveredSitemaps.add(sitemapUrl);
 
         try {
-            const response = await fetchWithTimeout(sitemapUrl);
+            const response = await sitemapFetch(sitemapUrl);
             if (!response.ok) continue;
 
             const xml = await response.text();
@@ -660,7 +666,7 @@ async function discoverSitemapUrls(rootUrl = "") {
 
     for (const sitemapUrl of finalSitemapUrls) {
         try {
-            const response = await fetchWithTimeout(sitemapUrl);
+            const response = await sitemapFetch(sitemapUrl);
             if (!response.ok) continue;
             const xml = await response.text();
             const locs = extractSitemapLocs(xml, sitemapUrl);
@@ -1870,6 +1876,57 @@ function isPublicHttpUrl(value = "") {
     return true;
 }
 
+function pcfAdvancedPublicIp(address = "") {
+    const value = String(address).toLowerCase().replace(/^\[|\]$/g, "");
+    if (value.startsWith("::ffff:")) return pcfAdvancedPublicIp(value.slice(7));
+    if (pcfIsIP(value) === 4) {
+        const parts = value.split(".").map(Number);
+        if (parts.length !== 4 || parts.some(n => n < 0 || n > 255)) return false;
+        const [a, b, c] = parts;
+        if (a === 0 || a === 10 || a === 127 || a >= 224) return false;
+        if (a === 100 && b >= 64 && b <= 127) return false;
+        if (a === 169 && b === 254) return false;
+        if (a === 172 && b >= 16 && b <= 31) return false;
+        if (a === 192 && (b === 168 || (b === 0 && c === 0) || (b === 0 && c === 2))) return false;
+        if (a === 198 && (b === 18 || b === 19 || (b === 51 && c === 100))) return false;
+        if (a === 203 && b === 0 && c === 113) return false;
+        return true;
+    }
+    if (pcfIsIP(value) === 6) {
+        if (value === "::" || value === "::1" || /^f[cd]/i.test(value) || /^fe[89ab]/i.test(value) ||
+            value.startsWith("ff") || value.startsWith("2001:db8:") || value.startsWith("::ffff:")) return false;
+        return true;
+    }
+    return false;
+}
+
+async function pcfAdvancedSafePublicUrl(value = "") {
+    let url;
+    try { url = new URL(value); } catch { return false; }
+    if (!isPublicHttpUrl(url.toString())) return false;
+    const hostname = url.hostname.replace(/^\[|\]$/g, "");
+    if (pcfIsIP(hostname)) return pcfAdvancedPublicIp(hostname);
+    try {
+        const records = await pcfDnsLookup(hostname, { all: true, verbatim: true });
+        return Array.isArray(records) && records.length > 0 && records.every(record => pcfAdvancedPublicIp(record.address));
+    } catch {
+        return false;
+    }
+}
+
+async function fetchAdvancedPublicUrlWithRedirects(initialUrl, options = {}, timeoutMs = DEFAULT_TIMEOUT_MS, maxRedirects = 4) {
+    let currentUrl = normalizeUrl(initialUrl);
+    for (let hop = 0; hop <= maxRedirects; hop++) {
+        if (!currentUrl || !(await pcfAdvancedSafePublicUrl(currentUrl))) throw new Error("BLOCKED_ADVANCED_NON_PUBLIC_URL");
+        const response = await fetchWithTimeout(currentUrl, { ...options, redirect: "manual" }, timeoutMs);
+        if (![301, 302, 303, 307, 308].includes(Number(response.status))) return response;
+        const location = response.headers?.get?.("location");
+        if (!location) return response;
+        currentUrl = normalizeUrl(location, currentUrl);
+    }
+    throw new Error("ADVANCED_REDIRECT_LIMIT_EXCEEDED");
+}
+
 async function fetchPublicUrlWithRedirects(initialUrl, options = {}, timeoutMs = EXTERNAL_PAGE_TIMEOUT_MS, maxRedirects = 4) {
     let currentUrl = normalizeUrl(initialUrl);
     for (let hop = 0; hop <= maxRedirects; hop++) {
@@ -1899,21 +1956,24 @@ async function mapWithConcurrency(items, limit, worker) {
     return results;
 }
 
-async function fetchExternalSearchEvidence(hits, rootUrl) {
+async function fetchExternalSearchEvidence(hits, rootUrl, advancedMode = false) {
     const selectedHits = (Array.isArray(hits) ? hits : []).slice(0, MAX_EXTERNAL_EVIDENCE_FETCHES);
     const results = await mapWithConcurrency(selectedHits, EXTERNAL_FETCH_CONCURRENCY, async hit => {
         const url = normalizeUrl(hit?.url || "");
         if (!url) return null;
         try {
             if (!isPublicHttpUrl(url)) return null;
-            const response = await fetchPublicUrlWithRedirects(url, {
+            const externalRequestOptions = {
                 method: "GET",
                 headers: {
                     "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/131 Safari/537.36",
                     "Accept": "text/html,application/xhtml+xml,text/plain;q=0.9,*/*;q=0.5",
                     "Accept-Language": "en-US,en;q=0.8"
                 }
-            }, EXTERNAL_PAGE_TIMEOUT_MS);
+            };
+            const response = advancedMode
+                ? await fetchAdvancedPublicUrlWithRedirects(url, externalRequestOptions, EXTERNAL_PAGE_TIMEOUT_MS)
+                : await fetchPublicUrlWithRedirects(url, externalRequestOptions, EXTERNAL_PAGE_TIMEOUT_MS);
             const finalUrl = normalizeUrl(response.url || url);
             if (!response.ok) return null;
             if (!finalUrl || isSameHost(finalUrl, rootUrl)) return null;
@@ -2107,7 +2167,8 @@ function enqueueUrls(queue, urls, visited, websiteRootUrl) {
 }
 
 export async function acquirePublicContent({
-    profileLinks = []
+    profileLinks = [],
+    advancedMode = false
 } = {}) {
     const requested = Array.isArray(profileLinks)
         ? profileLinks.map(value => normalizeUrl(value)).filter(Boolean)
@@ -2142,7 +2203,7 @@ export async function acquirePublicContent({
     // Preserve the existing website-primary route exactly. LinkedIn-primary
     // requests discover a website only after fetching the supplied profile.
     if (websiteRootUrl) {
-        const sitemapUrls = await discoverSitemapUrls(websiteRootUrl);
+        const sitemapUrls = await discoverSitemapUrls(websiteRootUrl, advancedMode);
         for (const sitemapUrl of sitemapUrls) discoveredSitemaps.add(sitemapUrl);
         enqueueUrls(queue, sitemapUrls, visited, websiteRootUrl);
         sitemapSeeded = true;
@@ -2173,15 +2234,17 @@ export async function acquirePublicContent({
         visited.add(url);
 
         try {
-            const response = await fetchWithTimeout(url, {
+            const pageRequestOptions = {
                 method: "GET",
-                redirect: "follow",
                 headers: {
                     "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/131 Safari/537.36",
                     "Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
                     "Accept-Language": "en-US,en;q=0.9"
                 }
-            });
+            };
+            const response = advancedMode
+                ? await fetchAdvancedPublicUrlWithRedirects(url, pageRequestOptions)
+                : await fetchWithTimeout(url, { ...pageRequestOptions, redirect: "follow" });
 
             const html = await response.text();
             const source = buildSource({
@@ -2210,7 +2273,7 @@ export async function acquirePublicContent({
                     websiteDiscovery.status = "website_discovered";
                     queue.push(websiteRootUrl);
                     if (!sitemapSeeded) {
-                        const sitemapUrls = await discoverSitemapUrls(websiteRootUrl);
+                        const sitemapUrls = await discoverSitemapUrls(websiteRootUrl, advancedMode);
                         for (const sitemapUrl of sitemapUrls) discoveredSitemaps.add(sitemapUrl);
                         enqueueUrls(queue, sitemapUrls, visited, websiteRootUrl);
                         sitemapSeeded = true;
@@ -2269,7 +2332,7 @@ export async function acquirePublicContent({
                 websiteRootUrl &&
                 isSameHost(source.sourceUrl, websiteRootUrl)
             ) {
-                const sitemapUrls = await discoverSitemapUrls(source.sourceUrl);
+                const sitemapUrls = await discoverSitemapUrls(source.sourceUrl, advancedMode);
                 for (const sitemapUrl of sitemapUrls) discoveredSitemaps.add(sitemapUrl);
                 enqueueUrls(queue, sitemapUrls, visited, websiteRootUrl);
                 sitemapSeeded = true;
@@ -2350,7 +2413,7 @@ export async function acquirePublicContent({
     if (webSearchDiscovery.enabled && firstPartyRoot) {
         try {
             const discovered = await discoverPublicWebSearchHits(firstPartyRoot, webSearchRootUrl);
-            const fetchedExternalSources = await fetchExternalSearchEvidence(discovered.hits, webSearchRootUrl);
+            const fetchedExternalSources = await fetchExternalSearchEvidence(discovered.hits, webSearchRootUrl, advancedMode);
             const deduplicated = removeSearchDuplicatesAgainstFirstParty(fetchedExternalSources, sources, webSearchRootUrl);
             sources.push(...deduplicated.sources);
             const retainedCategoryCounts = deduplicated.sources.reduce((counts, source) => {
