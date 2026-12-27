@@ -292,6 +292,10 @@ async function callAdvancedModel(system, userPayload, maxTokens = 8000, temperat
   return text.trim();
 }
 async function processAdvancedInvestigation(req, res, body) {
+  // TEMPORARY ADVANCED TEST BYPASS — TEST WINDOW ONLY.
+  // Set to false (or comment out this switch and restore the payment check below)
+  // after validation to require verified Razorpay payment again.
+  const ADVANCED_TEMPORARY_PAYWALL_BYPASS = true;
   const token = advancedBearer(req);
   if (!token) return advancedJson(res, 401, { ok: false, error: "AUTH_REQUIRED" });
   const user = await advancedVerifyUser(token);
@@ -329,22 +333,18 @@ async function processAdvancedInvestigation(req, res, body) {
       await advancedRest(
         `advanced_investigations?id=eq.${encodeURIComponent(investigationId)}&user_id=eq.${encodeURIComponent(user.id)}`,
         "PATCH",
-        { status: "completed", payment_status: "paid", report_id: reports[0].id, completed_at: reports[0].created_at }
+        { status: "completed", payment_status: ADVANCED_TEMPORARY_PAYWALL_BYPASS ? "unpaid" : "paid", report_id: reports[0].id, completed_at: reports[0].created_at }
       );
     }
     return advancedJson(res, 200, { ok: true, completed: true, report: reports[0] });
   }
-  // TEMPORARY ADVANCED TEST BYPASS — REMOVE/COMMENT AFTER SUCCESSFUL TEST.
   // Server-side switch is required because browser-only bypasses must never unlock processing.
-  // Keep this TRUE only on the test deployment. Set false (or comment this block)
-  // to restore mandatory verified Razorpay payment before any investigation work.
-  const ADVANCED_TEMPORARY_PAYWALL_BYPASS = true;
   if (ADVANCED_TEMPORARY_PAYWALL_BYPASS) {
     console.warn("ADVANCED_TEMPORARY_PAYWALL_BYPASS_ACTIVE", { investigationId, userId: user.id });
     await advancedRest(
       `advanced_investigations?id=eq.${encodeURIComponent(investigationId)}&user_id=eq.${encodeURIComponent(user.id)}`,
       "PATCH",
-      { status: "payment_verified", payment_status: "test_bypass" }
+      { status: "payment_verified", payment_status: "unpaid" }
     );
   } else {
     const paymentRows = await advancedRest(
@@ -473,7 +473,7 @@ async function processAdvancedInvestigation(req, res, body) {
     const completedAt = new Date().toISOString();
     const updateData = {
       status: "completed",
-      payment_status: "paid",
+      payment_status: ADVANCED_TEMPORARY_PAYWALL_BYPASS ? "unpaid" : "paid",
       purpose_classification: classification,
       purpose_evidence: purposeEvidence,
       report_id: report.id,
@@ -505,9 +505,9 @@ async function processAdvancedInvestigation(req, res, body) {
     await advancedRest(
       `advanced_investigations?id=eq.${encodeURIComponent(investigationId)}&user_id=eq.${encodeURIComponent(user.id)}`,
       "PATCH",
-      { status: "failed", payment_status: "paid", last_error_code: errorCode }
+      { status: "failed", payment_status: ADVANCED_TEMPORARY_PAYWALL_BYPASS ? "unpaid" : "paid", last_error_code: errorCode }
     ).catch(() => {});
-    return advancedJson(res, 502, { ok: false, paid: true, retryable: true, error: "ADVANCED_INVESTIGATION_PROCESSING_FAILED", message: "Your payment is recorded. The investigation could not finish in this attempt; the paid investigation remains available for retry." });
+    return advancedJson(res, 502, { ok: false, paid: !ADVANCED_TEMPORARY_PAYWALL_BYPASS, test_bypass: ADVANCED_TEMPORARY_PAYWALL_BYPASS, retryable: true, error: "ADVANCED_INVESTIGATION_PROCESSING_FAILED", message: ADVANCED_TEMPORARY_PAYWALL_BYPASS ? "The test investigation could not finish in this attempt; it remains available for retry." : "Your payment is recorded. The investigation could not finish in this attempt; the paid investigation remains available for retry." });
   }
 }
 
