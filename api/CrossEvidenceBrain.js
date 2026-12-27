@@ -4427,7 +4427,7 @@ console.log(
         });
     }
 
-    console.log("CEB_COLLECTION_MODE", JSON.stringify({ advancedMode: !!advancedMode, actorDispatchAllowed: !advancedMode }));
+    console.log("CEB_COLLECTION_MODE", JSON.stringify({ advancedMode: !!advancedMode, actorDispatchAllowed: ENABLE_CEB_APIFY_SCRAPERS, linkedinActorEnabled: ENABLE_LINKEDIN_APIFY, xActorEnabled: ENABLE_X }));
     console.log(
         "CEB_START",
         JSON.stringify({
@@ -4937,15 +4937,9 @@ console.log(
        ------------------------------------------------------------ */
     const reviewDiscoverySources = [...websiteSources, ...websiteScraperSources];
     const reviewProductCandidates = collectWebsiteProductCandidatesFromWebsite(reviewDiscoverySources, primaryUrl);
-    if (advancedMode) {
-        reviewEvidence = { success: false, skipped: true, reason: "Advanced cost-control mode does not dispatch review actors." };
-        reviewEvidence.productCandidates = reviewProductCandidates;
-        console.log("CEB_ADVANCED_REVIEW_ACTORS_SKIPPED", JSON.stringify({ primaryUrl, productCandidatesDetected: reviewProductCandidates.length }));
-    } else {
-        console.log("CEB_REVIEW_DISCOVERY_INPUT", JSON.stringify({ primaryUrl, pcfWebsiteSources: websiteSources.length, websiteScraperSources: websiteScraperSources.length, productCandidates: reviewProductCandidates.slice(0, 5).map(item => ({ productName: item.productName, confidence: item.confidence, signalScore: item.signalScore })) }));
-        reviewEvidence = await fetchThirdPartyReviewsFromApify(reviewProductCandidates, primaryUrl, reviewDiscoverySources);
-        reviewEvidence.productCandidates = reviewProductCandidates;
-    }
+    console.log("CEB_REVIEW_DISCOVERY_INPUT", JSON.stringify({ primaryUrl, advancedMode: !!advancedMode, pcfWebsiteSources: websiteSources.length, websiteScraperSources: websiteScraperSources.length, productCandidates: reviewProductCandidates.slice(0, 5).map(item => ({ productName: item.productName, confidence: item.confidence, signalScore: item.signalScore })) }));
+    reviewEvidence = await fetchThirdPartyReviewsFromApify(reviewProductCandidates, primaryUrl, reviewDiscoverySources);
+    reviewEvidence.productCandidates = reviewProductCandidates;
 
     /* ------------------------------------------------------------
        LINKEDIN APIFY COLLECTION
@@ -4954,7 +4948,6 @@ console.log(
        ------------------------------------------------------------ */
 
     if (
-        !advancedMode &&
         linkedinUrl &&
         ENABLE_LINKEDIN_APIFY
     ) {
@@ -4980,12 +4973,12 @@ console.log(
                 apifyResult.reason
             );
         }
-    } else if (linkedinUrl && (advancedMode || !ENABLE_LINKEDIN_APIFY)) {
+    } else if (linkedinUrl && !ENABLE_LINKEDIN_APIFY) {
         console.log(
             "CEB_LINKEDIN_APIFY_DISABLED",
             JSON.stringify({
                 linkedinUrl,
-                reason: advancedMode ? "ADVANCED_COST_CONTROL_MODE" : "APIFY_ACTOR_DISABLED",
+                reason: "APIFY_ACTOR_DISABLED",
                 resumeAfter: null,
                 action: "No LinkedIn Apify Actor call was made."
             })
@@ -4999,7 +4992,7 @@ console.log(
 
     // X is the only social Actor collector configured in CEB. Reddit is disabled.
     const socialTasks = [];
-    if (!advancedMode && ENABLE_X && xUrl) {
+    if (ENABLE_X && xUrl) {
         socialTasks.push(fetchSocialProfileAndPostsFromApify("x", xUrl)
             .then(result => ({ platform: "x", result })));
     }
