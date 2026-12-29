@@ -2665,6 +2665,170 @@ html.tl-mode-chooser-only #loop7EntryBridge .tl-mode-advanced .tl-mode-choice-st
 @media(prefers-reduced-motion:reduce){#tlAdvancedWorkspace .tla-spinner{animation:none}}
 </style>
 
+
+<style id="truthloop-first-screen-responsive-stability">
+/* First-screen experience: readable mode choices, stable geometry, responsive width. */
+html.tl-mode-chooser-only body{min-width:320px}
+html.tl-mode-chooser-only #mainApp,
+html.tl-mode-chooser-only .container{width:100%;max-width:none!important}
+html.tl-mode-chooser-only .container{
+  min-height:100svh;
+  padding:clamp(18px,3.2vw,42px) clamp(16px,5vw,64px) 48px!important;
+  box-sizing:border-box;
+}
+html.tl-mode-chooser-only .tl-topbar{
+  width:100%;max-width:1240px;margin:0 auto;
+  min-height:58px;align-items:center;gap:16px;
+}
+html.tl-mode-chooser-only .tl-trust{
+  display:flex;flex-wrap:wrap;justify-content:flex-end;align-items:center;
+  gap:8px 11px;max-width:65%;text-align:right;
+  font-size:clamp(10px,.9vw,12px);line-height:1.45;
+}
+html.tl-mode-chooser-only #outputBox{
+  width:100%;max-width:1240px;margin:0 auto;
+}
+html.tl-mode-chooser-only #loop7EntryBridge{
+  width:100%;max-width:1120px;margin:clamp(24px,5vh,58px) auto 0!important;
+  padding:0 clamp(0px,1.2vw,14px)!important;
+  box-sizing:border-box;
+}
+html.tl-mode-chooser-only #loop7EntryBridge .tl-direct-brand{
+  display:block;min-height:16px;
+  color:#c4b5fd;font-size:clamp(10px,.95vw,12px);
+  font-weight:850;letter-spacing:clamp(1.1px,.16vw,2px);
+  line-height:1.5;text-align:center;
+}
+html.tl-mode-chooser-only #loop7EntryBridge .tl-direct-title{
+  display:block;width:100%;max-width:940px;min-height:0;
+  margin:clamp(14px,2.2vh,24px) auto clamp(20px,3vh,34px)!important;
+  color:#f8fafc;font-size:clamp(29px,4.2vw,52px)!important;
+  line-height:1.12!important;letter-spacing:-.035em;
+  font-weight:850;text-align:center;text-wrap:balance;
+}
+html.tl-mode-chooser-only #loop7EntryBridge .tl-direct-title-accent{
+  color:#c4b5fd;
+}
+html.tl-mode-chooser-only #loop7EntryBridge #tlModeSelector{
+  width:100%;max-width:1060px;margin:0 auto!important;
+  padding:clamp(15px,2vw,24px);
+  border:1px solid rgba(148,163,184,.22);
+  border-radius:clamp(15px,1.8vw,22px);
+  background:linear-gradient(145deg,rgba(11,18,34,.94),rgba(5,10,22,.88));
+  box-shadow:0 18px 55px rgba(0,0,0,.24);
+  box-sizing:border-box;
+}
+html.tl-mode-chooser-only #tlModeSelector .tl-mode-selector-label{
+  margin:0 0 14px;color:#aebbd0;
+  font-size:clamp(10px,.95vw,12px);line-height:1.4;
+  letter-spacing:1.5px;text-align:center;
+}
+html.tl-mode-chooser-only #tlModeSelector .tl-mode-options{
+  display:grid;grid-template-columns:repeat(2,minmax(0,1fr));
+  align-items:stretch;gap:clamp(12px,1.8vw,20px);
+}
+html.tl-mode-chooser-only #tlModeSelector .tl-mode-choice{
+  position:relative;display:flex;flex-direction:column;align-items:flex-start;
+  width:100%;min-width:0;min-height:clamp(210px,22vh,252px);
+  gap:clamp(8px,1.1vh,12px);margin:0;padding:clamp(18px,2.2vw,26px);
+  border:1px solid rgba(148,163,184,.27);border-radius:16px;
+  background:rgba(255,255,255,.035);color:#eef2fb;text-align:left;
+  box-sizing:border-box;white-space:normal;
+  transition:border-color .16s ease,background-color .16s ease;
+}
+html.tl-mode-chooser-only #tlModeSelector .tl-mode-choice.is-active{
+  border-color:rgba(255,164,69,.78);
+  background:linear-gradient(145deg,rgba(255,146,40,.10),rgba(255,255,255,.025));
+}
+html.tl-mode-chooser-only #tlModeSelector .tl-mode-choice-tag{
+  display:block;color:#f8c27c;font-size:clamp(10px,.95vw,12px);
+  font-weight:900;letter-spacing:1.5px;line-height:1.4;
+}
+html.tl-mode-chooser-only #tlModeSelector .tl-mode-advanced .tl-mode-choice-tag{color:#c4b5fd}
+html.tl-mode-chooser-only #tlModeSelector .tl-mode-access{
+  display:inline-flex;align-items:center;min-height:24px;
+  padding:4px 9px;border-radius:999px;
+  border:1px solid rgba(134,239,172,.24);
+  background:rgba(34,197,94,.09);color:#a7f3d0;
+  font-size:clamp(9px,.8vw,10px);font-weight:850;
+  letter-spacing:.65px;line-height:1.25;
+}
+html.tl-mode-chooser-only #tlModeSelector .tl-mode-choice strong{
+  display:block;color:#fff;font-size:clamp(17px,1.55vw,21px);
+  line-height:1.28;font-weight:850;overflow-wrap:anywhere;
+}
+html.tl-mode-chooser-only #tlModeSelector .tl-mode-choice small{
+  display:block;max-width:54ch;color:#b7c3d6;
+  font-size:clamp(13px,1.08vw,15px);line-height:1.62;
+  font-weight:450;overflow-wrap:anywhere;
+}
+html.tl-mode-chooser-only #tlModeSelector .tl-mode-choice-state{
+  display:block;margin-top:auto;padding-top:5px;
+  color:#f7bd75;font-size:clamp(10px,.9vw,11px);
+  font-weight:900;letter-spacing:.8px;line-height:1.4;
+}
+html.tl-mode-chooser-only #tlModeSelector .tl-mode-advanced .tl-mode-choice-state{color:#c4b5fd}
+html.tl-mode-chooser-only #tlModeSelector .tl-mode-choice:focus-visible{
+  outline:3px solid rgba(167,139,250,.75);outline-offset:3px;
+}
+html.tl-mode-chooser-only #tlModeSelector .tl-mode-choice:hover{transform:translateY(-1px)}
+@media(max-width:760px){
+  html.tl-mode-chooser-only .container{padding:14px 15px 32px!important}
+  html.tl-mode-chooser-only .tl-topbar{min-height:48px;padding-bottom:13px;gap:10px}
+  html.tl-mode-chooser-only .tl-brand-name{font-size:18px}
+  html.tl-mode-chooser-only .tl-trust{
+    display:flex;max-width:58%;gap:4px 7px;font-size:9px;
+  }
+  html.tl-mode-chooser-only #loop7EntryBridge{margin:clamp(22px,4vh,38px) auto 0!important;padding:0!important}
+  html.tl-mode-chooser-only #loop7EntryBridge .tl-direct-title{
+    max-width:620px;margin:13px auto 20px!important;
+    font-size:clamp(28px,6.8vw,40px)!important;line-height:1.13!important;
+  }
+  html.tl-mode-chooser-only #tlModeSelector{padding:13px;border-radius:16px}
+  html.tl-mode-chooser-only #tlModeSelector .tl-mode-options{grid-template-columns:1fr;gap:11px}
+  html.tl-mode-chooser-only #tlModeSelector .tl-mode-choice{
+    min-height:0;padding:16px;gap:8px;border-radius:13px;
+  }
+  html.tl-mode-chooser-only #tlModeSelector .tl-mode-choice strong{font-size:17px}
+  html.tl-mode-chooser-only #tlModeSelector .tl-mode-choice small{font-size:13px;line-height:1.55}
+  html.tl-mode-chooser-only #tlModeSelector .tl-mode-choice-state{margin-top:2px;padding-top:2px}
+}
+@media(max-width:390px){
+  html.tl-mode-chooser-only .container{padding-left:12px!important;padding-right:12px!important}
+  html.tl-mode-chooser-only .tl-trust{max-width:55%;font-size:8px;gap:3px 5px}
+  html.tl-mode-chooser-only .tl-brand-name{font-size:16px}
+  html.tl-mode-chooser-only #loop7EntryBridge .tl-direct-title{font-size:28px!important}
+  html.tl-mode-chooser-only #tlModeSelector .tl-mode-choice{padding:14px}
+}
+@media(min-width:761px) and (max-height:700px){
+  html.tl-mode-chooser-only #loop7EntryBridge{margin-top:20px!important}
+  html.tl-mode-chooser-only #loop7EntryBridge .tl-direct-title{margin-top:10px!important;margin-bottom:16px!important}
+  html.tl-mode-chooser-only #tlModeSelector .tl-mode-choice{min-height:190px}
+}
+@media(prefers-reduced-motion:reduce){
+  html.tl-mode-chooser-only #tlModeSelector .tl-mode-choice{transition:none}
+  html.tl-mode-chooser-only #tlModeSelector .tl-mode-choice:hover{transform:none}
+}
+</style>
+
+
+<style id="truthloop-advanced-value-proposition">
+html.tl-mode-chooser-only #tlModeSelector .tl-mode-advanced strong{
+  color:#fff;
+}
+html.tl-mode-chooser-only #tlModeSelector .tl-mode-advanced small{
+  max-width:58ch;
+  color:#c5cce0;
+  line-height:1.58;
+}
+@media(max-width:760px){
+  html.tl-mode-chooser-only #tlModeSelector .tl-mode-advanced small{
+    font-size:13px;
+    line-height:1.55;
+  }
+}
+</style>
+
 </head>    
     
 <body>    
@@ -2693,7 +2857,7 @@ START NEW PATTERN
       <button id="tlMenuBtn" class="tl-menu-btn" type="button" aria-expanded="false" aria-controls="tlQuickMenu" aria-label="Open TruthLoop menu"><span aria-hidden="true">☰</span></button>
       <div class="tl-brand-name">TruthLoop AI</div>
     </div>
-    <div class="tl-trust">No Signup <span>•</span> No Login <span>•</span> Privacy First</div>
+    <div class="tl-trust"><span class="tl-trust-standard">STANDARD: NO SIGNUP</span><span aria-hidden="true">•</span><span class="tl-trust-advanced">ADVANCED: ACCOUNT REQUIRED</span><span aria-hidden="true">•</span><span>PRIVACY FIRST</span></div>
   </div>
   <nav id="tlQuickMenu" class="tl-quick-menu" hidden aria-label="TruthLoop links">
     <a href="/how-to-use-truthloop.html">How TruthLoop Works &amp; Report Generation</a>
@@ -2712,15 +2876,16 @@ START NEW PATTERN
           <div class="tl-mode-options" role="group" aria-label="Investigation mode">
             <button id="tlModeStandard" class="tl-mode-choice tl-mode-standard is-active" type="button" aria-pressed="true">
               <span class="tl-mode-choice-tag">STANDARD</span>
+              <span class="tl-mode-access">NO SIGNUP</span>
               <strong>Standard Investigation</strong>
-              <small>Public website investigation with the existing free findings preview and full report.</small>
+              <small>Investigate a founder or company using its public website. Review public evidence, patterns, inconsistencies and risk signals. No account required.</small>
               <span class="tl-mode-choice-state">CURRENT MODE</span>
             </button>
             <button id="tlModeAdvanced" class="tl-mode-choice tl-mode-advanced" type="button" aria-pressed="false">
               <span class="tl-mode-choice-tag">ADVANCED</span>
-              <strong>Pre-Fundraising Investigation</strong>
-              <small>Compare your pitch deck claims with public company evidence. Account and advance payment required.</small>
-              <span class="tl-mode-choice-state">OPEN ADVANCED</span>
+          <strong>Pre-Fundraising Investigation</strong>
+          <small>Know what investors may question before they do. Compare your pitch deck claims with your company’s public evidence to identify supported, partially supported and unverified claims, traction and validation gaps, and potential business risks. See what needs stronger evidence before you raise.</small>
+          <span class="tl-mode-choice-state">OPEN ADVANCED</span>
             </button>
           </div>
         </section>
@@ -5515,14 +5680,15 @@ return `
       <div class="tl-mode-options" role="group" aria-label="Investigation mode">
         <button id="tlModeStandard" class="tl-mode-choice tl-mode-standard is-active" type="button" aria-pressed="true">
           <span class="tl-mode-choice-tag">STANDARD</span>
+              <span class="tl-mode-access">NO SIGNUP</span>
           <strong>Standard Investigation</strong>
-          <small>Public website investigation with the existing free findings preview and full report.</small>
+          <small>Investigate a founder or company using its public website. Review public evidence, patterns, inconsistencies and risk signals. No account required.</small>
           <span class="tl-mode-choice-state">CURRENT MODE</span>
         </button>
         <button id="tlModeAdvanced" class="tl-mode-choice tl-mode-advanced" type="button" aria-pressed="false">
           <span class="tl-mode-choice-tag">ADVANCED</span>
           <strong>Pre-Fundraising Investigation</strong>
-          <small>Compare your pitch deck claims with public company evidence. Account and advance payment required.</small>
+          <small>Know what investors may question before they do. Compare your pitch deck claims with your company’s public evidence to identify supported, partially supported and unverified claims, traction and validation gaps, and potential business risks. See what needs stronger evidence before you raise.</small>
           <span class="tl-mode-choice-state">OPEN ADVANCED</span>
         </button>
       </div>
