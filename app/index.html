@@ -10005,5 +10005,57 @@ TRUTHLOOP_TEMP_ERUDA_DEBUGGER_END
 
 </script>
 
+
+<style id="tl-guidance-mobile-input-fix">
+/* Founder Guidance: keep the composer full-width and comfortably usable on phones. */
+#tlAdvancedWorkspace #guidanceForm{
+  display:flex;
+  flex-direction:column;
+  align-items:stretch;
+  width:100%;
+  min-width:0;
+  gap:10px;
+}
+#tlAdvancedWorkspace #guidanceInput{
+  display:block;
+  width:100% !important;
+  max-width:100%;
+  min-width:0 !important;
+  min-height:112px !important;
+  height:112px;
+  box-sizing:border-box;
+  flex:none !important;
+  padding:12px 13px;
+  border:1px solid #cbd5e1;
+  border-radius:10px;
+  background:#fff;
+  color:#172033;
+  font:14px/1.5 Arial,sans-serif;
+  resize:vertical;
+  white-space:pre-wrap;
+  overflow-wrap:anywhere;
+}
+#tlAdvancedWorkspace #guidanceForm #guidanceSend{
+  display:block;
+  width:100%;
+  min-height:46px;
+  flex:none;
+}
+@media(min-width:641px){
+  #tlAdvancedWorkspace #guidanceForm{
+    display:grid;
+    grid-template-columns:minmax(0,1fr) auto;
+    align-items:end;
+  }
+  #tlAdvancedWorkspace #guidanceInput{
+    min-height:96px !important;
+    height:96px;
+  }
+  #tlAdvancedWorkspace #guidanceForm #guidanceSend{
+    width:auto;
+    min-width:150px;
+  }
+}
+</style>
 </body>    
   </html>
