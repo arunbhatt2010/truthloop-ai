@@ -207,12 +207,47 @@ fbq('track', 'PageView');
 .froggy-mark{width:76px;height:76px;border-radius:22px;display:grid;place-items:center;background:rgba(169,108,255,.12);font-size:44px}
 @media(max-width:900px){.workflow-grid,.coverage-grid{grid-template-columns:repeat(2,1fr)}}
 @media(max-width:700px){.workflow-grid,.coverage-grid,.pricing-grid{grid-template-columns:1fr}.froggy-panel{grid-template-columns:1fr}.froggy-mark{width:64px;height:64px}}
-</style></head>
+</style>
+<style id="truthloop-advanced-homepage">
+.advanced-section{background:linear-gradient(180deg,rgba(25,17,39,.34),rgba(6,9,19,0))}
+.advanced-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px}
+.advanced-card{padding:26px;border:1px solid rgba(169,108,255,.28);border-radius:20px;background:linear-gradient(160deg,rgba(25,20,45,.96),rgba(11,15,27,.96));}
+.advanced-card h3{font-size:25px;line-height:1.16;margin:12px 0}
+.advanced-card p,.advanced-card li{color:#bdc0cd}
+.advanced-card ul{padding-left:20px;margin:14px 0 0}
+.advanced-card li{margin:8px 0}
+.advanced-number{color:#c7a4ff;font-size:11px;font-weight:800;letter-spacing:1.4px}
+.advanced-price-panel{display:flex;align-items:center;justify-content:space-between;gap:24px;margin-top:18px;padding:24px;border:1px solid rgba(233,174,75,.35);border-radius:20px;background:linear-gradient(145deg,rgba(40,28,17,.8),rgba(14,17,29,.96))}
+.advanced-price-panel h3{font-size:25px;margin:9px 0 4px}
+.advanced-price-panel p{margin:0;color:#b7bac5}
+.advanced-prices{display:flex;gap:12px}
+.advanced-prices div{min-width:132px;padding:14px 18px;border:1px solid rgba(233,174,75,.25);border-radius:14px;background:rgba(0,0,0,.18)}
+.advanced-prices span{display:block;color:#b9bdc8;font-size:12px}
+.advanced-prices strong{display:block;color:var(--gold);font:700 30px/1.3 Georgia,serif}
+.retention-panel{display:grid;grid-template-columns:auto 1fr;gap:16px;margin-top:16px;padding:22px;border:1px solid rgba(169,108,255,.24);border-radius:18px;background:rgba(99,44,168,.07)}
+.retention-icon{font-size:28px}
+.retention-panel h3{font-size:21px;margin:0 0 8px}
+.retention-panel p{color:#c1c3ce;margin:0 0 9px}
+.retention-panel .retention-note{font-size:12px;color:#9298a8;margin:12px 0 0}
+.advanced-cta{display:flex;align-items:center;gap:14px;flex-wrap:wrap;margin-top:18px}
+.advanced-cta span{font-size:13px;color:#9ea4b3}
+@media(max-width:700px){
+ .advanced-grid{grid-template-columns:1fr}
+ .advanced-card{padding:20px}
+ .advanced-price-panel{align-items:flex-start;flex-direction:column}
+ .advanced-prices{width:100%;display:grid;grid-template-columns:repeat(2,minmax(0,1fr))}
+ .advanced-prices div{min-width:0;padding:12px}
+ .advanced-prices strong{font-size:27px}
+ .retention-panel{grid-template-columns:1fr}
+}
+</style>
+
+</head>
 <body>
 <header class="topbar">
 <div class="wrap nav">
 <div class="brand">TruthLoop AI<small>Not Answers. Patterns.</small></div>
-<div class="nav-note">Private • No signup • Just clarity</div>
+<div class="nav-note">Evidence-led founder &amp; company investigation</div>
 </div>
 </header>
 <main>
@@ -223,8 +258,8 @@ fbq('track', 'PageView');
 <h1>Before You Trust a Founder or Company, <span class="accent">Check the Evidence.</span></h1>
 <p class="lead">Examine the public evidence behind a founder or company. TruthLoop connects information across accessible sources, checks claims, identifies inconsistencies, and shows what is supported, what remains unverified, and where evidence is missing.</p>
 <div class="hero-actions">
-<a class="btn btn-primary" href="/app">START MY FREE INVESTIGATION →</a>
-<a class="btn btn-secondary" href="#report">Explore the 11 categories</a>
+<a class="btn btn-primary" href="/app">START STANDARD INVESTIGATION →</a>
+<a class="btn btn-secondary" href="#advanced">EXPLORE ADVANCED PRE-FUNDRAISING →</a>
 </div>
 </div>
 <div aria-label="TruthLoop public profile investigation workflow" class="hero-visual">
@@ -243,10 +278,10 @@ fbq('track', 'PageView');
 </section>
 <div class="wrap">
 <div class="trust">
-<div class="trust-item">✓ No signup required</div>
-<div class="trust-item">✓ No account required</div>
-<div class="trust-item">✓ Public evidence only</div>
-<div class="trust-item">✓ Question-level source references</div>
+<div class="trust-item"><strong>STANDARD</strong><br>Start with a public link. No signup or login required.</div>
+<div class="trust-item"><strong>ADVANCED</strong><br>Sign up or log in to securely access your pitch-deck investigation.</div>
+<div class="trust-item"><strong>PUBLIC EVIDENCE</strong><br>Findings are based on accessible evidence; coverage is not guaranteed.</div>
+<div class="trust-item"><strong>TRACEABLE REPORTS</strong><br>Review evidence status, source references and what remains unverified.</div>
 </div>
 </div>
 <section>
@@ -327,7 +362,65 @@ fbq('track', 'PageView');
 </div>
 </div>
 </section>
-<section id="pricing"><div class="wrap"><div class="section-head"><div class="kicker">SIMPLE, REGION-BASED PRICING</div><h2>One Founder &amp; Company Pre-Due-Diligence Report.</h2><p>Review the report scope and evidence before deciding whether you want to go deeper with the optional guided investigation.</p></div><div class="pricing-grid"><article class="price-card"><h3>India</h3><div class="price">₹499</div><div class="method">Razorpay</div><p>For users paying from India.</p></article><article class="price-card"><h3>International</h3><div class="price">$9.99</div><div class="method">PayPal</div><p>For users paying from outside India.</p></article></div><p class="price-note">The applicable regional price is shown at checkout. Payment unlocks the completed report for download. The report is a preliminary evidence review, not a substitute for formal due diligence.</p></div></section><section>
+
+<section id="advanced" class="advanced-section">
+<div class="wrap">
+<div class="section-head">
+<div class="kicker">ADVANCED PRE-FUNDRAISING INVESTIGATION</div>
+<h2>Know what investors may question before you raise.</h2>
+<p>Your pitch deck tells the story you want investors to believe. Advanced Investigation examines how that story compares with your company's accessible public evidence—so you can identify weakly supported claims and evidence gaps before investor conversations.</p>
+</div>
+<div class="advanced-grid">
+<article class="advanced-card">
+<div class="advanced-number">01 · CLAIMS &amp; EVIDENCE</div>
+<h3>Compare your pitch deck with your public footprint.</h3>
+<p>Upload your pitch deck and provide your company website. TruthLoop examines the deck's claims alongside available public information and highlights:</p>
+<ul>
+<li>Claims supported by accessible evidence</li>
+<li>Partially supported or unverified claims</li>
+<li>Traction, customer validation and execution evidence gaps</li>
+<li>Potential business risks and inconsistencies</li>
+<li>Questions investors may reasonably ask next</li>
+</ul>
+</article>
+<article class="advanced-card">
+<div class="advanced-number">02 · YOUR REPORT</div>
+<h3>A structured report you can review and keep.</h3>
+<p>Receive an evidence-led investigation report with findings, source references where available, confidence assessment, and clear areas that may need stronger proof.</p>
+<ul>
+<li>Generated report available as a PDF download</li>
+<li>Account sign-up or login required to access the Advanced flow and reports</li>
+<li>One-time payment; no recurring subscription</li>
+<li>Evidence coverage depends on what is publicly accessible</li>
+</ul>
+</article>
+</div>
+<div class="advanced-price-panel">
+<div>
+<div class="kicker">ONE-TIME PRICING</div>
+<h3>Invest in clarity before investor scrutiny.</h3>
+<p>Advanced Pre-Fundraising Investigation</p>
+</div>
+<div class="advanced-prices">
+<div><span>India</span><strong>₹1,950</strong></div>
+<div><span>International</span><strong>$49</strong></div>
+</div>
+</div>
+<div class="retention-panel">
+<div class="retention-icon" aria-hidden="true">⏳</div>
+<div>
+<h3>Clear report-retention policy</h3>
+<p>When you generate a second Advanced report, your first report is automatically scheduled for deletion after 72 hours. This gives you a limited window to download and retain the earlier PDF if you need it.</p>
+<p class="retention-note">The pitch deck associated with the earlier report is deleted when the second report is generated. Payment records, security logs, backups or information held by service providers may be retained separately where required by their applicable policies or legal obligations.</p>
+</div>
+</div>
+<div class="advanced-cta">
+<a class="btn btn-primary" href="/app">EXPLORE ADVANCED INVESTIGATION →</a>
+<span>See the investigation flow before deciding to proceed.</span>
+</div>
+</div>
+</section>
+<section id="pricing"><div class="wrap"><div class="section-head"><div class="kicker">STANDARD INVESTIGATION PRICING</div><h2>Public Founder &amp; Company Investigation.</h2><p>Start without creating an account. Review the available public evidence and unlock the full Standard report at the applicable regional price.</p></div><div class="pricing-grid"><article class="price-card"><h3>India</h3><div class="price">₹499</div><div class="method">Razorpay</div><p>For users paying from India.</p></article><article class="price-card"><h3>International</h3><div class="price">$9.99</div><div class="method">PayPal</div><p>For users paying from outside India.</p></article></div><p class="price-note">The applicable regional price is shown at checkout. Payment unlocks the completed Standard report for download. This is a preliminary public-evidence review, not a substitute for formal due diligence.</p></div></section><section>
 <div class="wrap">
 <div class="section-head">
 <div class="kicker">BUILT FOR PEOPLE MAKING IMPORTANT ASSESSMENTS</div>
