@@ -288,7 +288,15 @@ function ensureAdvancedFounderNameFromDeck(markdown, deck) {
       }
     }
   }
-  return lines.join("\n");
+  // The PDF text extractor can split a person's first name across adjacent
+  // text tokens (for example, "Jonasse" vs "Jonas se"). Canonicalize only
+  // whitespace-separated variants of the exact deck-derived name so the
+  // header and narrative cannot disagree about the founder's spelling.
+  const flexibleNamePattern = exactName.split(/\s+/).map(token =>
+    [...token].map(char => char.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")).join("\\s*")
+  ).join("\\s+");
+  const flexibleName = new RegExp(`\\b${flexibleNamePattern}\\b`, "gi");
+  return lines.join("\n").replace(flexibleName, exactName);
 }
 function advancedPublicIp(address) {
   const value = String(address || "").toLowerCase().replace(/^\[|\]$/g, "");
@@ -1013,6 +1021,118 @@ function normalizeAdvancedFindingHeadingVariants(markdown) {
       continue;
     }
     output.push(`### Finding: ${title.replace(/\*{1,2}/g, "").trim()}`);
+  }
+  return output.join("\n");
+}
+function normalizeAdvancedReportSectionBoundaries(markdown) {
+  const categoryNames = [
+    "Funding and Financials",
+    "Company Overview and Vision",
+    "Technology and Product",
+    "Traction and Execution",
+    "Team and Partnerships",
+    "Regulatory and Compliance",
+    "Market and Strategy"
+  ];
+  const reportNames = [
+    "Additional Evidence Opportunities",
+    "Investor Suggestions",
+    "Investor Scrutiny Questions",
+    "Final Evidence Assessment",
+    "Report-Level Confidence Breakdown",
+    "Evidence Utilization",
+    "Deck Extraction Coverage Audit",
+    "Complete Evidence Registry"
+  ];
+  const allNames = [...categoryNames, ...reportNames];
+  const escaped = allNames.map(name => name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")).join("|");
+  const exact = new RegExp(`^\\s*(?:#{1,6}\\s*)?(?:\\*\\*)?(${escaped})(?:\\*\\*)?\\s*$`, "i");
+  const inlineBeforeField = new RegExp(`^(.*?)(?:\\s+)(?:\\*\\*)?(${escaped})(?:\\*\\*)?\\s+(?=(?:Evidence basis|Finding|Claim|Investigation Question|Status|Confidence|Reasoning|Decision rationale|Sources?)\\s*:)`, "i");
+  const lines = String(markdown || "").replace(/\r/g, "").split("\n");
+  const output = [];
+  for (const line of lines) {
+    const match = line.match(exact);
+    if (match) {
+      output.push(`## ${match[1]}`);
+      continue;
+    }
+    const inline = line.match(inlineBeforeField);
+    if (inline) {
+      const prefix = String(inline[1] || "").trim();
+      if (prefix) output.push(prefix);
+      output.push(`## ${inline[2]}`);
+      const suffixStart = inline[0].length;
+      const suffix = line.slice(suffixStart).trim();
+      if (suffix) output.push(suffix);
+      continue;
+    }
+    output.push(line);
+  }
+  return output.join("\n");
+}
+
+function stripAdvancedModelSectionLeaks(markdown) {
+  const lines = String(markdown || "").replace(/\r/g, "").split("\n");
+  const output = [];
+  for (let i = 0; i < lines.length;) {
+    const line = lines[i];
+    // The opportunities section is rebuilt from unresolved findings and the
+    // final source registry. Never trust an LLM-authored duplicate copy.
+    if (/^#{1,4}\s+Additional Evidence Opportunities\s*$/i.test(line.trim())) {
+      i++;
+      while (i < lines.length && !/^#{1,4}\s+/.test(lines[i].trim())) i++;
+      continue;
+    }
+    if (!isAdvancedFindingHeading(line)) {
+      const scoreAt = line.search(/(?:\*\*)?Overall Confidence Score(?:\*\*)?\s*:/i);
+      if (scoreAt >= 0) {
+        const prefix = line.slice(0, scoreAt).trim();
+        if (prefix) output.push(prefix);
+      } else if (!/Reasoning for Overall Confidence\s*:/i.test(line)) {
+        output.push(line);
+      }
+      i++;
+      continue;
+    }
+
+    let end = i + 1;
+    while (end < lines.length && !isAdvancedFindingBlockBoundary(lines[end])) end++;
+    output.push(line);
+    let droppingLeakedOpportunities = false;
+    let preservedSourcesRow = false;
+    const recoveredIds = new Set();
+    for (let j = i + 1; j < end; j++) {
+      const item = lines[j];
+      if (/\bAdditional Evidence Opportunities\s*:/i.test(item)) {
+        const marker = item.search(/\bAdditional Evidence Opportunities\s*:/i);
+        const prefix = item.slice(0, marker).trim();
+        if (prefix) output.push(prefix);
+        for (const id of item.match(/\bSOURCE_\d{2,3}\b/gi) || []) recoveredIds.add(id.toUpperCase());
+        droppingLeakedOpportunities = true;
+        continue;
+      }
+      if (droppingLeakedOpportunities) {
+        for (const id of item.match(/\bSOURCE_\d{2,3}\b/gi) || []) recoveredIds.add(id.toUpperCase());
+        if (advancedIsSourcesLine(item)) {
+          output.push(item);
+          preservedSourcesRow = true;
+          droppingLeakedOpportunities = false;
+        }
+        continue;
+      }
+      if (/Reasoning for Overall Confidence\s*:/i.test(item)) continue;
+      const scoreAt = item.search(/(?:\*\*)?Overall Confidence Score(?:\*\*)?\s*:/i);
+      if (scoreAt >= 0) {
+        const prefix = item.slice(0, scoreAt).trim();
+        if (prefix) output.push(prefix);
+        continue;
+      }
+      output.push(item);
+    }
+    if (recoveredIds.size && !preservedSourcesRow) {
+      output.push(`Sources: ${[...recoveredIds].sort().join(" | ")}`);
+    }
+    i = end;
   }
   return output.join("\n");
 }
@@ -2616,7 +2736,7 @@ function auditAdvancedReportIntegrity(markdown, sourceRegistry, deckAudit, expec
     const ids = advancedExtractSourceIds(block);
     const slides = advancedFindingDeckSlides(block);
     if (String(deckAudit?.deck_format || "").toUpperCase() === "PDF" && slides.length) issues.push(`${title}: PDF finding contains unsupported page/slide citations despite unavailable page mapping`);
-    findings.push({ title, status, fields, ids, slides });
+    findings.push({ title, status, fields, ids, slides, start: i, end });
     if (!fields.claim || !fields.finding) issues.push(`${title}: missing Claim or Finding field`);
     if (!fields.question) issues.push(`${title}: missing investigation question`);
     if (!fields.confidence || !/\b\d{1,3}\s*(?:%|\/\s*100)\b/.test(fields.confidence)) issues.push(`${title}: missing or malformed claim-level confidence`);
@@ -2638,6 +2758,28 @@ function auditAdvancedReportIntegrity(markdown, sourceRegistry, deckAudit, expec
       if (!registryById.has(id)) issues.push(`${title}: ${id} has no valid registry URL`);
     }
     i = end - 1;
+  }
+  const scoreLines = lines.filter(line => /^Overall Confidence Score\s*:/i.test(advancedCleanMarkdownLabel(line)));
+  if (scoreLines.length !== 1) issues.push(`Expected exactly one canonical Overall Confidence Score field; found ${scoreLines.length}`);
+  const headerScore = scoreLines.length ? (scoreLines[0].match(/(\d{1,3})\s*(?:%|\/\s*100)/) || [])[1] : null;
+  if (headerScore) {
+    const assessmentLine = lines.find(line => /^- Overall confidence:/i.test(line.trim()));
+    const breakdownLine = lines.find(line => /^- Final total:/i.test(line.trim()));
+    const assessmentScore = assessmentLine?.match(/(\d{1,3})\s*(?:%|\/\s*100)/)?.[1] || null;
+    const breakdownScore = breakdownLine?.match(/(\d{1,3})\s*(?:%|\/\s*100)/)?.[1] || null;
+    if (!assessmentScore || assessmentScore !== headerScore) issues.push("Final Evidence Assessment confidence does not match the canonical report score");
+    if (!breakdownScore || breakdownScore !== headerScore) issues.push("Report-Level Confidence Breakdown does not match the canonical report score");
+  }
+  for (const finding of findings) {
+    const block = lines.slice(finding.start, finding.end).join("\n");
+    // The source row, not a second report-level score or an opportunities dump,
+    // must close the finding's evidence block.
+    if (/Overall Confidence Score\s*:/i.test(block)) {
+      issues.push(`${finding.title}: report-level confidence field leaked into a finding`);
+    }
+    if (/Additional Evidence Opportunities\s*:/i.test(block)) {
+      issues.push(`${finding.title}: report-level evidence-opportunity section leaked into a finding`);
+    }
   }
   if (!findings.length) issues.push("No canonical findings were parsed; report generation format is unsupported");
   const requiredSections = [
@@ -2665,6 +2807,18 @@ function auditAdvancedReportIntegrity(markdown, sourceRegistry, deckAudit, expec
   if (!finalTotalLine || Number(finalTotalLine.match(/(\d+)/)?.[1]) !== findings.length) issues.push("Final Evidence Assessment finding total does not match parsed findings");
   const consistencyLine = lines.find(line => /^- Distinct findings checked:/i.test(line.trim()));
   if (!consistencyLine || Number(consistencyLine.match(/(\d+)/)?.[1]) !== findings.length) issues.push("Consistency Audit count does not match parsed findings");
+  const expectedStatusSummary = [
+    ["Supported", "SUPPORTED"],
+    ["Partially supported", "PARTIALLY SUPPORTED"],
+    ["Not established by accessible public evidence", "NOT ESTABLISHED"],
+    ["Require private evidence", "REQUIRES PRIVATE EVIDENCE"]
+  ];
+  for (const [label, status] of expectedStatusSummary) {
+    const summaryLine = lines.find(line => new RegExp(`^- ${label.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}:`, "i").test(line.trim()));
+    const expectedCount = findings.filter(item => item.status === status).length;
+    const reportedCount = summaryLine ? Number(summaryLine.match(/(\d+)/)?.[1]) : NaN;
+    if (!summaryLine || reportedCount !== expectedCount) issues.push(`Final Evidence Assessment ${label} count does not match parsed finding statuses`);
+  }
   const financialCrossCheck = lines.some(line => /Arithmetic check: \d+ allocation lines sum exactly to US\$ /i.test(line));
   if (financialCrossCheck && !/^#{2,3}\s+Finding:\s+.*(?:use of funds|fund allocation|funds allocation)/im.test(markdown)) {
     issues.push("Use-of-funds arithmetic was reconciled but no corresponding finding is present");
@@ -2719,6 +2873,7 @@ function calculateAdvancedReportConfidence(markdown, sourceRegistry, companyWebs
   const findingContexts = [];
   const usedIds = new Set();
   let completeFindings = 0;
+  let sourceLinkedFindings = 0;
   let consistencyFlags = 0;
   for (let i = 0; i < lines.length; i++) {
     if (!isAdvancedFindingHeading(lines[i])) continue;
@@ -2731,7 +2886,11 @@ function calculateAdvancedReportConfidence(markdown, sourceRegistry, companyWebs
     ids.forEach(id => usedIds.add(id));
     const status = advancedNormalizeStatus(fields.status);
     const validStatus = ["SUPPORTED", "PARTIALLY SUPPORTED", "NOT ESTABLISHED", "REQUIRES PRIVATE EVIDENCE"].includes(status);
-    if (fields.claim && fields.finding && validStatus && fields.decisionRationale && ids.length) completeFindings++;
+    const hasSourceBasisRow = /^Sources?:/im.test(block);
+    const hasNumericConfidence = /\b\d{1,3}\s*(?:%|\/\s*100)\b/.test(String(fields.confidence || ""));
+    const structurallyComplete = !!(fields.claim && fields.question && fields.finding && validStatus && hasNumericConfidence && fields.decisionRationale && hasSourceBasisRow);
+    if (structurallyComplete) completeFindings++;
+    if (ids.length) sourceLinkedFindings++;
     const context = advancedFindingContextText(title, fields);
     if (status === "NOT ESTABLISHED" && /(?:confirms?|consistent(?:ly)?|clearly (?:states|outlines|describes|identifies)|explicitly (?:states|identifies|acknowledges)|publicly associated|is live at)/i.test(`${fields.finding} ${fields.reasoning}`) && advancedIsPublicRepresentationClaim(title, context)) consistencyFlags++;
     if (status === "SUPPORTED" && advancedIsActualPrivateClaim(context) && !/does the company acknowledge|does the deck|states? that|deck says|validation status/i.test(`${title} ${fields.question}`)) consistencyFlags++;
@@ -2743,18 +2902,18 @@ function calculateAdvancedReportConfidence(markdown, sourceRegistry, companyWebs
     return /^SOURCE_\d{2,3}$/.test(id) && !!canonicalAdvancedSourceUrl(source?.url || source?.sourceUrl || source?.canonicalUrl);
   });
   const traceability = registry.length ? Math.round(15 * validSources.length / registry.length) : 0;
-  const citedFindingRatio = findingContexts.length ? completeFindings / findingContexts.length : 0;
+  const sourceLinkedRatio = findingContexts.length ? sourceLinkedFindings / findingContexts.length : 0;
   const bodiesRetained = registry.filter(source => {
     const id = String(source?.sourceId || source?.source_id || "").toUpperCase();
     const bodyRecord = sourceIndex && typeof sourceIndex.get === "function" ? sourceIndex.get(id) : null;
     return advancedSourceEvidenceText(bodyRecord || source).length >= 300;
   }).length;
   const bodyRatio = registry.length ? bodiesRetained / registry.length : 0;
-  const relevance = Math.round(20 * (0.60 * citedFindingRatio + 0.40 * bodyRatio));
+  const relevance = Math.round(20 * (0.60 * sourceLinkedRatio + 0.40 * bodyRatio));
   const independentHosts = new Set();
   for (const source of registry) {
     if (classifyAdvancedEvidenceSource(source, companyWebsiteUrl) !== "independent") continue;
-    try { independentHosts.add(new URL(String(source.url || source.sourceUrl || source.canonicalUrl)).hostname.toLowerCase().replace(/^www\./, "")); } catch {}
+    try { independentHosts.add(new URL(String(source.url || source.sourceUrl || source.canonicalUrl)).hostname.toLowerCase().replace(/^www\\./, "")); } catch {}
   }
   const independence = Math.min(25, independentHosts.size >= 3 ? 25 : independentHosts.size === 2 ? 17 : independentHosts.size === 1 ? 8 : 0);
   const datedSources = registry.filter(source => {
@@ -2780,11 +2939,11 @@ function calculateAdvancedReportConfidence(markdown, sourceRegistry, companyWebs
   const interpretation = Math.max(0, Math.round(10 * (findingContexts.length ? completeFindings / findingContexts.length : 0) - Math.min(6, consistencyFlags * 2)));
   const dimensions = [
     { name: "Source provenance and traceability", earned: traceability, max: 15, reason: `${validSources.length}/${registry.length} retained source records have valid canonical Source IDs and URLs.` },
-    { name: "Relevance and specificity", earned: relevance, max: 20, reason: `${completeFindings}/${findingContexts.length} findings have complete claim/status/rationale/citation fields; ${bodiesRetained}/${registry.length} selected source bodies were available to the analysis model. The saved source registry intentionally stores canonical IDs, provenance metadata and URLs rather than duplicating full page text.` },
+    { name: "Relevance and specificity", earned: relevance, max: 20, reason: `${sourceLinkedFindings}/${findingContexts.length} findings cite at least one trackable public Source ID; ${completeFindings}/${findingContexts.length} findings have all required structural fields, including a source-basis row. Deck-only or private-evidence findings may have no public Source ID. ${bodiesRetained}/${registry.length} selected source bodies were available to the analysis model.` },
     { name: "Independent corroboration", earned: independence, max: 25, reason: `${independentHosts.size} independently classified third-party source domain(s); company-controlled and account-controlled sources are not counted as independent.` },
     { name: "Recency and temporal depth", earned: recency, max: 15, reason: `${datedSources} source records carry an explicit publication date${datedDeck ? "; the deck itself is dated" : "; the deck publication date was not detected"}. Access/retrieval timestamps are not treated as publication dates.` },
     { name: "Investigation coverage", earned: coverage, max: 15, reason: `${evidenceChannels.size} distinct evidence channel(s) are represented${deckAudit?.deck_format === "PDF" ? "; PDF page-level mapping and visual review were unavailable" : ""}.` },
-    { name: "Interpretive reliability", earned: interpretation, max: 10, reason: `${completeFindings}/${findingContexts.length} findings meet the report-structure checks; ${consistencyFlags} status/scope consistency flag(s) were detected.` }
+    { name: "Interpretive reliability", earned: interpretation, max: 10, reason: `${completeFindings}/${findingContexts.length} findings meet the required structural checks; ${consistencyFlags} status/scope consistency flag(s) were detected.` }
   ];
   const rawScore = dimensions.reduce((sum, item) => sum + item.earned, 0);
   const ceiling = independentHosts.size === 0 ? 64 : independentHosts.size === 1 ? 74 : 100;
@@ -2794,16 +2953,41 @@ function calculateAdvancedReportConfidence(markdown, sourceRegistry, companyWebs
     : independentHosts.size === 1
       ? "Only one independently classified third-party domain was present; the report-level score is capped at 74/100."
       : "At least two independent source domains were present; no independence ceiling was applied.";
-  return { score, rawScore, ceiling, ceilingReason, label: "", dimensions, findingCount: findingContexts.length, citedSourceCount: usedIds.size };
+  return { score, rawScore, ceiling, ceilingReason, label: "", dimensions, findingCount: findingContexts.length, citedSourceCount: usedIds.size, completeFindings, sourceLinkedFindings };
 }
 function capAdvancedOverallConfidence(markdown, sourceRegistry, companyWebsiteUrl, deckAudit, sourceIndex = new Map()) {
-  const lines = String(markdown || "").replace(/\r/g, "").split("\n");
-  const scoreLineIndex = lines.findIndex(line => /^Overall Confidence Score\s*:/i.test(advancedCleanMarkdownLabel(line)));
-  if (scoreLineIndex < 0) return String(markdown || "");
-  const result = calculateAdvancedReportConfidence(markdown, sourceRegistry, companyWebsiteUrl, deckAudit, sourceIndex);
-  result.label = result.score >= 75 ? "High" : result.score >= 55 ? "Moderate" : "Low";
-  lines[scoreLineIndex] = advancedSetMarkdownField(lines[scoreLineIndex], "Overall Confidence Score", `${result.score}/100 — ${result.label}`);
-  return lines.join("\n");
+  const sourceText = String(markdown || "").replace(/\r/g, "");
+  const result = calculateAdvancedReportConfidence(sourceText, sourceRegistry, companyWebsiteUrl, deckAudit, sourceIndex);
+  const label = result.score >= 75 ? "High" : result.score >= 55 ? "Moderate" : "Low";
+  const lines = sourceText.split("\n");
+  const firstFinding = lines.findIndex(isAdvancedFindingHeading);
+  const headerLimit = firstFinding >= 0 ? firstFinding : lines.length;
+  let canonicalIndex = -1;
+  for (let i = 0; i < headerLimit; i++) {
+    if (/^Overall Confidence Score\s*:/i.test(advancedCleanMarkdownLabel(lines[i]))) { canonicalIndex = i; break; }
+  }
+  const cleaned = [];
+  for (let i = 0; i < lines.length; i++) {
+    const line = lines[i];
+    if (/Overall Confidence Score\s*:/i.test(advancedCleanMarkdownLabel(line))) {
+      if (i === canonicalIndex) cleaned.push(`Overall Confidence Score: ${result.score}/100 — ${label}`);
+      else {
+        const scoreAt = line.search(/(?:\*\*)?Overall Confidence Score(?:\*\*)?\s*:/i);
+        const prefix = scoreAt >= 0 ? line.slice(0, scoreAt).trim() : "";
+        if (prefix) cleaned.push(prefix);
+      }
+    } else {
+      cleaned.push(line);
+    }
+  }
+  if (canonicalIndex < 0) {
+    const findingIndex = cleaned.findIndex(isAdvancedFindingHeading);
+    let insertAt = findingIndex >= 0 ? findingIndex : cleaned.length;
+    const websiteIndex = cleaned.findIndex(line => /^Investigated Website\s*:/i.test(advancedCleanMarkdownLabel(line)));
+    if (websiteIndex >= 0 && websiteIndex < insertAt) insertAt = websiteIndex + 1;
+    cleaned.splice(insertAt, 0, `Overall Confidence Score: ${result.score}/100 — ${label}`);
+  }
+  return cleaned.join("\n");
 }
 function appendAdvancedConfidenceBreakdown(markdown, sourceRegistry, companyWebsiteUrl, deckAudit, sourceIndex = new Map()) {
   const result = calculateAdvancedReportConfidence(markdown, sourceRegistry, companyWebsiteUrl, deckAudit, sourceIndex);
@@ -3549,8 +3733,10 @@ Classification for investor purpose: ${classification}. Do not generate investor
     reportMarkdown = ensureAdvancedFounderNameFromDeck(reportMarkdown, deck);
     reportMarkdown = sanitizeAdvancedJurisdictionTerminology(reportMarkdown, reportMarkdown);
     reportMarkdown = normalizeAdvancedLegacyFindingFormat(reportMarkdown);
+    reportMarkdown = normalizeAdvancedReportSectionBoundaries(reportMarkdown);
     reportMarkdown = normalizeAdvancedFindingHeadingVariants(reportMarkdown);
     reportMarkdown = normalizeAdvancedFindingFieldLabels(reportMarkdown);
+    reportMarkdown = stripAdvancedModelSectionLeaks(reportMarkdown);
     reportMarkdown = deduplicateAdvancedFindingBlocks(reportMarkdown);
     const useOfFundsReconciliation = reconcileAdvancedUseOfFunds(reportMarkdown, deck);
     reportMarkdown = useOfFundsReconciliation.markdown;
@@ -3591,16 +3777,18 @@ Classification for investor purpose: ${classification}. Do not generate investor
     reportSourceRegistry = reportSourceRegistry.filter(source => keepSourceIds.has(String(source.sourceId || "").toUpperCase()));
     reportMarkdown = calibrateAdvancedFindingEvidence(reportMarkdown, reportSourceRegistry, websiteUrl, !!deck.text, deck.text || "");
     reportMarkdown = ensureAdvancedFindingDecisionRationale(reportMarkdown, reportSourceRegistry, websiteUrl, !!deck.text, deck.text || "");
-    reportMarkdown = capAdvancedOverallConfidence(reportMarkdown, reportSourceRegistry, websiteUrl, coverageAudit, evidenceRetrieval.sourceIndex);
     reportMarkdown = ensureAdvancedEvidenceSections(reportMarkdown, reportSourceRegistry, websiteUrl);
     reportMarkdown = appendAdvancedCoverageAudit(reportMarkdown, coverageAudit);
     reportMarkdown = buildAdvancedEvidenceUtilization(reportMarkdown, reportSourceRegistry, websiteUrl, evidenceRetrieval.sourceIndex, evidenceReconciliation.validatedContextualIds, evidenceReconciliation.unprocessedSourceIds);
     reportMarkdown = insertAdvancedInvestorSuggestionsSection(reportMarkdown, investorDiscovery);
+    // Final source-row enforcement must happen BEFORE every score/count/audit.
+    // Otherwise the report can be scored with incomplete citations and then
+    // mutated afterward, leaving stale confidence and consistency sections.
+    reportMarkdown = enforceAdvancedFindingSourceRows(reportMarkdown, reportSourceRegistry);
+    reportMarkdown = capAdvancedOverallConfidence(reportMarkdown, reportSourceRegistry, websiteUrl, coverageAudit, evidenceRetrieval.sourceIndex);
     reportMarkdown = rebuildAdvancedFinalAssessment(reportMarkdown);
     reportMarkdown = buildAdvancedConsistencyAudit(reportMarkdown);
     reportMarkdown = appendAdvancedConfidenceBreakdown(reportMarkdown, reportSourceRegistry, websiteUrl, coverageAudit, evidenceRetrieval.sourceIndex);
-    // Final canonical citation pass: exactly one Sources row, after each complete finding.
-    reportMarkdown = enforceAdvancedFindingSourceRows(reportMarkdown, reportSourceRegistry);
     reportMarkdown = appendAdvancedSourceRegistry(reportMarkdown, reportSourceRegistry);
     const reportIntegrity = auditAdvancedReportIntegrity(reportMarkdown, reportSourceRegistry, coverageAudit, websiteUrl);
     console.info("ADVANCED_REPORT_INTEGRITY_GATE", JSON.stringify(reportIntegrity));
