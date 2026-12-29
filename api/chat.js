@@ -925,22 +925,29 @@ function advancedTokenSimilarity(left, right) {
   return common / (a.size + b.size - common);
 }
 function advancedCleanMarkdownLabel(line) {
-  // A Markdown bullet marker must be followed by whitespace. Do not strip
-  // the first asterisk from bold labels such as **Status:** or **Sources:**.
+  // Normalize Markdown wrappers before parsing field labels. The order matters:
+  // strip heading markers, then list numbering/bullets, then bold wrappers.
   return String(line || "")
-    .replace(/^\s*(?:[-*]\s+)/, "")
+    .replace(/^\s*#{1,6}\s+/, "")
+    .replace(/^\s*(?:(?:[-*+]\s+)|(?:\d+[.)]\s+))/, "")
     .replace(/^\*\*(.*?)\*\*/, "$1")
     .replace(/\*\*/g, "")
     .trim();
 }
 function isAdvancedFindingHeading(line) {
-  // Accept both normal headings and model output that accidentally repeats
-  // the heading marker, e.g. "### ### Finding: ...".
-  return /^\s*#{2,6}\s+(?:#{1,6}\s+)*\*{0,2}Finding\s*:/i.test(String(line || ""));
+  // Accept normal and repeated Markdown heading markers around Finding labels.
+  return /^\s*#{2,3}\s+(?:#{1,2}\s+)*\*{0,2}Finding\s*:/i.test(String(line || ""));
+}
+function isAdvancedFindingBlockBoundary(line) {
+  // A finding begins at h3. h4-h6 are allowed inside it (e.g. formatted
+  // Claim/Question labels); the next finding or any h1-h3 heading ends it.
+  if (isAdvancedFindingHeading(line)) return true;
+  const match = String(line || "").trim().match(/^(#{1,6})\s+/);
+  return !!match && match[1].length <= 3;
 }
 function advancedFindingTitleFromHeading(line) {
   return String(line || "")
-    .replace(/^\s*#{2,6}\s+(?:#{1,6}\s+)*\*{0,2}Finding\s*:\s*/i, "")
+    .replace(/^\s*#{2,3}\s+(?:#{1,2}\s+)*\*{0,2}Finding\s*:\s*/i, "")
     .replace(/\*\*/g, "")
     .trim();
 }
@@ -952,38 +959,63 @@ function advancedFindingTitleFromHeading(line) {
 function normalizeAdvancedFindingHeadingVariants(markdown) {
   const lines = String(markdown || "").replace(/\r/g, "").split("\n");
   const output = [];
-  const titlePattern = /^\s*(?:(?:[-*]\s*)?\d+[.)]\s*)?(?:\*{1,2})?Finding(?:\s+\d+)?(?:\*{1,2})?\s*[:—–-]\s*(.+?)\s*(?:\*{1,2})?\s*$/i;
-  const genericHeadingPattern = /^\s*(?:#{2,5}\s+|(?:[-*]\s*)?\d+[.)]\s+)(?:\*{1,2})?([^:#]{4,140}?)(?:\*{1,2})?\s*$/;
-  const fieldPattern = /^\s*(?:[-*]\s*)?(?:\*{0,2})?(?:Claim|Deck Claim|Pitch Deck Claim|Company Claim|Investigation Question|Question|Finding|Answer|Assessment|Status|Evidence Status|Confidence|Reasoning|Rationale|Decision rationale|Sources?)\b(?:\*{0,2})?\s*[:—–-]/i;
+  const titlePattern = /^\s*(?:(?:[-*+]\s*)?\d+[.)]\s*)?(?:\*{1,2})?Finding(?:\s+\d+)?(?:\*{1,2})?\s*[:—–-]\s*(.+?)\s*(?:\*{1,2})?\s*$/i;
+  const genericHeadingPattern = /^\s*(?:#{2,5}\s+|(?:[-*+]\s*)?\d+[.)]\s+)(?:\*{1,2})?([^:#]{4,180}?)(?:\*{1,2})?\s*$/;
+  const hasField = (blockLines, aliases) => {
+    const pattern = new RegExp(`^(?:${aliases})\\s*[:—–-]`, "i");
+    return blockLines.some(item => pattern.test(advancedCleanMarkdownLabel(item)));
+  };
+
   for (let i = 0; i < lines.length; i++) {
     const line = lines[i];
-    if (isAdvancedFindingHeading(line)) { output.push(line); continue; }
-    const match = line.match(titlePattern);
-    let title = match?.[1] || "";
+    if (isAdvancedFindingHeading(line)) {
+      output.push(`### Finding: ${advancedFindingTitleFromHeading(line)}`);
+      continue;
+    }
+
+    const explicit = line.match(titlePattern);
+    let title = explicit?.[1] || "";
+    let candidateLines = [];
     if (!title) {
       const generic = line.match(genericHeadingPattern);
       if (generic) {
-        // Only promote a generic section/numbered heading when it is immediately
-        // followed by a claim block and a status field. This avoids converting
-        // executive-summary and ordinary report section headings into findings.
-        const nextLines = lines.slice(i + 1, Math.min(lines.length, i + 10));
-        const hasClaim = nextLines.some(item => /^\s*(?:[-*]\s*)?(?:\*{0,2})(?:Claim|Deck Claim|Pitch Deck Claim|Company Claim)(?:\*{0,2})\s*[:—–-]/i.test(item));
-        const hasStatus = nextLines.some(item => /^\s*(?:[-*]\s*)?(?:\*{0,2})(?:Status|Evidence Status|Claim Status)(?:\*{0,2})\s*[:—–-]/i.test(item));
-        if (hasClaim && hasStatus) title = generic[1].trim();
+        // Inspect the complete local block, not an arbitrary ten-line window.
+        // A generic heading is only a finding when its own block has the four
+        // essential fields; Claim + Status alone caused false-positive findings.
+        for (let j = i + 1; j < lines.length && j < i + 80; j++) {
+          if (isAdvancedFindingBlockBoundary(lines[j])) break;
+          candidateLines.push(lines[j]);
+        }
+        const hasClaim = hasField(candidateLines, "Exact Claim|Claim|Deck Claim|Pitch Deck Claim|Company Claim|Claim Under Review|Claim Being Assessed|Management Claim|Stated Claim");
+        const hasQuestion = hasField(candidateLines, "Investigation Question|Due Diligence Question|Key Question|Question");
+        const hasFinding = hasField(candidateLines, "Finding/Answer|Finding and Answer|Finding|Answer|Assessment|Observation|What We Found|Investigation Finding|Evidence Finding|Result|Analysis");
+        const hasStatus = hasField(candidateLines, "Status|Evidence Status|Claim Status");
+        if (hasClaim && hasQuestion && hasFinding && hasStatus) title = generic[1].trim();
       }
     }
-    if (!title) { output.push(line); continue; }
-    let hasFindingFields = false;
-    for (let j = i + 1; j < Math.min(lines.length, i + 12); j++) {
-      if (/^\s*#{1,6}\s+/.test(lines[j]) && j > i + 1) break;
-      if (fieldPattern.test(lines[j])) { hasFindingFields = true; break; }
+
+    if (!title) {
+      output.push(line);
+      continue;
     }
-    if (!hasFindingFields) { output.push(line); continue; }
+
+    if (!candidateLines.length) {
+      for (let j = i + 1; j < lines.length && j < i + 80; j++) {
+        if (isAdvancedFindingBlockBoundary(lines[j])) break;
+        candidateLines.push(lines[j]);
+      }
+    }
+    const hasFindingFields = candidateLines.some(item =>
+      /^(?:Exact Claim|Claim|Deck Claim|Pitch Deck Claim|Company Claim|Claim Under Review|Claim Being Assessed|Management Claim|Stated Claim|Investigation Question|Due Diligence Question|Key Question|Question|Finding\/Answer|Finding and Answer|Finding|Answer|Assessment|Observation|What We Found|Investigation Finding|Evidence Finding|Result|Analysis|Status|Evidence Status|Claim Status|Confidence|Confidence Score|Reasoning|Reasoning\/Limitations|Reasoning and Limitations|Rationale|Decision rationale|Status rationale|Status Decision Rationale|Decision|Sources?)\s*[:—–-]/i.test(advancedCleanMarkdownLabel(item))
+    );
+    if (!hasFindingFields) {
+      output.push(line);
+      continue;
+    }
     output.push(`### Finding: ${title.replace(/\*{1,2}/g, "").trim()}`);
   }
   return output.join("\n");
 }
-
 function ensureAdvancedInvestigatedWebsiteField(markdown, validatedWebsiteUrl) {
   const safeUrl = canonicalAdvancedSourceUrl(validatedWebsiteUrl);
   if (!safeUrl) throw new Error("ADVANCED_VALIDATED_WEBSITE_URL_INVALID");
@@ -1101,8 +1133,12 @@ function advancedIsSourcesLine(line) {
   return /^Sources?\s*:/i.test(advancedCleanMarkdownLabel(line));
 }
 function advancedFindingFields(block) {
+  const inputLines = String(block || "").split("\n");
+  // Some auditing helpers pass the full finding block while others pass only
+  // its body. Never mistake the "### Finding: <title>" heading for the Finding field.
+  const fieldLines = isAdvancedFindingHeading(inputLines[0]) ? inputLines.slice(1) : inputLines;
   const get = labelPattern => {
-    for (const rawLine of String(block || "").split("\n")) {
+    for (const rawLine of fieldLines) {
       const cleanLine = advancedCleanMarkdownLabel(rawLine).replace(/\s*[—–]\s*/, ": ");
       const colon = cleanLine.indexOf(":");
       if (colon < 0) continue;
@@ -1150,13 +1186,18 @@ function normalizeAdvancedFindingFieldLabels(markdown) {
   const topicPlaceholder = value => /^topic under investigation\s*[—:-]/i.test(String(value || "").trim()) || /this label identifies the subject, not a verified/i.test(String(value || ""));
   const inlineLabelPattern = "Exact Claim|Deck Claim|Pitch Deck Claim|Company Claim|Claim Under Review|Claim Being Assessed|Management Claim|Stated Claim|Claim|Investigation Question|Due Diligence Question|Key Question|Question|Finding\/Answer|Finding and Answer|Finding|Answer|Status|Evidence Status|Claim Status|Confidence Score|Confidence|Reasoning\/Limitations|Reasoning and Limitations|Reasoning|Rationale|Analysis Rationale|Decision Rationale|Status Decision Rationale|Status Rationale";
   const splitInlineFields = line => {
-    const value = String(line || "");
+    const value = advancedCleanMarkdownLabel(line);
     const start = value.match(/^\s*(?:[-*]\s*)?(?:\*\*)?(?:Exact Claim|Deck Claim|Pitch Deck Claim|Company Claim|Claim Under Review|Claim Being Assessed|Management Claim|Stated Claim|Claim|Investigation Question|Due Diligence Question|Key Question|Question|Finding\/Answer|Finding and Answer|Finding|Answer|Status|Evidence Status|Claim Status|Confidence Score|Confidence|Reasoning\/Limitations|Reasoning and Limitations|Reasoning|Rationale|Analysis Rationale|Decision Rationale|Status Decision Rationale|Status Rationale)(?:\*\*)?\s*[:—–-]/i);
     if (!start) return [value];
     const positions = [];
     // Consume the entire next label while scanning; a look-ahead-only split
     // would incorrectly split the words 'Exact Claim' into two labels.
     const re = new RegExp(`\\s+((?:\\*\\*)?(?:${inlineLabelPattern})(?:\\*\\*)?)\\s*[:—–-]`, "gi");
+    // The first field label is already consumed by `start`. Starting the
+    // look-ahead at zero splits multiword labels such as "Investigation Question"
+    // into an orphan word plus "Question" (and "Decision rationale" into
+    // "Decision" plus "Rationale"). Resume only after the complete first label.
+    re.lastIndex = start[0].length;
     let match;
     while ((match = re.exec(value)) !== null) {
       const leadingWhitespace = (match[0].match(/^\\s*/) || [""])[0].length;
@@ -1178,7 +1219,7 @@ function normalizeAdvancedFindingFieldLabels(markdown) {
     const heading = block[0];
     let body = block.slice(1).flatMap(splitInlineFields);
     const parsed = body.map((line, index) => {
-      const match = String(line).match(fieldRegex);
+      const match = advancedCleanMarkdownLabel(line).match(fieldRegex);
       if (!match) return { index, line, label: null, value: "" };
       const key = match[1].trim().replace(/\*\*/g, "").toLowerCase();
       const label = labelMap.get(key) || null;
@@ -1203,7 +1244,7 @@ function normalizeAdvancedFindingFieldLabels(markdown) {
       // The model sometimes repeats the full claim/answer block after
       // '--- Finding: Exact Claim:'. Treat it as a duplicate subsection.
       if (/^\s*---\s*Finding\s*:\s*Exact Claim\s*:/i.test(line)) continue;
-      const match = line.match(fieldRegex);
+      const match = advancedCleanMarkdownLabel(line).match(fieldRegex);
       if (!match) { cleaned.push(line); continue; }
       const rawKey = match[1].trim().replace(/\*\*/g, "").toLowerCase();
       const canonical = labelMap.get(rawKey);
@@ -1239,7 +1280,7 @@ function normalizeAdvancedFindingFieldLabels(markdown) {
   for (let i = 0; i < lines.length;) {
     if (!isAdvancedFindingHeading(lines[i])) { output.push(lines[i++]); continue; }
     let end = i + 1;
-    while (end < lines.length && !/^#{1,4}\s+/.test(lines[end].trim())) end++;
+    while (end < lines.length && !isAdvancedFindingBlockBoundary(lines[end])) end++;
     output.push(...normalizeOneBlock(lines.slice(i, end)));
     i = end;
   }
@@ -1523,7 +1564,7 @@ function ensureAdvancedFindingDecisionRationale(markdown, sourceRegistry, compan
   for (let i = 0; i < lines.length; i++) {
     if (!isAdvancedFindingHeading(lines[i])) { output.push(lines[i]); continue; }
     let end = i + 1;
-    while (end < lines.length && !/^#{1,4}\s+/.test(lines[end].trim())) end++;
+    while (end < lines.length && !isAdvancedFindingBlockBoundary(lines[end])) end++;
     const block = lines.slice(i, end);
     const fields = advancedFindingFields(block.slice(1).join("\n"));
     const title = advancedFindingTitleFromHeading(block[0]);
@@ -1553,7 +1594,7 @@ function buildAdvancedConsistencyAudit(markdown) {
   for (let i = 0; i < lines.length; i++) {
     if (!isAdvancedFindingHeading(lines[i])) continue;
     let end = i + 1;
-    while (end < lines.length && !/^#{1,4}\s+/.test(lines[end].trim())) end++;
+    while (end < lines.length && !isAdvancedFindingBlockBoundary(lines[end])) end++;
     const block = lines.slice(i, end).join("\n");
     const fields = advancedFindingFields(block);
     const title = advancedFindingTitleFromHeading(lines[i]);
@@ -1604,12 +1645,20 @@ function deduplicateAdvancedFindingBlocks(markdown) {
   const entries = starts.map((start, index) => {
     let end = index + 1 < starts.length ? starts[index + 1] : lines.length;
     for (let i = start + 1; i < end; i++) {
-      if (/^\s*#{1,4}\s+/.test(lines[i])) { end = i; break; }
+      if (isAdvancedFindingBlockBoundary(lines[i])) { end = i; break; }
     }
     const block = lines.slice(start, end);
     const title = advancedFindingTitleFromHeading(block[0]);
     const fields = advancedFindingFields(block.slice(1).join("\n"));
-    return { start, end, block, title, fields, body: block.slice(1).join("\n") };
+    const completenessScore = (fields) =>
+      (fields.claim ? 3 : 0) +
+      (fields.question ? 2 : 0) +
+      (fields.finding ? 3 : 0) +
+      (fields.status ? 2 : 0) +
+      (fields.confidence ? 1 : 0) +
+      (fields.decisionRationale ? 1 : 0);
+    const body = block.slice(1).join("\n");
+    return { start, end, block, title, fields, body, completenessScore: completenessScore(fields) };
   });
   const representatives = [];
   const removed = new Set();
@@ -1655,11 +1704,13 @@ function deduplicateAdvancedFindingBlocks(markdown) {
       }
     }
     // Retain the most complete version of the finding while preserving its consolidated citations.
-    if (entry.body.length > match.body.length) {
+    if (entry.completenessScore > match.completenessScore ||
+        (entry.completenessScore === match.completenessScore && entry.body.length > match.body.length)) {
       match.block = entry.block;
       match.body = entry.body;
       match.fields = entry.fields;
       match.title = entry.title;
+      match.completenessScore = entry.completenessScore;
     }
   }
   const output = [];
@@ -1702,7 +1753,7 @@ function enforceAdvancedFindingSourceRows(markdown, sourceRegistry) {
 
     output.push(line);
     let end = index + 1;
-    while (end < lines.length && !/^#{1,4}\s+/.test(lines[end].trim())) end++;
+    while (end < lines.length && !isAdvancedFindingBlockBoundary(lines[end])) end++;
 
     const block = lines.slice(index + 1, end);
     const sourceIds = new Set();
@@ -1789,7 +1840,7 @@ function calibrateAdvancedFindingEvidence(markdown, sourceRegistry, companyWebsi
     const line = lines[i];
     if (!isAdvancedFindingHeading(line)) { output.push(line); continue; }
     let end = i + 1;
-    while (end < lines.length && !/^#{1,4}\s+/.test(lines[end].trim())) end++;
+    while (end < lines.length && !isAdvancedFindingBlockBoundary(lines[end])) end++;
     const block = lines.slice(i, end);
     const fields = advancedFindingFields(block.slice(1).join("\n"));
     const title = advancedFindingTitleFromHeading(block[0]);
@@ -1867,7 +1918,7 @@ function ensureAdvancedEvidenceSections(markdown, sourceRegistry, companyWebsite
   for (let i = 0; i < lines.length; i++) {
     if (!isAdvancedFindingHeading(lines[i])) continue;
     let end = i + 1;
-    while (end < lines.length && !/^#{1,4}\s+/.test(lines[end].trim())) end++;
+    while (end < lines.length && !isAdvancedFindingBlockBoundary(lines[end])) end++;
     const block = lines.slice(i, end).join(" ");
     const title = advancedFindingTitleFromHeading(lines[i]);
     const statusLine = lines.slice(i + 1, end).find(item => /^Status\s*:/i.test(advancedCleanMarkdownLabel(item))) || "";
@@ -2192,7 +2243,7 @@ async function reconcileAdvancedFindingCitations(markdown, sourceRegistry, evide
   for (let i = 0; i < lines.length; i++) {
     if (!isAdvancedFindingHeading(lines[i])) continue;
     let end = i + 1;
-    while (end < lines.length && !/^#{1,4}\s+/.test(lines[end].trim())) end++;
+    while (end < lines.length && !isAdvancedFindingBlockBoundary(lines[end])) end++;
     const block = lines.slice(i, end).join("\n");
     const title = advancedFindingTitleFromHeading(lines[i]);
     const fields = advancedFindingFields(lines.slice(i + 1, end).join("\n"));
@@ -2274,7 +2325,7 @@ async function reconcileAdvancedFindingCitations(markdown, sourceRegistry, evide
     for (let i = 0; i < lines.length;) {
       if (!isAdvancedFindingHeading(lines[i])) { rebuilt.push(lines[i++]); continue; }
       let end = i + 1;
-      while (end < lines.length && !/^#{1,4}\s+/.test(lines[end].trim())) end++;
+      while (end < lines.length && !isAdvancedFindingBlockBoundary(lines[end])) end++;
       const title = advancedFindingTitleFromHeading(lines[i]);
       const addIds = addIdsByTitle.get(title) || new Set();
       const block = lines.slice(i, end);
@@ -2344,7 +2395,7 @@ function reconcileAdvancedUseOfFunds(markdown, deck) {
   for (let i = 0; i < lines.length; i++) {
     if (!isAdvancedFindingHeading(lines[i])) continue;
     let end = i + 1;
-    while (end < lines.length && !/^#{1,4}\s+/.test(lines[end].trim())) end++;
+    while (end < lines.length && !isAdvancedFindingBlockBoundary(lines[end])) end++;
     const title = advancedTextKey(advancedFindingTitleFromHeading(lines[i]));
     const body = lines.slice(i + 1, end).join(" ");
     if (/use of funds|fund allocation|funds allocation/.test(title) || /use of funds allocation|financial partnership and implementation/.test(advancedTextKey(body))) {
@@ -2423,7 +2474,7 @@ function buildAdvancedEvidenceUtilization(markdown, sourceRegistry, companyWebsi
   for (let i = 0; i < lines.length; i++) {
     if (!isAdvancedFindingHeading(lines[i])) continue;
     let end = i + 1;
-    while (end < lines.length && !/^#{1,4}\s+/.test(lines[end].trim())) end++;
+    while (end < lines.length && !isAdvancedFindingBlockBoundary(lines[end])) end++;
     const block = lines.slice(i, end).join("\n");
     const title = advancedFindingTitleFromHeading(lines[i]);
     const fields = advancedFindingFields(lines.slice(i + 1, end).join("\n"));
@@ -2498,7 +2549,7 @@ function rebuildAdvancedFinalAssessment(markdown) {
   for (let i = 0; i < lines.length; i++) {
     if (!isAdvancedFindingHeading(lines[i])) continue;
     let end = i + 1;
-    while (end < lines.length && !/^#{1,4}\s+/.test(lines[end].trim())) end++;
+    while (end < lines.length && !isAdvancedFindingBlockBoundary(lines[end])) end++;
     const statusLine = lines.slice(i + 1, end).map(advancedCleanMarkdownLabel).find(line => /^Status\s*:/i.test(line)) || "";
     const status = statusLine.split(":").slice(1).join(":").trim().toUpperCase().replace(/[._-]+/g, " ").replace(/\s+/g, " ");
     total++;
@@ -2557,7 +2608,7 @@ function auditAdvancedReportIntegrity(markdown, sourceRegistry, deckAudit, expec
   for (let i = 0; i < lines.length; i++) {
     if (!isAdvancedFindingHeading(lines[i])) continue;
     let end = i + 1;
-    while (end < lines.length && !/^#{1,4}\s+/.test(lines[end].trim())) end++;
+    while (end < lines.length && !isAdvancedFindingBlockBoundary(lines[end])) end++;
     const block = lines.slice(i, end).join("\n");
     const fields = advancedFindingFields(lines.slice(i + 1, end).join("\n"));
     const title = advancedFindingTitleFromHeading(lines[i]);
@@ -2672,7 +2723,7 @@ function calculateAdvancedReportConfidence(markdown, sourceRegistry, companyWebs
   for (let i = 0; i < lines.length; i++) {
     if (!isAdvancedFindingHeading(lines[i])) continue;
     let end = i + 1;
-    while (end < lines.length && !/^#{1,4}\s+/.test(lines[end].trim())) end++;
+    while (end < lines.length && !isAdvancedFindingBlockBoundary(lines[end])) end++;
     const block = lines.slice(i, end).join("\n");
     const fields = advancedFindingFields(lines.slice(i + 1, end).join("\n"));
     const title = advancedFindingTitleFromHeading(lines[i]);
@@ -2817,7 +2868,7 @@ function appendAdvancedCoverageAudit(markdown, audit) {
   for (let i = 0; i < reportLines.length; i++) {
     if (!isAdvancedFindingHeading(reportLines[i])) continue;
     let end = i + 1;
-    while (end < reportLines.length && !/^#{1,4}\s+/.test(reportLines[end].trim())) end++;
+    while (end < reportLines.length && !isAdvancedFindingBlockBoundary(reportLines[end])) end++;
     const title = advancedFindingTitleFromHeading(reportLines[i]);
     const block = reportLines.slice(i, end).join("\n");
     for (const slide of advancedFindingDeckSlides(block)) {
@@ -2893,7 +2944,7 @@ function advancedBuildFounderSupportContext(reportMarkdown, reportJson, sourceRe
   for (let i = 0; i < lines.length; i++) {
     if (!isAdvancedFindingHeading(lines[i])) continue;
     let end = i + 1;
-    while (end < lines.length && !/^#{1,4}\s+/.test(lines[end].trim())) end++;
+    while (end < lines.length && !isAdvancedFindingBlockBoundary(lines[end])) end++;
     const block = lines.slice(i, end).join("\n");
     const fields = advancedFindingFields(lines.slice(i + 1, end).join("\n"));
     const ids = advancedExtractSourceIds(block);
@@ -3517,7 +3568,7 @@ Classification for investor purpose: ${classification}. Do not generate investor
       for (let i = 0; i < reconLines.length; i++) {
         if (!isAdvancedFindingHeading(reconLines[i])) continue;
         let end = i + 1;
-        while (end < reconLines.length && !/^#{1,4}\s+/.test(reconLines[end].trim())) end++;
+        while (end < reconLines.length && !isAdvancedFindingBlockBoundary(reconLines[end])) end++;
         const title = advancedFindingTitleFromHeading(reconLines[i]);
         const fields = advancedFindingFields(reconLines.slice(i + 1, end).join("\n"));
         findingContexts.push({ title, context: advancedFindingContextText(title, fields) });
