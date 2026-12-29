@@ -2030,8 +2030,16 @@ function auditAdvancedReportIntegrity(markdown, sourceRegistry, deckAudit, expec
     if (!fields.claim || !fields.finding) issues.push(`${title}: missing Claim or Finding field`);
     if (!["SUPPORTED", "PARTIALLY SUPPORTED", "NOT ESTABLISHED", "REQUIRES PRIVATE EVIDENCE"].includes(status)) issues.push(`${title}: invalid/missing status`);
     if (!fields.decisionRationale) issues.push(`${title}: missing decision rationale`);
+    // A deck slide reference is mandatory only when the finding explicitly
+    // assesses a pitch-deck claim. Public-evidence-only findings must not be
+    // forced to cite a slide that did not originate the finding.
     const pptxSlideMappingRequired = String(deckAudit?.deck_format || "").toUpperCase() === "PPTX" && expectedDeckSlideCount(deckAudit) > 0;
-    if (pptxSlideMappingRequired && !slides.length) issues.push(`${title}: no deck slide reference`);
+    const explicitlyDeckBasedFinding =
+      /^\\s*(?:[-*]\\s*)?(?:\\*\\*)?(?:Deck Claim|Pitch Deck Claim)(?:\\*\\*)?\\s*[:—–-]/im.test(block) ||
+      /\\b(?:pitch deck|deck)\\s+(?:states?|claims?|represents?|reports?|projects?|forecasts?|discloses?)\\b/i.test(`${fields.claim} ${fields.finding}`);
+    if (pptxSlideMappingRequired && explicitlyDeckBasedFinding && !slides.length) {
+      issues.push(`${title}: deck-based claim has no deck slide reference`);
+    }
     for (const id of ids) {
       citedIds.add(id);
       if (!registryById.has(id)) issues.push(`${title}: ${id} has no valid registry URL`);
