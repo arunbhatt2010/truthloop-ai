@@ -832,6 +832,45 @@ function advancedFindingTitleFromHeading(line) {
     .trim();
 }
 
+// Recover common model formatting variants before any finding-level processor runs.
+// The model may return plain/bold Finding labels instead of Markdown headings,
+// or numbered Finding labels. These are normalized only when the following
+// block contains finding fields, avoiding conversion of ordinary prose.
+function normalizeAdvancedFindingHeadingVariants(markdown) {
+  const lines = String(markdown || "").replace(/\r/g, "").split("\n");
+  const output = [];
+  const titlePattern = /^\s*(?:(?:[-*]\s*)?\d+[.)]\s*)?(?:\*{1,2})?Finding(?:\s+\d+)?(?:\*{1,2})?\s*[:—–-]\s*(.+?)\s*(?:\*{1,2})?\s*$/i;
+  const genericHeadingPattern = /^\s*(?:#{2,5}\s+|(?:[-*]\s*)?\d+[.)]\s+)(?:\*{1,2})?([^:#]{4,140}?)(?:\*{1,2})?\s*$/;
+  const fieldPattern = /^\s*(?:[-*]\s*)?(?:\*{0,2})?(?:Claim|Deck Claim|Pitch Deck Claim|Company Claim|Investigation Question|Question|Finding|Answer|Assessment|Status|Evidence Status|Confidence|Reasoning|Rationale|Decision rationale|Sources?)\b(?:\*{0,2})?\s*[:—–-]/i;
+  for (let i = 0; i < lines.length; i++) {
+    const line = lines[i];
+    if (isAdvancedFindingHeading(line)) { output.push(line); continue; }
+    const match = line.match(titlePattern);
+    let title = match?.[1] || "";
+    if (!title) {
+      const generic = line.match(genericHeadingPattern);
+      if (generic) {
+        // Only promote a generic section/numbered heading when it is immediately
+        // followed by a claim block and a status field. This avoids converting
+        // executive-summary and ordinary report section headings into findings.
+        const nextLines = lines.slice(i + 1, Math.min(lines.length, i + 10));
+        const hasClaim = nextLines.some(item => /^\s*(?:[-*]\s*)?(?:\*{0,2})(?:Claim|Deck Claim|Pitch Deck Claim|Company Claim)(?:\*{0,2})\s*[:—–-]/i.test(item));
+        const hasStatus = nextLines.some(item => /^\s*(?:[-*]\s*)?(?:\*{0,2})(?:Status|Evidence Status|Claim Status)(?:\*{0,2})\s*[:—–-]/i.test(item));
+        if (hasClaim && hasStatus) title = generic[1].trim();
+      }
+    }
+    if (!title) { output.push(line); continue; }
+    let hasFindingFields = false;
+    for (let j = i + 1; j < Math.min(lines.length, i + 12); j++) {
+      if (/^\s*#{1,6}\s+/.test(lines[j]) && j > i + 1) break;
+      if (fieldPattern.test(lines[j])) { hasFindingFields = true; break; }
+    }
+    if (!hasFindingFields) { output.push(line); continue; }
+    output.push(`### Finding: ${title.replace(/\*{1,2}/g, "").trim()}`);
+  }
+  return output.join("\n");
+}
+
 function ensureAdvancedInvestigatedWebsiteField(markdown, validatedWebsiteUrl) {
   const safeUrl = canonicalAdvancedSourceUrl(validatedWebsiteUrl);
   if (!safeUrl) throw new Error("ADVANCED_VALIDATED_WEBSITE_URL_INVALID");
@@ -3106,6 +3145,7 @@ Classification for investor purpose: ${classification}. Do not generate investor
     reportMarkdown = ensureAdvancedFounderNameFromDeck(reportMarkdown, deck);
     reportMarkdown = sanitizeAdvancedJurisdictionTerminology(reportMarkdown, reportMarkdown);
     reportMarkdown = normalizeAdvancedLegacyFindingFormat(reportMarkdown);
+    reportMarkdown = normalizeAdvancedFindingHeadingVariants(reportMarkdown);
     reportMarkdown = normalizeAdvancedFindingFieldLabels(reportMarkdown);
     reportMarkdown = deduplicateAdvancedFindingBlocks(reportMarkdown);
     reportMarkdown = stripAdvancedDeckReferencesForPdf(reportMarkdown, deck);
