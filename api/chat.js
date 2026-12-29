@@ -398,7 +398,7 @@ function normalizeInvestorActorRecord(raw, matchedSector) {
     linkedin_url: /^https?:\/\//i.test(linkedin) && /linkedin\.com\//i.test(linkedin) ? linkedin : null,
     investor_types: types,
     investment_stages: stages,
-    verified_in_actor_database: raw.verifiedInvestor === true || raw.verified_investor === true || raw.verified === true,
+    verified_in_actor_database: [raw.verifiedInvestor, raw.verified_investor, raw.verified, raw.verificationStatus, raw.verification_status].some(value => value === true || /^(?:true|verified|yes)$/i.test(String(value || "").trim())), 
     investor_evidence: evidence,
     sectors_invested: sectorsInvested,
     declared_investment_focus: sectorsDeclared,
@@ -429,6 +429,35 @@ function investorSectorEvidenceBasis(investor, sector) {
 function isSeedStageInvestor(investor) {
   return (Array.isArray(investor?.investment_stages) ? investor.investment_stages : [])
     .some(stage => /\b(?:pre[- ]?seed|seed|early stage)\b/i.test(String(stage || "")));
+}
+function deterministicAdvancedFundraisingClassification(deckText) {
+  const text = String(deckText || '').replace(/\s+/g, ' ');
+  const explicitRound = /\b(?:seed|pre[- ]seed|series\s+[a-z])\s+(?:round|funding)\b|\b(?:raising|raise|seeking|investment ask|funding ask)\b/i.test(text);
+  const amount = /(?:US\$|USD\s*\$?|\$)\s*\d[\d,.]*(?:\s*(?:million|m|k|billion|bn))?/i.test(text) || /\b\d+(?:\.\d+)?\s*(?:million|m)\s*(?:USD|US\$|dollars)\b/i.test(text);
+  const terms = /\b(?:equity|valuation|use of funds|use of proceeds|investment terms|for\s+\d+(?:\.\d+)?\s*%|\d+(?:\.\d+)?\s*%\s*(?:equity|stake))\b/i.test(text);
+  if (explicitRound && (amount || terms)) {
+    return {
+      classification: 'FUNDRAISING_CONFIRMED',
+      reason: 'Deterministic fallback: the supplied deck contains an explicit funding round/raise and contextual amount or investment terms.',
+      supporting_signals: [{ type: 'deck_fundraising_terms', description: 'Explicit round/raise language and amount or equity/use-of-funds terms detected in supplied deck text.' }],
+      fallback_used: true
+    };
+  }
+  return { classification: 'AMBIGUOUS', reason: 'No sufficiently explicit fundraising round and contextual terms were detected.', supporting_signals: [], fallback_used: true };
+}
+function deterministicAdvancedSectorFallback({ deck, evidenceRecords }) {
+  const deckText = String(deck?.text || '');
+  const websiteText = (Array.isArray(evidenceRecords) ? evidenceRecords : []).map(item => String(item?.content || '')).join(' ');
+  const text = `${deckText}\n${websiteText}`;
+  const paymentSignals = /\b(?:cross[- ]border payments?|remittances?|payment infrastructure|money transfers?|payouts?|payment corridors?|international payments?)\b/i.test(text);
+  if (!paymentSignals) return { supported_sectors: [], unsupported_categories: [], overall_note: 'No deterministic sector fallback met the evidence threshold.', status: 'NO_SUPPORTED_SECTOR_FALLBACK' };
+  const source = (Array.isArray(evidenceRecords) ? evidenceRecords : []).find(item => /website/i.test(String(item?.sourceType || '')) && item?.sourceId);
+  return {
+    supported_sectors: [{ sector: 'Fintech', rationale: 'Company product and business model explicitly concern cross-border payments/remittances and payment infrastructure.', source_ids: source ? [source.sourceId] : [], deck_slide_numbers: [] }],
+    unsupported_categories: [],
+    overall_note: 'Deterministic fallback from explicit payment/remittance business evidence; no adjacent sector was inferred.',
+    status: 'DETERMINISTIC_FALLBACK'
+  };
 }
 async function classifyAdvancedCompanySectors({ websiteUrl, deck, evidenceRecords }) {
   const validSlideNumbers = new Set((deck?.slides || []).map(slide => Number(slide.slide_number)).filter(Number.isFinite));
@@ -572,7 +601,6 @@ async function runInvestorDiscoveryActor({ classification, websiteUrl, deck, sup
 }
 function renderAdvancedInvestorSuggestionsSection(investorDiscovery) {
   const investors = Array.isArray(investorDiscovery?.investors) ? investorDiscovery.investors : [];
-  if (!investors.length) return "";
   const cell = value => advancedActorText(value, 500).replace(/[|\n\r]/g, " / ");
   const lines = [
     "## Investor Suggestions",
@@ -580,6 +608,16 @@ function renderAdvancedInvestorSuggestionsSection(investorDiscovery) {
     "These are preliminary database matches based on sector fit and recorded investment signals. They are research leads, not confirmed active mandates, endorsements or promises of funding. Current investment interest has not been confirmed.",
     ""
   ];
+  if (!investors.length) {
+    const status = advancedActorText(investorDiscovery?.status || "UNKNOWN", 100);
+    lines.push(`No verified investor matches are available for this run. Discovery status: ${status}.`);
+    const sectors = (investorDiscovery?.sector_classification?.supported_sectors || []).map(item => item?.sector).filter(Boolean);
+    if (sectors.length) lines.push(`Company sectors assessed: ${cell(sectors.join(", "))}.`);
+    const runs = Array.isArray(investorDiscovery?.run_results) ? investorDiscovery.run_results : [];
+    for (const run of runs.slice(0, 10)) lines.push(`- ${cell(run.sector || "Sector")}: ${cell(run.status || "Unknown status")}; returned ${Number(run.returned || 0)}, accepted ${Number(run.accepted || 0)}.`);
+    lines.push("No investor names have been fabricated or substituted.");
+    return lines.join("\n");
+  }
   for (const investor of investors) {
     lines.push(`### ${cell(investor.name)}`, "");
     if (investor.role) lines.push(`- Role: ${cell(investor.role)}.`);
@@ -605,13 +643,24 @@ function renderAdvancedInvestorSuggestionsSection(investorDiscovery) {
   return lines.join("\n");
 }
 function insertAdvancedInvestorSuggestionsSection(markdown, investorDiscovery) {
-  const section = renderAdvancedInvestorSuggestionsSection(investorDiscovery);
-  if (!section) return String(markdown || "");
-  const text = String(markdown || "");
-  if (/^#{1,2}\s+Investor Suggestions\s*$/im.test(text)) return text;
-  const scrutiny = text.search(/^#{1,2}\s+Investor Scrutiny Questions\b/im);
+  const section = renderAdvancedInvestorSuggestionsSection(investorDiscovery || {
+    eligible: false, executed: false, status: "DISCOVERY_RESULT_UNAVAILABLE", investors: [], allocation: [], run_results: []
+  });
+  // The language model is not allowed to author investor names. Remove any
+  // model-authored placeholder/list and replace it with the deterministic
+  // Actor-backed section, including an explicit no-results/skip/failure state.
+  const lines = String(markdown || "").replace(/\r/g, "").split("\n");
+  const kept = [];
+  for (let i = 0; i < lines.length;) {
+    if (/^#{1,4}\s+Investor Suggestions\s*$/i.test(lines[i].trim())) {
+      i++;
+      while (i < lines.length && !/^#{1,4}\s+/.test(lines[i].trim())) i++;
+    } else kept.push(lines[i++]);
+  }
+  const text = kept.join("\n");
+  const scrutiny = text.search(/^#{1,4}\s+Investor Scrutiny Questions\b/im);
   if (scrutiny >= 0) return `${text.slice(0, scrutiny).trimEnd()}\n\n${section}\n\n${text.slice(scrutiny).trimStart()}`;
-  const assessment = text.search(/^#{1,2}\s+(?:Final )?Evidence Assessment\b/im);
+  const assessment = text.search(/^#{1,4}\s+(?:Final )?Evidence Assessment\b/im);
   if (assessment >= 0) return `${text.slice(0, assessment).trimEnd()}\n\n${section}\n\n${text.slice(assessment).trimStart()}`;
   return `${text.trimEnd()}\n\n${section}\n`;
 }
@@ -999,12 +1048,15 @@ function advancedFindingFields(block) {
     return "";
   };
   return {
-    claim: get("Claim|Deck Claim|Pitch Deck Claim|Company Claim|Claim Under Review|Claim Being Assessed|Management Claim|Stated Claim"),
-    question: get("Investigation Question|Question|Key Question|Due Diligence Question"),
-    finding: get("Finding|Answer|Assessment|Observation|What We Found|Investigation Finding|Evidence Finding|Result|Analysis"),
+    // Accept the field variants emitted by current and earlier model versions.
+    // Exact Claim / Finding-Answer / Reasoning-Limitations are canonicalized
+    // before downstream reconciliation, calibration and integrity checks.
+    claim: get("Exact Claim|Claim|Deck Claim|Pitch Deck Claim|Company Claim|Claim Under Review|Claim Being Assessed|Management Claim|Stated Claim"),
+    question: get("Investigation Question|Due Diligence Question|Key Question|Question"),
+    finding: get("Finding/Answer|Finding and Answer|Finding|Answer|Assessment|Observation|What We Found|Investigation Finding|Evidence Finding|Result|Analysis"),
     status: get("Status|Evidence Status|Claim Status").toUpperCase(),
     confidence: get("Confidence|Confidence Score"),
-    reasoning: get("Reasoning|Rationale|Analysis Rationale"),
+    reasoning: get("Reasoning/Limitations|Reasoning and Limitations|Reasoning|Rationale|Analysis Rationale"),
     decisionRationale: get("Decision rationale|Status rationale|Status Decision Rationale|Decision"),
     title: advancedFindingTitleFromHeading(String(block || "").split("\n")[0] || "")
   };
@@ -1012,39 +1064,119 @@ function advancedFindingFields(block) {
 function normalizeAdvancedFindingFieldLabels(markdown) {
   const lines = String(markdown || "").replace(/\r/g, "").split("\n");
   const output = [];
+  const labelMap = new Map([
+    ["exact claim", "Claim"], ["claim", "Claim"], ["deck claim", "Claim"],
+    ["pitch deck claim", "Claim"], ["company claim", "Claim"],
+    ["claim under review", "Claim"], ["claim being assessed", "Claim"],
+    ["management claim", "Claim"], ["stated claim", "Claim"],
+    ["investigation question", "Investigation Question"], ["due diligence question", "Investigation Question"],
+    ["key question", "Investigation Question"], ["question", "Investigation Question"],
+    ["finding/answer", "Finding"], ["finding and answer", "Finding"], ["finding", "Finding"],
+    ["answer", "Finding"], ["assessment", "Finding"], ["observation", "Finding"],
+    ["what we found", "Finding"], ["investigation finding", "Finding"], ["evidence finding", "Finding"],
+    ["result", "Finding"], ["analysis", "Finding"],
+    ["status", "Status"], ["evidence status", "Status"], ["claim status", "Status"],
+    ["confidence", "Confidence"], ["confidence score", "Confidence"],
+    ["reasoning/limitations", "Reasoning"], ["reasoning and limitations", "Reasoning"],
+    ["reasoning", "Reasoning"], ["rationale", "Reasoning"], ["analysis rationale", "Reasoning"],
+    ["decision rationale", "Decision rationale"], ["status rationale", "Decision rationale"],
+    ["status decision rationale", "Decision rationale"], ["decision", "Decision rationale"]
+  ]);
+  const fieldRegex = /^\s*(?:[-*]\s*)?(?:\*\*)?([^:—–-]+?)(?:\*\*)?\s*[:—–-]\s*(.*)$/;
+  const topicPlaceholder = value => /^topic under investigation\s*[—:-]/i.test(String(value || "").trim()) || /this label identifies the subject, not a verified/i.test(String(value || ""));
+  const inlineLabelPattern = "Exact Claim|Deck Claim|Pitch Deck Claim|Company Claim|Claim Under Review|Claim Being Assessed|Management Claim|Stated Claim|Claim|Investigation Question|Due Diligence Question|Key Question|Question|Finding\/Answer|Finding and Answer|Finding|Answer|Status|Evidence Status|Claim Status|Confidence Score|Confidence|Reasoning\/Limitations|Reasoning and Limitations|Reasoning|Rationale|Analysis Rationale|Decision Rationale|Status Decision Rationale|Status Rationale";
+  const splitInlineFields = line => {
+    const value = String(line || "");
+    const start = value.match(/^\s*(?:[-*]\s*)?(?:\*\*)?(?:Exact Claim|Deck Claim|Pitch Deck Claim|Company Claim|Claim Under Review|Claim Being Assessed|Management Claim|Stated Claim|Claim|Investigation Question|Due Diligence Question|Key Question|Question|Finding\/Answer|Finding and Answer|Finding|Answer|Status|Evidence Status|Claim Status|Confidence Score|Confidence|Reasoning\/Limitations|Reasoning and Limitations|Reasoning|Rationale|Analysis Rationale|Decision Rationale|Status Decision Rationale|Status Rationale)(?:\*\*)?\s*[:—–-]/i);
+    if (!start) return [value];
+    const positions = [];
+    // Consume the entire next label while scanning; a look-ahead-only split
+    // would incorrectly split the words 'Exact Claim' into two labels.
+    const re = new RegExp(`\\s+((?:\\*\\*)?(?:${inlineLabelPattern})(?:\\*\\*)?)\\s*[:—–-]`, "gi");
+    let match;
+    while ((match = re.exec(value)) !== null) {
+      const leadingWhitespace = (match[0].match(/^\\s*/) || [""])[0].length;
+      positions.push(match.index + leadingWhitespace);
+    }
+    if (!positions.length) return [value];
+    const chunks = [];
+    let cursor = 0;
+    for (const position of positions) {
+      const chunk = value.slice(cursor, position).trim();
+      if (chunk) chunks.push(chunk);
+      cursor = position;
+    }
+    const tail = value.slice(cursor).trim();
+    if (tail) chunks.push(tail);
+    return chunks.length ? chunks : [value];
+  };
+  const normalizeOneBlock = (block) => {
+    const heading = block[0];
+    let body = block.slice(1).flatMap(splitInlineFields);
+    const parsed = body.map((line, index) => {
+      const match = String(line).match(fieldRegex);
+      if (!match) return { index, line, label: null, value: "" };
+      const key = match[1].trim().replace(/\*\*/g, "").toLowerCase();
+      const label = labelMap.get(key) || null;
+      return { index, line, label, value: String(match[2] || "").trim() };
+    });
+
+    // Prefer the actual Exact Claim over a model-generated topic placeholder.
+    const exactClaim = parsed.find(item => item.label === "Claim" && /^Exact Claim\s*:/i.test(advancedCleanMarkdownLabel(item.line)));
+    const topicClaim = parsed.find(item => item.label === "Claim" && topicPlaceholder(item.value));
+    if (exactClaim && topicClaim) {
+      body[topicClaim.index] = `Claim: ${exactClaim.value}`;
+      body[exactClaim.index] = "";
+    }
+
+    // Normalize model label variants and remove separator artefacts.
+    const seenFields = new Map();
+    const cleaned = [];
+    for (let i = 0; i < body.length; i++) {
+      let line = String(body[i] || "");
+      if (!line.trim()) { cleaned.push(line); continue; }
+      if (/^\s*---\s*$/.test(line)) continue;
+      // The model sometimes repeats the full claim/answer block after
+      // '--- Finding: Exact Claim:'. Treat it as a duplicate subsection.
+      if (/^\s*---\s*Finding\s*:\s*Exact Claim\s*:/i.test(line)) continue;
+      const match = line.match(fieldRegex);
+      if (!match) { cleaned.push(line); continue; }
+      const rawKey = match[1].trim().replace(/\*\*/g, "").toLowerCase();
+      const canonical = labelMap.get(rawKey);
+      if (!canonical) { cleaned.push(line); continue; }
+      const value = String(match[2] || "").trim();
+      if (canonical === "Claim" && topicPlaceholder(value)) {
+        // Do not let a topic label masquerade as the underlying claim when a
+        // real Exact Claim is present later in the same finding.
+        const laterExact = body.slice(i + 1).find(item => /^\s*(?:\*\*)?Exact Claim(?:\*\*)?\s*[:—–-]/i.test(String(item || "")));
+        if (laterExact) continue;
+      }
+      const previous = seenFields.get(canonical);
+      if (previous !== undefined) {
+        const priorValue = previous;
+        const similarity = advancedTokenSimilarity(priorValue, value);
+        if (!value || value === priorValue || similarity >= 0.58 ||
+            (canonical === "Finding" && /^Exact Claim\s*:/i.test(value))) continue;
+        // Keep distinct material observations without repeating the label.
+        const index = cleaned.findIndex(item => item.startsWith(`${canonical}:`));
+        if (index >= 0) cleaned[index] = `${canonical}: ${priorValue} ${value}`.trim();
+        seenFields.set(canonical, `${priorValue} ${value}`.trim());
+        continue;
+      }
+      const normalized = `${canonical}: ${value}`.trimEnd();
+      cleaned.push(normalized);
+      seenFields.set(canonical, value);
+    }
+    // If only a placeholder claim exists, retain it as a topic descriptor; the
+    // audit will still require a meaningful claim value and can fail closed.
+    return [heading, ...cleaned];
+  };
+
   for (let i = 0; i < lines.length;) {
     if (!isAdvancedFindingHeading(lines[i])) { output.push(lines[i++]); continue; }
     let end = i + 1;
     while (end < lines.length && !/^#{1,4}\s+/.test(lines[end].trim())) end++;
-    const block = lines.slice(i, end);
-    const title = advancedFindingTitleFromHeading(block[0]);
-    let fields = advancedFindingFields(block.slice(1).join("\n"));
-    const body = block.slice(1);
-    // Recover a claim only as the explicitly named subject under review; do not invent a company assertion.
-    if (!fields.claim && title) {
-      const claimAlias = body.find(line => /^\s*(?:[-*]\s*)?(?:\*\*)?(?:Deck Claim|Pitch Deck Claim|Company Claim|Claim Under Review|Claim Being Assessed|Management Claim|Stated Claim)(?:\*\*)?\s*[:—–-]/i.test(line));
-      if (claimAlias) {
-        const value = claimAlias.replace(/^\s*(?:[-*]\s*)?(?:\*\*)?[^:—–-]+(?:\*\*)?\s*[:—–-]\s*/i, "").trim();
-        if (value) {
-          const at = body.indexOf(claimAlias);
-          body[at] = `Claim: ${value}`;
-        }
-      } else {
-        body.unshift(`Claim: Topic under investigation — ${title}. This label identifies the subject, not a verified company assertion.`);
-      }
-    }
-    fields = advancedFindingFields(body.join("\n"));
-    if (!fields.finding) {
-      const excluded = /^(?:\s*(?:[-*]\s*)?(?:\*\*)?(?:Claim|Deck Claim|Pitch Deck Claim|Company Claim|Claim Under Review|Claim Being Assessed|Management Claim|Stated Claim|Investigation Question|Question|Key Question|Due Diligence Question|Status|Evidence Status|Claim Status|Confidence|Confidence Score|Reasoning|Rationale|Decision rationale|Status rationale|Deck slides referenced|Sources?)(?:\*\*)?\s*[:—–-])/i;
-      const prose = body
-        .map(line => String(line || "").trim())
-        .filter(line => line && !/^#{1,6}\s/.test(line) && !excluded.test(line) && !/\bSOURCE_\d{2,3}\b/i.test(line))
-        .filter(line => !/^(?:[-*]\s*)?(?:supported|partially supported|not established|requires private evidence)\s*$/i.test(line));
-      if (prose.length) {
-        body.push(`Finding: ${prose.join(" ").replace(/^(?:[-*]\s*)+/, "").trim()}`);
-      }
-    }
-    output.push(block[0], ...body);
+    output.push(...normalizeOneBlock(lines.slice(i, end)));
     i = end;
   }
   return output.join("\n");
@@ -1389,12 +1521,12 @@ function buildAdvancedConsistencyAudit(markdown) {
   ].join("\n");
   const kept = [];
   for (let i = 0; i < lines.length;) {
-    if (/^#{1,2}\s+Report Consistency Audit\b/i.test(lines[i].trim())) {
+    if (/^#{1,4}\s+Report Consistency Audit\b/i.test(lines[i].trim())) {
       i++;
-      while (i < lines.length && !/^#{1,2}\s+/.test(lines[i].trim())) i++;
+      while (i < lines.length && !/^#{1,4}\s+/.test(lines[i].trim())) i++;
     } else kept.push(lines[i++]);
   }
-  const assessmentIdx = kept.findIndex(line => /^#{1,2}\s+(?:Final )?Evidence Assessment\b/i.test(line.trim()));
+  const assessmentIdx = kept.findIndex(line => /^#{1,4}\s+(?:Final )?Evidence Assessment\b/i.test(line.trim()));
   if (assessmentIdx >= 0) kept.splice(assessmentIdx, 0, section);
   else kept.push("", section);
   return kept.join("\n");
@@ -1705,14 +1837,14 @@ function ensureAdvancedEvidenceSections(markdown, sourceRegistry, companyWebsite
   if (!opportunityItems.length && uniqueGaps.length) {
     addOpportunity("general", "**Unresolved claims:** For each unresolved claim, collect an independent official or third-party source, or the relevant private document. Include the original URL or document name, date, exact supporting extract and the slide/claim it supports.");
   }
-  if (!hasSection(/^#{1,2}\s+Additional Evidence Opportunities\b/im)) {
+  if (!hasSection(/^#{1,4}\s+Additional Evidence Opportunities\b/im)) {
     const opportunityBlock = ["", "## Additional Evidence Opportunities", "", independentCount === 0
       ? "No independent third-party or official source was available in the supplied evidence registry for this run. This is a search/evidence gap, not proof that such sources do not exist. The following are evidence types to obtain—not verified findings or discovered source links."
       : "The following opportunities focus on evidence that could strengthen unresolved claims. Any source discovered in this run remains linked in the Complete Evidence Registry and under the relevant finding.",
       ...opportunityItems.map(item => `- ${item.value}`), ""];
     text += opportunityBlock.join("\n");
   }
-  if (!hasSection(/^#{1,2}\s+Investor Scrutiny Questions\b/im)) {
+  if (!hasSection(/^#{1,4}\s+Investor Scrutiny Questions\b/im)) {
     const questions = [];
     if (/traction|customer|revenue|paid conversion|analytics/.test(combined)) questions.push("Can the founder provide a dated, redacted funnel and payment evidence separating visits, starts, completed reports, paid conversions and repeat usage?");
     if (/founder|leadership|team/.test(combined)) questions.push("What verifiable professional experience and prior execution outcomes support the founder's ability to deliver the plan?");
@@ -1723,7 +1855,7 @@ function ensureAdvancedEvidenceSections(markdown, sourceRegistry, companyWebsite
     if (!questions.length) questions.push("Which material claims can be independently verified, and what private documents remain necessary before a formal diligence review?");
     text += ["", "## Investor Scrutiny Questions", "", ...questions.map((question, index) => `${index + 1}. ${question}`), ""].join("\n");
   }
-  if (!hasSection(/^#{1,2}\s+(?:Final )?(?:Evidence )?Assessment\b/im)) {
+  if (!hasSection(/^#{1,4}\s+(?:Final )?(?:Evidence )?Assessment\b/im)) {
     const notEstablished = uniqueGaps.filter(gap => gap.status === "NOT ESTABLISHED").length;
     const privateRequired = uniqueGaps.filter(gap => gap.status === "REQUIRES PRIVATE EVIDENCE").length;
     const partial = uniqueGaps.filter(gap => gap.status === "PARTIALLY SUPPORTED").length;
@@ -2105,6 +2237,121 @@ async function reconcileAdvancedFindingCitations(markdown, sourceRegistry, evide
     return { markdown: text, relevantSourceIds: [...citedIds], validatedContextualIds: [], excludedSourceIds: [], unprocessedSourceIds: uncited.map(source => String(source.sourceId || "").toUpperCase()), reconciliationStatus: "FAILED_CANDIDATE_SOURCES_PRESERVED" };
   }
 }
+function extractAdvancedUseOfFundsSchedule(deckText) {
+  const raw = String(deckText || "").replace(/\f/g, "\n");
+  const lines = raw.split(/\r?\n/);
+  const headingIndex = lines.findIndex(line => /\buse\s+of\s+funds\b/i.test(line));
+  if (headingIndex < 0) return null;
+  const rows = [];
+  let declaredTotal = null;
+  const end = Math.min(lines.length, headingIndex + 70);
+  for (let i = headingIndex + 1; i < end; i++) {
+    const line = String(lines[i] || "").trim().replace(/\s{2,}/g, " ");
+    if (!line) continue;
+    if (i > headingIndex + 1 && /^\d{1,2}\s*[·•|:-]\s*[A-Z]/.test(line) && !/use\s+of\s+funds/i.test(line)) break;
+    const match = line.match(/^(.{3,140}?)\s+(?:US\s*\$|USD\s*|\$)\s*([\d,]+(?:\.\d+)?)\s*$/i);
+    if (!match) continue;
+    const label = match[1].replace(/^[\s|·•-]+|[\s|·•-]+$/g, "").trim();
+    const amount = Number(match[2].replace(/,/g, ""));
+    if (!label || !Number.isFinite(amount) || amount <= 0) continue;
+    if (/^total$/i.test(label)) declaredTotal = amount;
+    else rows.push({ label, amount });
+  }
+  if (rows.length < 3 || !Number.isFinite(declaredTotal)) return null;
+  const sum = rows.reduce((total, row) => total + row.amount, 0);
+  return {
+    rows,
+    declaredTotal,
+    calculatedTotal: sum,
+    balanced: Math.abs(sum - declaredTotal) < 0.01,
+    source: "deck text extraction"
+  };
+}
+function reconcileAdvancedUseOfFunds(markdown, deck) {
+  const schedule = extractAdvancedUseOfFundsSchedule(deck?.text || (deck?.slides || []).map(slide => slide.text || "").join("\n"));
+  if (!schedule) return { markdown: String(markdown || ""), audit: { status: "NOT_DETECTED" } };
+  if (!schedule.balanced) {
+    console.warn("ADVANCED_USE_OF_FUNDS_RECONCILIATION", JSON.stringify({ status: "MISMATCH", calculatedTotal: schedule.calculatedTotal, declaredTotal: schedule.declaredTotal, rowCount: schedule.rows.length }));
+    return { markdown: String(markdown || ""), audit: { status: "MISMATCH", ...schedule } };
+  }
+  const lines = String(markdown || "").replace(/\r/g, "").split("\n");
+  let targetStart = -1;
+  let targetEnd = -1;
+  for (let i = 0; i < lines.length; i++) {
+    if (!isAdvancedFindingHeading(lines[i])) continue;
+    let end = i + 1;
+    while (end < lines.length && !/^#{1,4}\s+/.test(lines[end].trim())) end++;
+    const title = advancedTextKey(advancedFindingTitleFromHeading(lines[i]));
+    const body = lines.slice(i + 1, end).join(" ");
+    if (/use of funds|fund allocation|funds allocation/.test(title) || /use of funds allocation|financial partnership and implementation/.test(advancedTextKey(body))) {
+      targetStart = i;
+      targetEnd = end;
+      break;
+    }
+    i = end - 1;
+  }
+  if (targetStart < 0) {
+    console.warn("ADVANCED_USE_OF_FUNDS_RECONCILIATION", JSON.stringify({ status: "DECK_SCHEDULE_DETECTED_FINDING_NOT_FOUND", rowCount: schedule.rows.length, declaredTotal: schedule.declaredTotal }));
+    return { markdown: String(markdown || ""), audit: { status: "DECK_SCHEDULE_DETECTED_FINDING_NOT_FOUND", ...schedule } };
+  }
+  const block = lines.slice(targetStart, targetEnd);
+  const amountLabels = schedule.rows.map(row => advancedTextKey(row.label));
+  const cleaned = [];
+  let inserted = false;
+  for (let i = 0; i < block.length; i++) {
+    const line = block[i];
+    const isAllocationBullet = /^\s*(?:[-*]|\|)\s*/.test(line) && /(?:US\s*\$|USD\s*|\$)\s*[\d,]+/i.test(line);
+    const isAllocationRow = amountLabels.some(label => label.length >= 8 && advancedTextKey(line).includes(label)) && /(?:US\s*\$|USD\s*|\$)\s*[\d,]+/i.test(line);
+    const isOldTotal = /^\s*(?:[-*]\s*)?(?:\|\s*)?Total\s*:?\s*(?:US\s*\$|USD\s*|\$)/i.test(line);
+    if (isAllocationBullet || isAllocationRow || isOldTotal) continue;
+    cleaned.push(line);
+    if (!inserted && /^\s*(?:Finding|Answer)\s*:/i.test(advancedCleanMarkdownLabel(line))) {
+      cleaned.push("", "Deck schedule reconciliation (PDF text; page mapping unavailable):");
+      for (const row of schedule.rows) cleaned.push(`- ${row.label}: US$ ${row.amount.toLocaleString("en-US")}`);
+      cleaned.push(`- Total: US$ ${schedule.declaredTotal.toLocaleString("en-US")}`);
+      cleaned.push(`- Arithmetic check: ${schedule.rows.length} allocation lines sum exactly to US$ ${schedule.declaredTotal.toLocaleString("en-US")}. This is an indicative proposed allocation, not evidence of actual expenditure.`, "");
+      inserted = true;
+    }
+  }
+  if (!inserted) {
+    cleaned.push("", "Deck schedule reconciliation (PDF text; page mapping unavailable):");
+    for (const row of schedule.rows) cleaned.push(`- ${row.label}: US$ ${row.amount.toLocaleString("en-US")}`);
+    cleaned.push(`- Total: US$ ${schedule.declaredTotal.toLocaleString("en-US")}`);
+    cleaned.push(`- Arithmetic check: ${schedule.rows.length} allocation lines sum exactly to US$ ${schedule.declaredTotal.toLocaleString("en-US")}. This is an indicative proposed allocation, not evidence of actual expenditure.`);
+  }
+  const updated = [...lines.slice(0, targetStart), ...cleaned, ...lines.slice(targetEnd)].join("\n");
+  console.info("ADVANCED_USE_OF_FUNDS_RECONCILIATION", JSON.stringify({ status: "BALANCED_AND_APPLIED", rowCount: schedule.rows.length, calculatedTotal: schedule.calculatedTotal, declaredTotal: schedule.declaredTotal }));
+  return { markdown: updated, audit: { status: "BALANCED_AND_APPLIED", ...schedule } };
+}
+function normalizeAdvancedExecutiveSummaryEvidenceLanguage(markdown, sourceRegistry, companyWebsiteUrl) {
+  const hasIndependent = (Array.isArray(sourceRegistry) ? sourceRegistry : []).some(source => classifyAdvancedEvidenceSource(source, companyWebsiteUrl) === "independent");
+  if (hasIndependent) return String(markdown || "");
+  return String(markdown || "")
+    .replace(/\bEvidence confirms\s*:/gi, "Company-controlled materials report:")
+    .replace(/\bPublic evidence confirms\b/gi, "The supplied public materials state")
+    .replace(/\bEvidence confirms that\b/gi, "Company-controlled materials state that");
+}
+
+function normalizeAdvancedFinalAssessmentEvidenceLanguage(markdown, sourceRegistry, companyWebsiteUrl) {
+  const text = String(markdown || "");
+  const hasIndependent = (Array.isArray(sourceRegistry) ? sourceRegistry : []).some(source => classifyAdvancedEvidenceSource(source, companyWebsiteUrl) === "independent");
+  if (hasIndependent) return text;
+  const lines = text.replace(/\r/g, "").split("\n");
+  let start = -1;
+  let end = lines.length;
+  for (let i = 0; i < lines.length; i++) {
+    if (/^#{1,4}\s+Final Assessment\s*$/i.test(lines[i].trim())) { start = i + 1; continue; }
+    if (start >= 0 && i > start && /^#{1,4}\s+/.test(lines[i].trim())) { end = i; break; }
+  }
+  if (start < 0) return text;
+  const section = lines.slice(start, end).join("\n")
+    .replace(/\bgrounded in real[- ]world validation\b/gi, "based on a company-reported historical pilot whose underlying operating metrics remain unverified")
+    .replace(/\bAll claims about [^.\n]+ are supported by public evidence\.?/gi, "Company-controlled materials support these as public representations and stated plans; they do not independently establish execution, commercial outcomes or completed agreements.")
+    .replace(/\bconfidence score reflects strong alignment between public representations and factual claims\b/gi, "confidence score reflects the available evidence quality, including limitations in source independence, publication dates and coverage");
+  lines.splice(start, end - start, ...section.split("\n"));
+  return lines.join("\n");
+}
+
 function buildAdvancedEvidenceUtilization(markdown, sourceRegistry, companyWebsiteUrl, sourceIndex = new Map(), validatedContextualIds = [], unassessedSourceIds = []) {
   const lines = String(markdown || "").replace(/\r/g, "").split("\n");
   const used = new Set();
@@ -2169,12 +2416,12 @@ function buildAdvancedEvidenceUtilization(markdown, sourceRegistry, companyWebsi
   ].join("\n");
   const kept = [];
   for (let i = 0; i < lines.length;) {
-    if (/^#{1,2}\s+(?:Evidence Utilization|Additional Evidence Collected|Unused Source Relevance Assessment|Related Evidence Not Directly Cited)\b/i.test(lines[i].trim())) {
+    if (/^#{1,4}\s+(?:Evidence Utilization|Additional Evidence Collected|Unused Source Relevance Assessment|Related Evidence Not Directly Cited)\b/i.test(lines[i].trim())) {
       i++;
-      while (i < lines.length && !/^#{1,2}\s+/.test(lines[i].trim())) i++;
+      while (i < lines.length && !/^#{1,4}\s+/.test(lines[i].trim())) i++;
     } else kept.push(lines[i++]);
   }
-  const registryHeading = kept.findIndex(line => /^#{1,2}\s+(?:Complete )?(?:Source|Sources|Evidence) Registry\b/i.test(line.trim()));
+  const registryHeading = kept.findIndex(line => /^#{1,4}\s+(?:Complete )?(?:Source|Sources|Evidence) Registry\b/i.test(line.trim()));
   if (registryHeading >= 0) kept.splice(registryHeading, 0, section);
   else kept.push("", section);
   return kept.join("\n");
@@ -2218,10 +2465,10 @@ function rebuildAdvancedFinalAssessment(markdown) {
   for (let i = 0; i < lines.length;) {
     if (/^#{1,2}\s+(?:Final )?(?:Evidence )?Assessment\b/i.test(lines[i].trim())) {
       i++;
-      while (i < lines.length && !/^#{1,2}\s+/.test(lines[i].trim())) i++;
+      while (i < lines.length && !/^#{1,4}\s+/.test(lines[i].trim())) i++;
     } else kept.push(lines[i++]);
   }
-  const idx = kept.findIndex(line => /^#{1,2}\s+Complete Evidence Registry\b/i.test(line.trim()));
+  const idx = kept.findIndex(line => /^#{1,4}\s+Complete Evidence Registry\b/i.test(line.trim()));
   if (idx >= 0) kept.splice(idx, 0, section);
   else kept.push("", section);
   return kept.join("\n");
@@ -2256,6 +2503,9 @@ function auditAdvancedReportIntegrity(markdown, sourceRegistry, deckAudit, expec
     if (String(deckAudit?.deck_format || "").toUpperCase() === "PDF" && slides.length) issues.push(`${title}: PDF finding contains unsupported page/slide citations despite unavailable page mapping`);
     findings.push({ title, status, fields, ids, slides });
     if (!fields.claim || !fields.finding) issues.push(`${title}: missing Claim or Finding field`);
+    if (!fields.question) issues.push(`${title}: missing investigation question`);
+    if (!fields.confidence || !/\b\d{1,3}\s*(?:%|\/\s*100)\b/.test(fields.confidence)) issues.push(`${title}: missing or malformed claim-level confidence`);
+    if (!/^Sources?:/im.test(block)) issues.push(`${title}: missing canonical Sources row`);
     if (!["SUPPORTED", "PARTIALLY SUPPORTED", "NOT ESTABLISHED", "REQUIRES PRIVATE EVIDENCE"].includes(status)) issues.push(`${title}: invalid/missing status`);
     if (!fields.decisionRationale) issues.push(`${title}: missing decision rationale`);
     // A deck slide reference is mandatory only when the finding explicitly
@@ -2275,6 +2525,18 @@ function auditAdvancedReportIntegrity(markdown, sourceRegistry, deckAudit, expec
     i = end - 1;
   }
   if (!findings.length) issues.push("No canonical findings were parsed; report generation format is unsupported");
+  const requiredSections = [
+    ["Investor Suggestions", /^#{1,4}\s+Investor Suggestions\s*$/im],
+    ["Investor Scrutiny Questions", /^#{1,4}\s+Investor Scrutiny Questions\b/im],
+    ["Additional Evidence Opportunities", /^#{1,4}\s+Additional Evidence Opportunities\b/im],
+    ["Evidence Utilization", /^#{1,4}\s+Evidence Utilization\b/im],
+    ["Deck Extraction Coverage Audit", /^#{1,4}\s+Deck Extraction Coverage Audit\b/im],
+    ["Report-Level Confidence Breakdown", /^#{1,4}\s+Report-Level Confidence Breakdown\b/im],
+    ["Complete Evidence Registry", /^#{1,4}\s+Complete Evidence Registry\b/im]
+  ];
+  for (const [name, pattern] of requiredSections) if (!pattern.test(markdown)) issues.push(`Required report section is missing: ${name}`);
+  // Founder Action Plan is intentionally optional and user-triggered; it is
+  // deliberately excluded from requiredSections and is never auto-generated.
   const validUsed = new Set([...citedIds].filter(id => registryById.has(id)));
   const trackableCount = registryById.size;
   const unusedCount = trackableCount - validUsed.size;
@@ -2288,6 +2550,10 @@ function auditAdvancedReportIntegrity(markdown, sourceRegistry, deckAudit, expec
   if (!finalTotalLine || Number(finalTotalLine.match(/(\d+)/)?.[1]) !== findings.length) issues.push("Final Evidence Assessment finding total does not match parsed findings");
   const consistencyLine = lines.find(line => /^- Distinct findings checked:/i.test(line.trim()));
   if (!consistencyLine || Number(consistencyLine.match(/(\d+)/)?.[1]) !== findings.length) issues.push("Consistency Audit count does not match parsed findings");
+  const financialCrossCheck = lines.some(line => /Arithmetic check: \d+ allocation lines sum exactly to US\$ /i.test(line));
+  if (financialCrossCheck && !/^#{2,3}\s+Finding:\s+.*(?:use of funds|fund allocation|funds allocation)/im.test(markdown)) {
+    issues.push("Use-of-funds arithmetic was reconciled but no corresponding finding is present");
+  }
   const reportWebsiteLine = lines.find(line => /^\s*(?:\*\*)?Investigated Website(?:\*\*)?\s*:/i.test(line));
   const reportWebsite = reportWebsiteLine ? reportWebsiteLine.replace(/^.*?:\s*/, "").replace(/\*\*/g, "").trim() : "";
   if (!canonicalAdvancedSourceUrl(reportWebsite) || canonicalAdvancedSourceUrl(reportWebsite) !== canonicalAdvancedSourceUrl(expectedWebsiteUrl)) issues.push("Investigated Website field is missing, partial, or does not match the validated submitted URL");
@@ -2310,9 +2576,9 @@ function appendAdvancedSourceRegistry(markdown, sourceRegistry) {
   const lines = String(markdown || "").replace(/\r/g, "").split("\n");
   const kept = [];
   for (let i = 0; i < lines.length;) {
-    if (/^#{1,2}\s+(?:Complete )?(?:Source|Sources|Evidence) Registry\b/i.test(lines[i].trim()) || /^#{1,2}\s+Sources? & Evidence Registry\b/i.test(lines[i].trim())) {
+    if (/^#{1,4}\s+(?:Complete )?(?:Source|Sources|Evidence) Registry\b/i.test(lines[i].trim()) || /^#{1,2}\s+Sources? & Evidence Registry\b/i.test(lines[i].trim())) {
       i++;
-      while (i < lines.length && !/^#{1,2}\s+/.test(lines[i].trim())) i++;
+      while (i < lines.length && !/^#{1,4}\s+/.test(lines[i].trim())) i++;
       continue;
     }
     kept.push(lines[i++]);
@@ -2331,7 +2597,7 @@ function appendAdvancedSourceRegistry(markdown, sourceRegistry) {
   const registryBlock = ["", "## Complete Evidence Registry", "", "| Source ID | Source title | Source type / platform | Date | Original source |", "|---|---|---|---|---|", ...rows, ""];
   return [...kept, ...registryBlock].join("\n");
 }
-function calculateAdvancedReportConfidence(markdown, sourceRegistry, companyWebsiteUrl, deckAudit) {
+function calculateAdvancedReportConfidence(markdown, sourceRegistry, companyWebsiteUrl, deckAudit, sourceIndex = new Map()) {
   const registry = Array.isArray(sourceRegistry) ? sourceRegistry : [];
   const registryById = new Map(registry.map(source => [String(source?.sourceId || source?.source_id || "").toUpperCase(), source]));
   const lines = String(markdown || "").replace(/\r/g, "").split("\n");
@@ -2363,7 +2629,11 @@ function calculateAdvancedReportConfidence(markdown, sourceRegistry, companyWebs
   });
   const traceability = registry.length ? Math.round(15 * validSources.length / registry.length) : 0;
   const citedFindingRatio = findingContexts.length ? completeFindings / findingContexts.length : 0;
-  const bodiesRetained = registry.filter(source => advancedSourceEvidenceText(source).length >= 300).length;
+  const bodiesRetained = registry.filter(source => {
+    const id = String(source?.sourceId || source?.source_id || "").toUpperCase();
+    const bodyRecord = sourceIndex && typeof sourceIndex.get === "function" ? sourceIndex.get(id) : null;
+    return advancedSourceEvidenceText(bodyRecord || source).length >= 300;
+  }).length;
   const bodyRatio = registry.length ? bodiesRetained / registry.length : 0;
   const relevance = Math.round(20 * (0.60 * citedFindingRatio + 0.40 * bodyRatio));
   const independentHosts = new Set();
@@ -2395,7 +2665,7 @@ function calculateAdvancedReportConfidence(markdown, sourceRegistry, companyWebs
   const interpretation = Math.max(0, Math.round(10 * (findingContexts.length ? completeFindings / findingContexts.length : 0) - Math.min(6, consistencyFlags * 2)));
   const dimensions = [
     { name: "Source provenance and traceability", earned: traceability, max: 15, reason: `${validSources.length}/${registry.length} retained source records have valid canonical Source IDs and URLs.` },
-    { name: "Relevance and specificity", earned: relevance, max: 20, reason: `${completeFindings}/${findingContexts.length} findings have complete claim/status/rationale/citation fields; ${bodiesRetained}/${registry.length} source records retain substantive text.` },
+    { name: "Relevance and specificity", earned: relevance, max: 20, reason: `${completeFindings}/${findingContexts.length} findings have complete claim/status/rationale/citation fields; ${bodiesRetained}/${registry.length} selected source bodies were available to the analysis model. The saved source registry intentionally stores canonical IDs, provenance metadata and URLs rather than duplicating full page text.` },
     { name: "Independent corroboration", earned: independence, max: 25, reason: `${independentHosts.size} independently classified third-party source domain(s); company-controlled and account-controlled sources are not counted as independent.` },
     { name: "Recency and temporal depth", earned: recency, max: 15, reason: `${datedSources} source records carry an explicit publication date${datedDeck ? "; the deck itself is dated" : "; the deck publication date was not detected"}. Access/retrieval timestamps are not treated as publication dates.` },
     { name: "Investigation coverage", earned: coverage, max: 15, reason: `${evidenceChannels.size} distinct evidence channel(s) are represented${deckAudit?.deck_format === "PDF" ? "; PDF page-level mapping and visual review were unavailable" : ""}.` },
@@ -2411,17 +2681,17 @@ function calculateAdvancedReportConfidence(markdown, sourceRegistry, companyWebs
       : "At least two independent source domains were present; no independence ceiling was applied.";
   return { score, rawScore, ceiling, ceilingReason, label: "", dimensions, findingCount: findingContexts.length, citedSourceCount: usedIds.size };
 }
-function capAdvancedOverallConfidence(markdown, sourceRegistry, companyWebsiteUrl, deckAudit) {
+function capAdvancedOverallConfidence(markdown, sourceRegistry, companyWebsiteUrl, deckAudit, sourceIndex = new Map()) {
   const lines = String(markdown || "").replace(/\r/g, "").split("\n");
   const scoreLineIndex = lines.findIndex(line => /^Overall Confidence Score\s*:/i.test(advancedCleanMarkdownLabel(line)));
   if (scoreLineIndex < 0) return String(markdown || "");
-  const result = calculateAdvancedReportConfidence(markdown, sourceRegistry, companyWebsiteUrl, deckAudit);
+  const result = calculateAdvancedReportConfidence(markdown, sourceRegistry, companyWebsiteUrl, deckAudit, sourceIndex);
   result.label = result.score >= 75 ? "High" : result.score >= 55 ? "Moderate" : "Low";
   lines[scoreLineIndex] = advancedSetMarkdownField(lines[scoreLineIndex], "Overall Confidence Score", `${result.score}/100 — ${result.label}`);
   return lines.join("\n");
 }
-function appendAdvancedConfidenceBreakdown(markdown, sourceRegistry, companyWebsiteUrl, deckAudit) {
-  const result = calculateAdvancedReportConfidence(markdown, sourceRegistry, companyWebsiteUrl, deckAudit);
+function appendAdvancedConfidenceBreakdown(markdown, sourceRegistry, companyWebsiteUrl, deckAudit, sourceIndex = new Map()) {
+  const result = calculateAdvancedReportConfidence(markdown, sourceRegistry, companyWebsiteUrl, deckAudit, sourceIndex);
   result.label = result.score >= 75 ? "High" : result.score >= 55 ? "Moderate" : "Low";
   const section = [
     "## Report-Level Confidence Breakdown",
@@ -2430,18 +2700,19 @@ function appendAdvancedConfidenceBreakdown(markdown, sourceRegistry, companyWebs
     `- Weighted dimension subtotal before any evidence ceiling: ${result.rawScore}/100.`,
     `- Evidence ceiling: ${result.ceiling}/100 — ${result.ceilingReason}`,
     `- Final total: ${result.score}/100 — ${result.label}.`,
+    "- Claim-level confidence assesses support for each narrowly framed claim; the report-level score assesses the quality and breadth of the entire evidence package. They are different measures and are not directly comparable.",
     "- The score is a weighted evidence-quality assessment, not an investment rating, probability of success or arithmetic average of finding confidence values. Repeating similar findings or collecting more URLs from one publisher does not by itself raise the score.",
     ""
   ].join("\n");
   const lines = String(markdown || "").replace(/\r/g, "").split("\n");
   const kept = [];
   for (let i = 0; i < lines.length;) {
-    if (/^#{1,2}\s+Report-Level Confidence Breakdown\b/i.test(lines[i].trim())) {
+    if (/^#{1,4}\s+Report-Level Confidence Breakdown\b/i.test(lines[i].trim())) {
       i++;
-      while (i < lines.length && !/^#{1,2}\s+/.test(lines[i].trim())) i++;
+      while (i < lines.length && !/^#{1,4}\s+/.test(lines[i].trim())) i++;
     } else kept.push(lines[i++]);
   }
-  const idx = kept.findIndex(line => /^#{1,2}\s+Complete Evidence Registry\b/i.test(line.trim()));
+  const idx = kept.findIndex(line => /^#{1,4}\s+Complete Evidence Registry\b/i.test(line.trim()));
   if (idx >= 0) kept.splice(idx, 0, section);
   else kept.push("", section);
   return kept.join("\n");
@@ -3038,8 +3309,8 @@ async function processAdvancedInvestigation(req, res, body) {
       0.0
     );
     const purpose = parseModelJson(purposeRaw) || {};
-    const classification = ["FUNDRAISING_CONFIRMED", "NON_FUNDRAISING", "AMBIGUOUS"].includes(purpose.classification) ? purpose.classification : "AMBIGUOUS";
-    const purposeEvidence = Array.isArray(purpose.supporting_signals) ? purpose.supporting_signals.slice(0, 20).map(signal => {
+    let classification = ["FUNDRAISING_CONFIRMED", "NON_FUNDRAISING", "AMBIGUOUS"].includes(purpose.classification) ? purpose.classification : "AMBIGUOUS";
+    let purposeEvidence = Array.isArray(purpose.supporting_signals) ? purpose.supporting_signals.slice(0, 20).map(signal => {
       if (!signal || typeof signal !== "object") return signal;
       const clean = { ...signal };
       if (deck.format === "PDF") {
@@ -3056,6 +3327,14 @@ async function processAdvancedInvestigation(req, res, body) {
       }
       return clean;
     }) : [];
+    if (classification !== "FUNDRAISING_CONFIRMED") {
+      const deterministicPurpose = deterministicAdvancedFundraisingClassification(deck.text);
+      if (deterministicPurpose.classification === "FUNDRAISING_CONFIRMED") {
+        classification = deterministicPurpose.classification;
+        purposeEvidence = deterministicPurpose.supporting_signals;
+        console.warn("ADVANCED_FUNDRAISING_CLASSIFICATION_FALLBACK", JSON.stringify({ classification, reason: deterministicPurpose.reason }));
+      }
+    }
 
     const evidenceRecords = buildAdvancedEvidenceIndex(loop7Package, sourceRegistry);
     if (!evidenceRecords.length) throw new Error("ADVANCED_EVIDENCE_BODY_INDEX_EMPTY");
@@ -3063,9 +3342,16 @@ async function processAdvancedInvestigation(req, res, body) {
     if (!evidenceRetrieval.registry.length || !evidenceRetrieval.records.length) throw new Error("ADVANCED_RELEVANT_EVIDENCE_SELECTION_EMPTY");
     let reportSourceRegistry = evidenceRetrieval.registry;
 
-    const sectorClassification = classification === "FUNDRAISING_CONFIRMED"
+    let sectorClassification = classification === "FUNDRAISING_CONFIRMED"
       ? await classifyAdvancedCompanySectors({ websiteUrl, deck, evidenceRecords })
       : { supported_sectors: [], unsupported_categories: [], overall_note: "Investor-sector classification was not run because fundraising was not confirmed.", status: "SKIPPED_BY_CLASSIFICATION" };
+    if (classification === "FUNDRAISING_CONFIRMED" && !Array.isArray(sectorClassification?.supported_sectors) || (classification === "FUNDRAISING_CONFIRMED" && !sectorClassification.supported_sectors.length)) {
+      const fallbackSectors = deterministicAdvancedSectorFallback({ deck, evidenceRecords });
+      if (fallbackSectors.supported_sectors.length) {
+        sectorClassification = fallbackSectors;
+        console.warn("ADVANCED_INVESTOR_SECTOR_FALLBACK", JSON.stringify({ sectors: fallbackSectors.supported_sectors.map(item => item.sector), status: fallbackSectors.status }));
+      }
+    }
     const investorDiscovery = await runInvestorDiscoveryActor({
       classification,
       websiteUrl,
@@ -3073,12 +3359,15 @@ async function processAdvancedInvestigation(req, res, body) {
       supportingSignals: purposeEvidence,
       sectorClassification
     });
+    investorDiscovery.sector_classification = sectorClassification;
     console.info("ADVANCED_INVESTOR_DISCOVERY_RESULT", JSON.stringify({
       status: investorDiscovery.status,
       classification,
       supportedSectors: sectorClassification.supported_sectors.map(item => item.sector),
       unsupportedCategories: sectorClassification.unsupported_categories,
       allocation: investorDiscovery.allocation,
+      runResults: investorDiscovery.run_results || [],
+      reservedMaxChargeUsd: investorDiscovery.reserved_max_charge_usd ?? 0,
       investorCount: investorDiscovery.investors.length
     }));
 
@@ -3122,7 +3411,7 @@ REPORT HEADER: Begin with # Advanced Pre-Due Diligence Investigation Report, the
 
 PLATFORMS EXAMINED: Only describe platforms represented in the supplied source_registry and the uploaded pitch deck. Do not imply that LinkedIn, X, Reddit, review sites, company registries or any platform was examined unless the source registry contains actual examined sources for it. The website URL supplied is the investigation target; count it as examined only when it appears in the evidence package.
 
-DYNAMIC REPORT CONTENT: Include a concise executive summary and category-wise investigation sections justified by the evidence. Format every individual finding as its own ### Finding: [short title] heading. Each finding must include finding title, ${deck.page_references_reliable ? "actual PPTX slide number(s) when mapped" : "no page/slide numbers for this unpaginated PDF"}, exact/faithful claim, investigation question, finding/answer, status, confidence, reasoning/limitations, a plainly worded mandatory **Decision rationale:** explaining exactly why this status was selected, and the single-line Sources entry immediately below that heading. Consolidate overlapping facts into one material finding; do not create separate findings merely to restate company identity, website navigation or the same plan in different words. For NOT ESTABLISHED, name the specific evidence gap, explain what was searched/available in this supplied evidence package, identify what would change the status, and say explicitly that this is not a false finding. For PARTIALLY SUPPORTED, separate the supported portion from the unsupported portion and identify the precise boundary. For REQUIRES PRIVATE EVIDENCE, name the exact private records/data required and why public evidence cannot verify them. For SUPPORTED, state what is supported and the scope/limitations; do not imply execution where the source only describes a plan. Decision rationale is mandatory for every status, including SUPPORTED. Include contradictions/risks, private evidence required, investor scrutiny questions, final evidence assessment, additional evidence opportunities, and only the relevant source registry. Do not reproduce unrelated source lists or create an unused-source dump. Sections and categories are content-driven—not a fixed list. For additional evidence opportunities, only link actual discovered sources in the registry; otherwise label an evidence type/source to seek as a recommendation, with no fake URL or Source ID. Include a one-line source list under each opportunity when an actual registry source exists. Include the explicit limitation that public evidence cannot verify private revenue, exact customer counts or internal financial performance unless independently public.
+DYNAMIC REPORT CONTENT: Include a concise executive summary and category-wise investigation sections justified by the evidence. In the executive summary, never write “Evidence confirms” when support is only company-controlled, founder-controlled or deck evidence; write “The company states/reports” and preserve the independent-verification limitation. Format every individual finding as its own ### Finding: [short title] heading. Each finding must contain exactly one canonical field each: Claim:, Investigation Question:, Finding:, Status:, Confidence:, Reasoning:, Decision rationale:, and one Sources: row. Do not use topic-placeholder claims, duplicate Exact Claim/Finding-Answer variants, inline repeated labels, separator-based re-statements, or repeat the same claim/answer in a second paragraph. Keep each field on its own line. The Claim must be the actual proposition being assessed, not a label describing the investigation topic. Use one concise finding/answer block and one concise reasoning/limitations block. Include ${deck.page_references_reliable ? "actual PPTX slide number(s) when mapped" : "no page/slide numbers for this unpaginated PDF"}. Consolidate overlapping facts into one material finding; do not create separate findings merely to restate company identity, website navigation or the same plan in different words. For NOT ESTABLISHED, name the specific evidence gap, explain what was searched/available in this supplied evidence package, identify what would change the status, and say explicitly that this is not a false finding. For PARTIALLY SUPPORTED, separate the supported portion from the unsupported portion and identify the precise boundary. For REQUIRES PRIVATE EVIDENCE, name the exact private records/data required and why public evidence cannot verify them. For SUPPORTED, state what is supported and the scope/limitations; do not imply execution where the source only describes a plan. Decision rationale is mandatory for every status, including SUPPORTED. Include contradictions/risks, private evidence required, investor scrutiny questions, final evidence assessment, additional evidence opportunities, and only the relevant source registry. Do not reproduce unrelated source lists or create an unused-source dump. Sections and categories are content-driven—not a fixed list. For additional evidence opportunities, only link actual discovered sources in the registry; otherwise label an evidence type/source to seek as a recommendation, with no fake URL or Source ID. Include a one-line source list under each opportunity when an actual registry source exists. Include the explicit limitation that public evidence cannot verify private revenue, exact customer counts or internal financial performance unless independently public.
 
 Classification for investor purpose: ${classification}. Do not generate investor recommendations yourself. A separate investor-discovery result will be appended after the investigation only when fundraising is confirmed, a supported category is evidenced, and the Actor returns valid named investor records that independently match the classified sector and seed stage in their Actor record. Preserve the exact spelling of company and founder names from the supplied primary material; do not add/remove spaces or normalize names. For legal documents, use only the named jurisdiction's own terminology; never insert another country's company/tax identifier as an 'equivalent'. If uncertain, use a neutral description and recommend confirmation with local counsel. ${deckCoverageInstruction}`,
       {
@@ -3148,6 +3437,10 @@ Classification for investor purpose: ${classification}. Do not generate investor
     reportMarkdown = normalizeAdvancedFindingHeadingVariants(reportMarkdown);
     reportMarkdown = normalizeAdvancedFindingFieldLabels(reportMarkdown);
     reportMarkdown = deduplicateAdvancedFindingBlocks(reportMarkdown);
+    const useOfFundsReconciliation = reconcileAdvancedUseOfFunds(reportMarkdown, deck);
+    reportMarkdown = useOfFundsReconciliation.markdown;
+    reportMarkdown = normalizeAdvancedExecutiveSummaryEvidenceLanguage(reportMarkdown, reportSourceRegistry, websiteUrl);
+    reportMarkdown = normalizeAdvancedFinalAssessmentEvidenceLanguage(reportMarkdown, reportSourceRegistry, websiteUrl);
     reportMarkdown = stripAdvancedDeckReferencesForPdf(reportMarkdown, deck);
     reportMarkdown = enforceAdvancedFindingSourceRows(reportMarkdown, reportSourceRegistry);
     const evidenceReconciliation = await reconcileAdvancedFindingCitations(reportMarkdown, reportSourceRegistry, evidenceRetrieval.sourceIndex);
@@ -3183,14 +3476,14 @@ Classification for investor purpose: ${classification}. Do not generate investor
     reportSourceRegistry = reportSourceRegistry.filter(source => keepSourceIds.has(String(source.sourceId || "").toUpperCase()));
     reportMarkdown = calibrateAdvancedFindingEvidence(reportMarkdown, reportSourceRegistry, websiteUrl, !!deck.text, deck.text || "");
     reportMarkdown = ensureAdvancedFindingDecisionRationale(reportMarkdown, reportSourceRegistry, websiteUrl, !!deck.text, deck.text || "");
-    reportMarkdown = capAdvancedOverallConfidence(reportMarkdown, reportSourceRegistry, websiteUrl, coverageAudit);
+    reportMarkdown = capAdvancedOverallConfidence(reportMarkdown, reportSourceRegistry, websiteUrl, coverageAudit, evidenceRetrieval.sourceIndex);
     reportMarkdown = ensureAdvancedEvidenceSections(reportMarkdown, reportSourceRegistry, websiteUrl);
     reportMarkdown = appendAdvancedCoverageAudit(reportMarkdown, coverageAudit);
     reportMarkdown = buildAdvancedEvidenceUtilization(reportMarkdown, reportSourceRegistry, websiteUrl, evidenceRetrieval.sourceIndex, evidenceReconciliation.validatedContextualIds, evidenceReconciliation.unprocessedSourceIds);
     reportMarkdown = insertAdvancedInvestorSuggestionsSection(reportMarkdown, investorDiscovery);
     reportMarkdown = rebuildAdvancedFinalAssessment(reportMarkdown);
     reportMarkdown = buildAdvancedConsistencyAudit(reportMarkdown);
-    reportMarkdown = appendAdvancedConfidenceBreakdown(reportMarkdown, reportSourceRegistry, websiteUrl, coverageAudit);
+    reportMarkdown = appendAdvancedConfidenceBreakdown(reportMarkdown, reportSourceRegistry, websiteUrl, coverageAudit, evidenceRetrieval.sourceIndex);
     // Final canonical citation pass: exactly one Sources row, after each complete finding.
     reportMarkdown = enforceAdvancedFindingSourceRows(reportMarkdown, reportSourceRegistry);
     reportMarkdown = appendAdvancedSourceRegistry(reportMarkdown, reportSourceRegistry);
@@ -3233,6 +3526,7 @@ Classification for investor purpose: ${classification}. Do not generate investor
         deck_slide_count: deck.slide_count ?? deck.slides?.length ?? null,
         report_metadata: reportMetadata,
         coverage_audit: coverageAudit,
+        use_of_funds_reconciliation: useOfFundsReconciliation.audit,
         evidence_retrieval_audit: { ...evidenceRetrieval.audit, reconciliation_status: evidenceReconciliation.reconciliationStatus, cited_source_count: reportIntegrity.citedSourceCount, final_report_source_count: reportIntegrity.citedSourceCount + reportIntegrity.unusedSourceCount },
         company_sector_classification: sectorClassification,
         report_markdown: reportMarkdown,
