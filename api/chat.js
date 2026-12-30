@@ -446,13 +446,12 @@ function investorSectorEvidenceBasis(investor, sector) {
   const target = normalizeInvestorSector(sector);
   if (!target) return "";
   const declared = (Array.isArray(investor?.declared_investment_focus) ? investor.declared_investment_focus : []).map(normalizeInvestorSector).filter(Boolean);
-  const invested = (Array.isArray(investor?.sectors_invested) ? investor.sectors_invested : []).map(normalizeInvestorSector).filter(Boolean);
-  const hasDeclared = declared.includes(target);
-  const hasPast = invested.includes(target);
-  if (hasDeclared && hasPast) return "Declared investment focus and recorded past investment history both include this sector";
-  if (hasDeclared) return "Actor-record declared investment focus includes this sector";
-  if (hasPast) return "Actor-record past investment/portfolio sectors include this sector; declared focus does not list it";
-  return "";
+  // Historical portfolio exposure is not evidence of a current investment
+  // mandate. A sector qualifies only when the Actor record explicitly lists it
+  // in declared investment focus; past investments remain context only.
+  return declared.includes(target)
+    ? "Actor-record declared investment focus explicitly includes this sector; current mandate still requires first-party verification"
+    : "";
 }
 function isSeedStageInvestor(investor) {
   return (Array.isArray(investor?.investment_stages) ? investor.investment_stages : [])
@@ -593,8 +592,11 @@ async function runInvestorDiscoveryActor({ classification, websiteUrl, deck, sup
         const investor = normalizeInvestorActorRecord(row, item.sector);
         if (!investor) continue;
         const sectorBasis = investorSectorEvidenceBasis(investor, item.sector);
-        // The Actor's query result is a lead, not sufficient sector proof. Require its own declared or past-investment signal,
-        // a seed-compatible stage, the dataset's verified flag, and a public profile/fund destination.
+        // The Actor's query result is a lead, not sufficient sector proof. Require
+        // an explicit Actor-record declared sector focus (not historical portfolio
+        // exposure alone), a seed-compatible stage, the dataset's own verification
+        // flag, and a public profile/fund destination. First-party verification is
+        // still required before outreach.
         if (!sectorBasis || !investor.verified_in_actor_database || !isSeedStageInvestor(investor) || (!investor.linkedin_url && !investor.fund_website)) continue;
         investor.matched_sector_basis = { [item.sector]: sectorBasis };
         const key = investor.linkedin_url ? investor.linkedin_url.toLowerCase() : `${investor.name.toLowerCase()}|${String(investor.fund_name || "").toLowerCase()}`;
@@ -633,12 +635,12 @@ function renderAdvancedInvestorSuggestionsSection(investorDiscovery) {
   const lines = [
     "## Investor Suggestions",
     "",
-    "These are preliminary database-listed research leads based on recorded sector fit and investment signals. A database verification flag is not independent verification by TruthLoop AI. Current identity, role, fund affiliation, investment stage, mandate and interest must be checked against first-party sources before outreach. These are not confirmed active mandates, endorsements or promises of funding.",
+    "These are preliminary, unverified database research leads — not verified investor matches. A verification flag belongs only to the source Actor dataset and is not independent verification by TruthLoop AI. A sector match is included only when the Actor record explicitly lists that sector in declared investment focus; historical portfolio exposure alone is insufficient. Identity, current role, fund affiliation, investment stage, mandate and activity remain unverified until checked against first-party sources. Current investment interest is not confirmed; these are not active mandates, endorsements or promises of funding.",
     ""
   ];
   if (!investors.length) {
     const status = advancedActorText(investorDiscovery?.status || "UNKNOWN", 100);
-    lines.push(`No verified investor matches are available for this run. Discovery status: ${status}.`);
+    lines.push(`No qualifying preliminary investor research leads met the declared-sector, seed-stage and source-dataset filters for this run. Discovery status: ${status}.`);
     const sectors = (investorDiscovery?.sector_classification?.supported_sectors || []).map(item => item?.sector).filter(Boolean);
     if (sectors.length) lines.push(`Company sectors assessed: ${cell(sectors.join(", "))}.`);
     const runs = Array.isArray(investorDiscovery?.run_results) ? investorDiscovery.run_results : [];
@@ -648,17 +650,17 @@ function renderAdvancedInvestorSuggestionsSection(investorDiscovery) {
   }
   for (const investor of investors) {
     lines.push(`### ${cell(investor.name)}`, "");
-    if (investor.role) lines.push(`- Role: ${cell(investor.role)}.`);
-    if (investor.fund_name) lines.push(`- Fund: ${cell(investor.fund_name)}.`);
-    if (investor.current_employer) lines.push(`- Current employer: ${cell(investor.current_employer)} (shown separately from fund affiliation).`);
+    if (investor.role) lines.push(`- Role recorded by Actor (not independently verified): ${cell(investor.role)}.`);
+    if (investor.fund_name) lines.push(`- Fund affiliation recorded by Actor (not independently verified): ${cell(investor.fund_name)}.`);
+    if (investor.current_employer) lines.push(`- Current employer recorded by Actor (not independently verified): ${cell(investor.current_employer)} (shown separately from fund affiliation).`);
     if (investor.location) lines.push(`- Location: ${cell(investor.location)}.`);
     if (investor.investor_types.length) lines.push(`- Investor type: ${cell(investor.investor_types.join(", "))}.`);
     if (investor.investment_stages.length) lines.push(`- Investment stages recorded: ${cell(investor.investment_stages.join(", "))}.`);
-    lines.push(`- Matched company sector: ${cell((investor.matched_sectors || []).join(", "))}.`);
+    lines.push(`- Matched company sector (Actor-record declared focus; not independently verified): ${cell((investor.matched_sectors || []).join(", "))}.`);
     const sectorBasisText = Object.entries(investor.matched_sector_basis || {}).map(([sector, basis]) => `${sector}: ${basis}`).join("; ");
     if (sectorBasisText) lines.push(`- Sector-fit basis: ${cell(sectorBasisText)}.`);
-    if (investor.linkedin_url) lines.push(`- LinkedIn profile: [Open profile](${investor.linkedin_url}).`);
-    if (investor.fund_website) lines.push(`- Fund website: [Open website](${investor.fund_website}).`);
+    if (investor.linkedin_url) lines.push(`- Actor-record profile link (identity and current role not independently verified): [Open profile](${investor.linkedin_url}).`);
+    if (investor.fund_website) lines.push(`- Actor-record fund website (affiliation not independently verified): [Open website](${investor.fund_website}).`);
     lines.push(investor.verified_in_actor_database
       ? "- Database record status: marked verified by the source Actor dataset only; TruthLoop AI has not independently verified this person's identity, current role, fund affiliation, investment stage or activity."
       : "- Database record status: not marked verified by the source Actor dataset; treat as an unverified research lead.");
@@ -1046,12 +1048,15 @@ function normalizeAdvancedFindingHeadingVariants(markdown) {
     const explicit = line.match(titlePattern);
     let title = explicit?.[1] || "";
     let candidateLines = [];
-    // Also recognize report drafts that use a bold/plain subsection title such
-    // as "Product Offering: ..." instead of the canonical "Finding: ...".
-    // Never treat Claim/Question/Finding/Status field labels as titles.
+    // Recognize bold/plain titles and Markdown headings such as
+    // "Product Offering: ..." and "## Product Vision: ...". The latter was
+    // missed by the older generic-heading expression because it rejects colons;
+    // it therefore bypassed canonical finding/source-row enforcement.
     const inlineFindingTitle = !title && line.match(/^\s*(?:\*\*)?([A-Z][A-Za-z0-9 &/(),'’.-]{3,100}):(?:\*\*)?\s*(.{3,140})\s*$/);
+    const markdownInlineFindingTitle = !title && line.match(/^\s*#{2,5}\s+(?:\*\*)?([A-Z][A-Za-z0-9 &/(),'’.-]{3,100}):(?:\*\*)?\s*(.{3,140})\s*(?:\*\*)?\s*$/);
+    const candidateTitle = inlineFindingTitle || markdownInlineFindingTitle;
     const reservedFieldTitle = /^(?:claim|exact claim|deck claim|pitch deck claim|company claim|investigation question|question|finding|answer|status|confidence|reasoning|decision rationale|sources?)$/i;
-    if (inlineFindingTitle && !reservedFieldTitle.test(inlineFindingTitle[1].trim())) {
+    if (candidateTitle && !reservedFieldTitle.test(candidateTitle[1].trim())) {
       for (let j = i + 1; j < lines.length && j < i + 80; j++) {
         if (isAdvancedFindingBlockBoundary(lines[j])) break;
         candidateLines.push(lines[j]);
@@ -1060,7 +1065,7 @@ function normalizeAdvancedFindingHeadingVariants(markdown) {
           hasField(candidateLines, "Investigation Question|Due Diligence Question|Key Question|Question") &&
           hasField(candidateLines, "Finding/Answer|Finding and Answer|Finding|Answer|Assessment|Observation|What We Found|Investigation Finding|Evidence Finding|Result|Analysis") &&
           hasField(candidateLines, "Status|Evidence Status|Claim Status")) {
-        title = `${inlineFindingTitle[1].trim()}: ${inlineFindingTitle[2].trim()}`;
+        title = `${candidateTitle[1].trim()}: ${candidateTitle[2].trim()}`;
       } else {
         candidateLines = [];
       }
@@ -1611,7 +1616,18 @@ function advancedReconcileFindingStatus(title, fields, currentStatus, ids, class
   // A LinkedIn/profile account or an unclassified external page is not, by
   // itself, independent verification of credentials, legal status or ownership.
   const hasIndependentVerification = classes.includes("independent");
-  if (proposalOrDisclosureFinding && advancedDeckDisclosureMatches(title, context, deckEvidenceText)) return "SUPPORTED";
+  if (proposalOrDisclosureFinding && advancedDeckDisclosureMatches(title, context, deckEvidenceText)) {
+    // A deck can establish that terms were disclosed, not that a funding round
+    // is currently open, committed, legally executable or completed. A present-
+    // tense funding assertion is therefore only partially supported unless the
+    // claim itself is explicitly framed as a statement made by the supplied deck.
+    if (/funding round details|funding terms|seed round details|seed round/i.test(title)) {
+      const disclosureText = `${fields?.claim || ""} ${fields?.finding || ""}`;
+      const explicitlyDeckFramed = /(?:pitch deck|supplied deck|provided deck|provided pdf|the deck)\b.{0,100}\b(?:states?|says|discloses?|describes?|proposes?)\b|\b(?:states?|says|discloses?|describes?|proposes?)\b.{0,100}\b(?:pitch deck|supplied deck|provided deck|provided pdf|the deck)\b/i.test(disclosureText);
+      return (explicitlyDeckFramed || hasIndependentVerification) ? "SUPPORTED" : "PARTIALLY SUPPORTED";
+    }
+    return "SUPPORTED";
+  }
   if (credentialsOrLegalClaim && !hasIndependentVerification) {
     // A deck disclosure of a current legal status can be reported as a disclosure,
     // but the underlying registry position still requires an official record.
@@ -1997,18 +2013,35 @@ function enforceAdvancedFindingSourceRows(markdown, sourceRegistry) {
     const displayedIds = [...sourceIds].sort(
       (a, b) => Number(a.split("_")[1]) - Number(b.split("_")[1])
     );
+    const hasDeckDisclosure = retained.some(item => /deck[- ]only|supplied (?:pitch )?deck|pitch[- ]deck basis|pdf text/i.test(item));
+    // If citation reconciliation supplied a valid public Source ID after an
+    // earlier pass, remove any provisional deck-only label from that pass.
+    if (displayedIds.length) {
+      for (let i = retained.length - 1; i >= 0; i--) {
+        if (/^\s*(?:[-*]\s*)?(?:\*\*)?Evidence classification(?:\*\*)?\s*:/i.test(advancedCleanMarkdownLabel(retained[i]))) retained.splice(i, 1);
+      }
+    }
     if (displayedIds.length) {
       output.push(`Sources: ${displayedIds.join(" | ")}`);
     } else {
       const statusLine = retained.find(item => /^\s*(?:[-*]\s*)?(?:\*\*)?Status(?:\*\*)?\s*:/i.test(advancedCleanMarkdownLabel(item))) || "";
       const status = advancedNormalizeStatus(statusLine.split(":").slice(1).join(":").trim());
-      const hasDeckDisclosure = retained.some(item => /deck[- ]only|supplied (?:pitch )?deck|pitch[- ]deck basis|pdf text/i.test(item));
-      const fallback = status === "REQUIRES PRIVATE EVIDENCE"
-        ? "Sources: No trackable public Source ID; private evidence is required."
-        : hasDeckDisclosure || status === "SUPPORTED" || status === "PARTIALLY SUPPORTED"
-          ? "Sources: No public Source ID; supplied deck evidence is identified separately and is not independent corroboration."
-          : "Sources: No trackable public Source ID; no public source is linked to this finding.";
+      const fallback = hasDeckDisclosure
+        ? (status === "REQUIRES PRIVATE EVIDENCE"
+          ? "Sources: No public Source ID; supplied deck disclosure only; independent/private evidence is required to verify the underlying claim."
+          : "Sources: No public Source ID; supplied deck disclosure only — not independent corroboration.")
+        : status === "REQUIRES PRIVATE EVIDENCE"
+          ? "Sources: No trackable public Source ID; private evidence is required."
+          : status === "SUPPORTED" || status === "PARTIALLY SUPPORTED"
+            ? "Sources: No public Source ID; no independent public corroboration is linked to this finding."
+            : "Sources: No trackable public Source ID; no public source is linked to this finding.";
       output.push(fallback);
+    }
+    // Make the evidence class explicit so a DECK-only SUPPORTED disclosure
+    // cannot be mistaken for independent verification or completed execution.
+    const hasDeckClassification = retained.some(item => /^\s*(?:[-*]\s*)?(?:\*\*)?Evidence classification(?:\*\*)?\s*:/i.test(advancedCleanMarkdownLabel(item)));
+    if (!displayedIds.length && hasDeckDisclosure && !hasDeckClassification) {
+      output.push("Evidence classification: DECK DISCLOSURE ONLY — supports what the supplied deck states; it is not independent verification or proof of execution.");
     }
     output.push(...retained);
 
