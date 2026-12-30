@@ -2832,6 +2832,36 @@ html.tl-mode-chooser-only #tlModeSelector .tl-mode-advanced small{
 }
 </style>
 
+<style id="truthloop-advanced-deliverables-preview">
+html.tl-mode-chooser-only #tlAdvancedDeliverables{
+  margin:12px 0 2px;
+  border:1px solid rgba(167,139,250,.34);
+  border-radius:12px;
+  background:rgba(16,20,38,.82);
+  color:#e9eaf5;
+  overflow:hidden;
+}
+html.tl-mode-chooser-only #tlAdvancedDeliverables summary{
+  display:flex;align-items:center;justify-content:space-between;gap:12px;
+  padding:13px 15px;cursor:pointer;list-style:none;
+  color:#ddd6fe;font-size:12px;font-weight:850;letter-spacing:.045em;
+}
+html.tl-mode-chooser-only #tlAdvancedDeliverables summary::-webkit-details-marker{display:none}
+html.tl-mode-chooser-only #tlAdvancedDeliverables summary:after{content:'＋';font-size:17px;color:#c4b5fd}
+html.tl-mode-chooser-only #tlAdvancedDeliverables[open] summary:after{content:'−'}
+html.tl-mode-chooser-only #tlAdvancedDeliverables .tla-preview-body{padding:0 15px 15px;color:#c5cce0;font-size:12px;line-height:1.55}
+html.tl-mode-chooser-only #tlAdvancedDeliverables .tla-preview-intro{margin:0 0 11px;color:#e7e9f5}
+html.tl-mode-chooser-only #tlAdvancedDeliverables ol{margin:0;padding-left:20px;display:grid;gap:8px}
+html.tl-mode-chooser-only #tlAdvancedDeliverables li{padding-left:2px}
+html.tl-mode-chooser-only #tlAdvancedDeliverables li strong{color:#fff}
+html.tl-mode-chooser-only #tlAdvancedDeliverables .tla-preview-meta{margin:12px 0 0;padding:10px 11px;border:1px solid rgba(148,163,184,.2);border-radius:9px;background:rgba(8,12,24,.6)}
+html.tl-mode-chooser-only #tlAdvancedDeliverables .tla-preview-note{margin:10px 0 0;color:#9ca8c0;font-size:11px}
+@media(max-width:760px){
+  html.tl-mode-chooser-only #tlAdvancedDeliverables summary{font-size:11px;padding:12px}
+  html.tl-mode-chooser-only #tlAdvancedDeliverables .tla-preview-body{font-size:11.5px;padding:0 12px 13px}
+}
+</style>
+
 </head>    
     
 <body>    
@@ -2892,6 +2922,27 @@ START NEW PATTERN
               <span class="tl-mode-choice-state">OPEN ADVANCED</span>
             </button>
           </div>
+          <details id="tlAdvancedDeliverables">
+            <summary>WHAT YOUR ADVANCED REPORT INCLUDES</summary>
+            <div class="tla-preview-body">
+              <p class="tla-preview-intro">A structured, evidence-led pre-fundraising investigation that examines your pitch deck alongside your company website and relevant accessible public evidence.</p>
+              <ol>
+                <li><strong>Executive Summary</strong> presenting the company overview, investigation context and overall evidence assessment.</li>
+                <li><strong>Detailed Investigation Findings</strong> examining relevant claims across company overview and vision, funding and financials, traction and execution, team and partnerships, and market and strategy.</li>
+                <li><strong>Claim-by-claim Evidence Assessment</strong> showing the claim, investigation question, finding, evidence status, confidence, reasoning and decision rationale. Statuses reflect the evidence available; “not established” does not mean a claim is false.</li>
+                <li><strong>Source-Backed Findings and Evidence Registry</strong> with source IDs and links to accessible material used to support or challenge findings, plus related evidence retained for context where relevant.</li>
+                <li><strong>Additional Evidence Opportunities</strong> identifying important gaps and the types of records or sources that could help substantiate claims.</li>
+                <li><strong>Investor Suggestions</strong> with relevant investor profiles when fundraising intent and available investor-database evidence support suggestions. Suggestions do not confirm current interest, availability or an introduction.</li>
+                <li><strong>Investor Scrutiny Questions</strong> highlighting questions investors may reasonably ask based on the examined material.</li>
+                <li><strong>Deck Extraction Coverage Audit</strong> explaining the file format, text-extraction coverage and any page-mapping or visual-review limitations.</li>
+                <li><strong>Evidence Utilization and Report Consistency Audits</strong> summarising source usage, finding-status distribution and items that may require human review.</li>
+                <li><strong>Final Evidence Assessment and Confidence Breakdown</strong> presenting the overall Confidence Score and its evidence-quality dimensions, including source traceability, relevance, independent corroboration, recency, coverage and interpretive reliability.</li>
+                <li><strong>Founder Action Plan</strong> with priority improvement areas, actions, evidence to prepare, ways to verify progress, strengths to leverage, a 30-day improvement roadmap and questions to prepare for.</li>
+              </ol>
+              <div class="tla-preview-meta"><strong>What you provide:</strong> your public company website URL and your pitch deck in a supported PDF or PPTX format.</div>
+              <p class="tla-preview-note">The report’s sections, findings and investor suggestions depend on the submitted deck, accessible public evidence and available database results; the exact contents and number of findings can vary by investigation. This is a preliminary evidence-led investigation, not formal legal, financial or investment due diligence. Private records and claims that cannot be established from accessible evidence may require additional documentation.</p>
+            </div>
+          </details>
         </section>
 
         <div class="tl-direct-intro">Understand what your public footprint reveals about you and your company.</div>
@@ -5696,6 +5747,27 @@ return `
           <span class="tl-mode-choice-state">OPEN ADVANCED</span>
         </button>
       </div>
+      <details id="tlAdvancedDeliverables">
+        <summary>WHAT YOUR ADVANCED REPORT INCLUDES</summary>
+        <div class="tla-preview-body">
+              <p class="tla-preview-intro">A structured, evidence-led pre-fundraising investigation that examines your pitch deck alongside your company website and relevant accessible public evidence.</p>
+              <ol>
+                <li><strong>Executive Summary</strong> presenting the company overview, investigation context and overall evidence assessment.</li>
+                <li><strong>Detailed Investigation Findings</strong> examining relevant claims across company overview and vision, funding and financials, traction and execution, team and partnerships, and market and strategy.</li>
+                <li><strong>Claim-by-claim Evidence Assessment</strong> showing the claim, investigation question, finding, evidence status, confidence, reasoning and decision rationale. Statuses reflect the evidence available; “not established” does not mean a claim is false.</li>
+                <li><strong>Source-Backed Findings and Evidence Registry</strong> with source IDs and links to accessible material used to support or challenge findings, plus related evidence retained for context where relevant.</li>
+                <li><strong>Additional Evidence Opportunities</strong> identifying important gaps and the types of records or sources that could help substantiate claims.</li>
+                <li><strong>Investor Suggestions</strong> with relevant investor profiles when fundraising intent and available investor-database evidence support suggestions. Suggestions do not confirm current interest, availability or an introduction.</li>
+                <li><strong>Investor Scrutiny Questions</strong> highlighting questions investors may reasonably ask based on the examined material.</li>
+                <li><strong>Deck Extraction Coverage Audit</strong> explaining the file format, text-extraction coverage and any page-mapping or visual-review limitations.</li>
+                <li><strong>Evidence Utilization and Report Consistency Audits</strong> summarising source usage, finding-status distribution and items that may require human review.</li>
+                <li><strong>Final Evidence Assessment and Confidence Breakdown</strong> presenting the overall Confidence Score and its evidence-quality dimensions, including source traceability, relevance, independent corroboration, recency, coverage and interpretive reliability.</li>
+                <li><strong>Founder Action Plan</strong> with priority improvement areas, actions, evidence to prepare, ways to verify progress, strengths to leverage, a 30-day improvement roadmap and questions to prepare for.</li>
+              </ol>
+              <div class="tla-preview-meta"><strong>What you provide:</strong> your public company website URL and your pitch deck in a supported PDF or PPTX format.</div>
+              <p class="tla-preview-note">The report’s sections, findings and investor suggestions depend on the submitted deck, accessible public evidence and available database results; the exact contents and number of findings can vary by investigation. This is a preliminary evidence-led investigation, not formal legal, financial or investment due diligence. Private records and claims that cannot be established from accessible evidence may require additional documentation.</p>
+            </div>
+      </details>
     </section>
     <div class="tl-direct-intro">Understand what your public footprint reveals about you and your company.</div>
         <div class="tl-investor-intent-chips" aria-label="Investigation areas">
