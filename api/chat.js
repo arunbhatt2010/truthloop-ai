@@ -450,7 +450,7 @@ function investorSectorEvidenceBasis(investor, sector) {
   // mandate. A sector qualifies only when the Actor record explicitly lists it
   // in declared investment focus; past investments remain context only.
   return declared.includes(target)
-    ? "Actor-record declared investment focus explicitly includes this sector; current mandate still requires first-party verification"
+    ? "The investor database lists this sector in the investor’s stated investment focus. This is a recorded sector match, not confirmation of current investment availability or interest."
     : "";
 }
 function isSeedStageInvestor(investor) {
@@ -662,8 +662,8 @@ function renderAdvancedInvestorSuggestionsSection(investorDiscovery) {
     if (investor.linkedin_url) lines.push(`- Investor profile: [Open profile](${investor.linkedin_url}).`);
     if (investor.fund_website) lines.push(`- Fund website: [Open website](${investor.fund_website}).`);
     lines.push(investor.verified_in_actor_database
-      ? "- Investor database profile status: VERIFIED."
-      : "- Investor database profile status: Not verified.");
+      ? "- Investor profile verification status: VERIFIED in the investor database."
+      : "- Investor profile verification status: Not verified in the investor database.");
     if (investor.sectors_invested.length) lines.push(`- Recorded portfolio sectors: ${cell(investor.sectors_invested.join(", "))}.`);
     if (investor.declared_investment_focus.length) lines.push(`- Declared investment focus: ${cell(investor.declared_investment_focus.join(", "))}.`);
     if (investor.professional_background_sectors.length) lines.push(`- Professional background (separate from investment focus): ${cell(investor.professional_background_sectors.join(", "))}.`);
