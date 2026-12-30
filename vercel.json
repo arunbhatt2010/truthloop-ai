@@ -1,1 +1,8 @@
-{}
+{
+  "crons": [
+    {
+      "path": "/api/advanced-verify?task=retention",
+      "schedule": "30 20 * * *"
+    }
+  ]
+}
