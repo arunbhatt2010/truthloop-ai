@@ -2647,11 +2647,11 @@ html.tl-mode-chooser-only #loop7EntryBridge .tl-mode-advanced .tl-mode-choice-st
 #tlAdvancedWorkspace .tla-report-table-wrap{width:100%;overflow-x:auto;margin:12px 0;border:1px solid #dce3ee;border-radius:10px}
 #tlAdvancedWorkspace .tla-report-content table{border-collapse:collapse;width:100%;min-width:580px;font-size:12px;color:#344054}
 #tlAdvancedWorkspace .tla-report-content th{background:#eef2ff;color:#1e2a55;text-align:left;font-weight:800}
-#tlAdvancedWorkspace .tla-report-content th,#tlAdvancedWorkspace .tla-report-content td{padding:8px 9px;border-bottom:1px solid #e5eaf2;vertical-align:top}
+#tlAdvancedWorkspace .tla-report-content th,#tlAdvancedWorkspace .tla-report-content td{padding:8px 9px;border-bottom:1px solid #e5eaf2;vertical-align:top} #tlAdvancedWorkspace .tla-report-content td .tla-source-id,#tlAdvancedWorkspace .tla-report-content th .tla-source-id{white-space:nowrap;word-break:keep-all;overflow-wrap:normal}
 #tlAdvancedWorkspace .tla-finding-sources{display:flex;align-items:flex-start;gap:7px;flex-wrap:wrap;background:#f1f5ff;border-left:3px solid #7355d6;border-radius:7px;padding:7px 9px;margin:6px 0 13px;color:#344054;font-size:11px}
 #tlAdvancedWorkspace .tla-finding-sources strong{color:#4338a8;white-space:nowrap}
 #tlAdvancedWorkspace .tla-finding-sources a{display:inline-block;background:#fff;border:1px solid #b9c8eb;border-radius:5px;padding:2px 6px;color:#164db5;font-weight:800;text-decoration:none}
-#tlAdvancedWorkspace .tla-finding-sources a:hover{text-decoration:underline}
+#tlAdvancedWorkspace .tla-finding-sources a:hover{text-decoration:underline} #tlAdvancedWorkspace .tla-report-content .tla-source-id{white-space:nowrap;word-break:keep-all;overflow-wrap:normal;display:inline-block} #tlAdvancedWorkspace .tla-finding-sources{min-width:0} 
 #tlAdvancedWorkspace .tla-report-content a{color:#1857b8;text-decoration:underline;overflow-wrap:anywhere}
 #tlAdvancedWorkspace .tla-report-note{background:#fff8e6;border:1px solid #f3d58a;border-radius:9px;padding:10px;color:#774d00;font-size:11px;margin-top:12px}
 @media(max-width:700px){#tlAdvancedWorkspace .tla-report-meta-grid{grid-template-columns:1fr 1fr}#tlAdvancedWorkspace .tla-report-score{align-items:flex-start;flex-direction:column}#tlAdvancedWorkspace .tla-report-content h2{font-size:18px}#tlAdvancedWorkspace .tla-report-content table{min-width:520px}}
@@ -9732,7 +9732,7 @@ TRUTHLOOP_TEMP_ERUDA_DEBUGGER_END
     html = html.replace(/\*\*(.+?)\*\*/g, "<strong>$1</strong>").replace(/`([^`]+)`/g, "<code>$1</code>");
     html = html.replace(/\bSOURCE_\d{2,3}\b/g, id => {
       const source = sourceMap.get(id);
-      return source?.url ? `<a href="${escapeReportHtml(source.url)}" target="_blank" rel="noopener noreferrer" title="${escapeReportHtml(source.title)}">${id} ↗</a>` : source ? `<span class="tla-badge" title="${escapeReportHtml(source.title)}">${id} · no direct URL</span>` : `<span class="tla-badge">${id} · unavailable</span>`;
+      return source?.url ? `<a class="tla-source-id" href="${escapeReportHtml(source.url)}" target="_blank" rel="noopener noreferrer" title="${escapeReportHtml(source.title)}">${id} ↗</a>` : source ? `<span class="tla-badge tla-source-id" title="${escapeReportHtml(source.title)}">${id} · no direct URL</span>` : `<span class="tla-badge tla-source-id">${id} · unavailable</span>`;
     });
     html = html.replace(/(?<![="'>])\bhttps?:\/\/[^\s<]+/g, raw => {
       const clean = raw.replace(/&amp;/g, "&").replace(/[),.;]+$/, "");
@@ -9745,7 +9745,7 @@ TRUTHLOOP_TEMP_ERUDA_DEBUGGER_END
     const ids = [...new Set((String(line).match(/\bSOURCE_\d{2,3}\b/g) || []).map(id => id.toUpperCase()))];
     const links = ids.map(id => {
       const source = sourceMap.get(id);
-      return source?.url ? `<a href="${escapeReportHtml(source.url)}" target="_blank" rel="noopener noreferrer" title="${escapeReportHtml(source.title)}">${id} ↗</a>` : source ? `<span class="tla-badge" title="${escapeReportHtml(source.title)}">${id} · no direct URL</span>` : `<span class="tla-badge">${id} · unavailable</span>`;
+      return source?.url ? `<a class="tla-source-id" href="${escapeReportHtml(source.url)}" target="_blank" rel="noopener noreferrer" title="${escapeReportHtml(source.title)}">${id} ↗</a>` : source ? `<span class="tla-badge tla-source-id" title="${escapeReportHtml(source.title)}">${id} · no direct URL</span>` : `<span class="tla-badge tla-source-id">${id} · unavailable</span>`;
     });
     const content = links.length ? links.join(" ") : `<span>${escapeReportHtml(String(line).replace(/^\s*\*\*Sources?\*\*\s*:/i, "").replace(/^\s*Sources?\s*:/i, "").trim() || "No trackable public source found — deck-only statement or private evidence required.")}</span>`;
     return `<div class="tla-finding-sources"><strong>Sources:</strong>${content}</div>`;
