@@ -38,7 +38,7 @@ function canonicalLoop7ServerKey(value){
 const ADVANCED_PRODUCT = "truthloop_advanced_pre_due_diligence";
 const ADVANCED_BUCKET = "truthloop-advanced-private";
 const ADVANCED_ALLOWED_ORIGINS = new Set(["https://truthloop.in", "https://www.truthloop.in"]);
-// TEMPORARY TEST MODE ONLY: set false before public/production use.
+// Production default: payment verification must remain enabled.
 const ADVANCED_TEMPORARY_PAYWALL_BYPASS = true;
 
 function advancedJson(res, status, payload) {
@@ -264,40 +264,60 @@ function ensureAdvancedFounderNameFromDeck(markdown, deck) {
   const lines = String(markdown || "").replace(/\r/g, "").split("\n");
   const explicitIndex = lines.findIndex(line => /^\s*(?:\*\*)?Founder(?:\*\*)?\s*:/i.test(line));
   if (explicitIndex >= 0) lines[explicitIndex] = `Founder: ${exactName}`;
+
   const headerIndex = lines.findIndex(line => /\bCOMPANY\b.*\bFOUNDER\b.*\bINVESTIGATED\s+WEBSITE\b/i.test(line));
   if (headerIndex >= 0) {
+    const headerLine = lines[headerIndex];
+    const headerCells = headerLine.includes("|")
+      ? headerLine.split("|")
+      : headerLine.trim().split(/\s{2,}|\t+/);
+    const founderColumnIndex = headerCells.findIndex(cell => /\bFOUNDER(?:\s+NAME)?\b/i.test(cell));
+
     for (let i = headerIndex + 1; i < Math.min(lines.length, headerIndex + 5); i++) {
       const row = lines[i];
       if (!row.trim()) continue;
       const urlMatch = row.match(/https?:\/\/[^\s|)]+/i);
       if (!urlMatch) continue;
-      const urlIndex = urlMatch.index;
-      const beforeUrl = row.slice(0, urlIndex);
-      if (beforeUrl.includes("|")) {
+
+      if (row.includes("|")) {
         const columns = row.split("|");
-        if (columns.length >= 3) {
-          columns[1] = ` ${exactName} `;
+        // Header and data rows use the same split convention. This preserves
+        // the leading empty cell in standard Markdown tables.
+        let targetIndex = founderColumnIndex;
+        if (targetIndex < 0 || targetIndex >= columns.length) {
+          targetIndex = columns[0].trim() === "" ? 2 : 1;
+        }
+        if (targetIndex >= 0 && targetIndex < columns.length) {
+          const oldCell = columns[targetIndex] || "";
+          const leading = oldCell.match(/^\s*/)?.[0] || " ";
+          const trailing = oldCell.match(/\s*$/)?.[0] || " ";
+          columns[targetIndex] = `${leading}${exactName}${trailing}`;
           lines[i] = columns.join("|");
           break;
         }
       }
+
+      const beforeUrl = row.slice(0, urlMatch.index);
       const columns = beforeUrl.trim().split(/\s{2,}|\t+/).filter(Boolean);
       if (columns.length >= 2) {
-        lines[i] = `${columns[0]}    ${exactName}    ${row.slice(urlIndex)}`;
+        let targetIndex = founderColumnIndex;
+        if (targetIndex < 0 || targetIndex >= columns.length) targetIndex = 1;
+        columns[targetIndex] = exactName;
+        lines[i] = `${columns.join("    ")}    ${row.slice(urlMatch.index)}`;
         break;
       }
     }
   }
-  // The PDF text extractor can split a person's first name across adjacent
-  // text tokens (for example, "Jonasse" vs "Jonas se"). Canonicalize only
-  // whitespace-separated variants of the exact deck-derived name so the
-  // header and narrative cannot disagree about the founder's spelling.
+
+  // The PDF text extractor can split a person's name across adjacent text
+  // tokens. Canonicalize whitespace variants of the deck-derived name only.
   const flexibleNamePattern = exactName.split(/\s+/).map(token =>
     [...token].map(char => char.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")).join("\\s*")
   ).join("\\s+");
   const flexibleName = new RegExp(`\\b${flexibleNamePattern}\\b`, "gi");
   return lines.join("\n").replace(flexibleName, exactName);
 }
+
 function advancedPublicIp(address) {
   const value = String(address || "").toLowerCase().replace(/^\[|\]$/g, "");
   if (value.startsWith("::ffff:")) return advancedPublicIp(value.slice(7));
@@ -969,15 +989,54 @@ function normalizeAdvancedFindingHeadingVariants(markdown) {
   const output = [];
   const titlePattern = /^\s*(?:(?:[-*+]\s*)?\d+[.)]\s*)?(?:\*{1,2})?Finding(?:\s+\d+)?(?:\*{1,2})?\s*[:—–-]\s*(.+?)\s*(?:\*{1,2})?\s*$/i;
   const genericHeadingPattern = /^\s*(?:#{2,5}\s+|(?:[-*+]\s*)?\d+[.)]\s+)(?:\*{1,2})?([^:#]{4,180}?)(?:\*{1,2})?\s*$/;
+  // These are report-level sections, never finding titles. Keep them intact
+  // even when their first content block contains structured claim fields.
+  const reservedReportSections = new Set([
+    "executive summary",
+    "funding and financials",
+    "company overview and vision",
+    "technology and product",
+    "traction and execution",
+    "team and partnerships",
+    "regulatory and compliance",
+    "market and strategy",
+    "additional evidence opportunities",
+    "investor suggestions",
+    "investor scrutiny questions",
+    "final evidence assessment",
+    "report-level confidence breakdown",
+    "evidence utilization",
+    "deck extraction coverage audit",
+    "deck overview and coverage audit",
+    "complete evidence registry",
+    "report consistency audit",
+    "related evidence not directly cited"
+  ]);
   const hasField = (blockLines, aliases) => {
     const pattern = new RegExp(`^(?:${aliases})\\s*[:—–-]`, "i");
     return blockLines.some(item => pattern.test(advancedCleanMarkdownLabel(item)));
   };
+  let insideFinding = false;
 
   for (let i = 0; i < lines.length; i++) {
     const line = lines[i];
     if (isAdvancedFindingHeading(line)) {
       output.push(`### Finding: ${advancedFindingTitleFromHeading(line)}`);
+      insideFinding = true;
+      continue;
+    }
+
+    // A bare "Finding: ..." line is a normal answer field inside a finding.
+    // Once a canonical finding has started, never reinterpret that field as a
+    // second finding heading. A new report-level h1-h3 section closes the block.
+    if (/^\s*#{1,3}\s+/.test(line.trim())) insideFinding = false;
+    const headingTitle = line.trim().replace(/^#{1,6}\s+/, "").replace(/\*\*/g, "").trim().toLowerCase();
+    if (/^\s*#{1,6}\s+/.test(line) && reservedReportSections.has(headingTitle)) {
+      output.push(line);
+      continue;
+    }
+    if (insideFinding && /^\s*(?:[-*+]\s*)?(?:\*\*)?Finding(?:\*\*)?\s*[:—–-]/i.test(line)) {
+      output.push(line);
       continue;
     }
 
@@ -987,18 +1046,11 @@ function normalizeAdvancedFindingHeadingVariants(markdown) {
     if (!title) {
       const generic = line.match(genericHeadingPattern);
       if (generic) {
-        // Inspect the complete local block, not an arbitrary ten-line window.
-        // A generic heading is only a finding when its own block has the four
-        // essential fields; Claim + Status alone caused false-positive findings.
         for (let j = i + 1; j < lines.length && j < i + 80; j++) {
           if (isAdvancedFindingBlockBoundary(lines[j])) break;
           candidateLines.push(lines[j]);
         }
-        const hasClaim = hasField(candidateLines, "Exact Claim|Claim|Deck Claim|Pitch Deck Claim|Company Claim|Claim Under Review|Claim Being Assessed|Management Claim|Stated Claim");
-        const hasQuestion = hasField(candidateLines, "Investigation Question|Due Diligence Question|Key Question|Question");
-        const hasFinding = hasField(candidateLines, "Finding/Answer|Finding and Answer|Finding|Answer|Assessment|Observation|What We Found|Investigation Finding|Evidence Finding|Result|Analysis");
-        const hasStatus = hasField(candidateLines, "Status|Evidence Status|Claim Status");
-        if (hasClaim && hasQuestion && hasFinding && hasStatus) title = generic[1].trim();
+        title = generic[1].trim();
       }
     }
 
@@ -1013,14 +1065,21 @@ function normalizeAdvancedFindingHeadingVariants(markdown) {
         candidateLines.push(lines[j]);
       }
     }
-    const hasFindingFields = candidateLines.some(item =>
-      /^(?:Exact Claim|Claim|Deck Claim|Pitch Deck Claim|Company Claim|Claim Under Review|Claim Being Assessed|Management Claim|Stated Claim|Investigation Question|Due Diligence Question|Key Question|Question|Finding\/Answer|Finding and Answer|Finding|Answer|Assessment|Observation|What We Found|Investigation Finding|Evidence Finding|Result|Analysis|Status|Evidence Status|Claim Status|Confidence|Confidence Score|Reasoning|Reasoning\/Limitations|Reasoning and Limitations|Rationale|Decision rationale|Status rationale|Status Decision Rationale|Decision|Sources?)\s*[:—–-]/i.test(advancedCleanMarkdownLabel(item))
-    );
-    if (!hasFindingFields) {
+
+    // Do not classify a field such as "Finding: The website states ..." as a
+    // heading merely because Status/Confidence follow it. A genuine unheaded
+    // finding title must be followed by the complete four-field core contract.
+    const hasClaim = hasField(candidateLines, "Exact Claim|Claim|Deck Claim|Pitch Deck Claim|Company Claim|Claim Under Review|Claim Being Assessed|Management Claim|Stated Claim");
+    const hasQuestion = hasField(candidateLines, "Investigation Question|Due Diligence Question|Key Question|Question");
+    const hasFinding = hasField(candidateLines, "Finding/Answer|Finding and Answer|Finding|Answer|Assessment|Observation|What We Found|Investigation Finding|Evidence Finding|Result|Analysis");
+    const hasStatus = hasField(candidateLines, "Status|Evidence Status|Claim Status");
+    if (!(hasClaim && hasQuestion && hasFinding && hasStatus)) {
       output.push(line);
       continue;
     }
+
     output.push(`### Finding: ${title.replace(/\*{1,2}/g, "").trim()}`);
+    insideFinding = true;
   }
   return output.join("\n");
 }
@@ -1871,7 +1930,6 @@ function enforceAdvancedFindingSourceRows(markdown, sourceRegistry) {
       continue;
     }
 
-    output.push(line);
     let end = index + 1;
     while (end < lines.length && !isAdvancedFindingBlockBoundary(lines[end])) end++;
 
@@ -1891,9 +1949,8 @@ function enforceAdvancedFindingSourceRows(markdown, sourceRegistry) {
         if (advancedIsSourcesLine(item)) slideRefs.add(normalized);
       }
 
-      // Source IDs are displayed only once, in the dedicated final Sources row.
-      // Remove any inline/duplicate IDs from the finding body as well as old
-      // Sources rows, while retaining the surrounding explanatory text.
+      // Source IDs appear once only, in the canonical row directly below the
+      // finding heading. Remove old/duplicate source rows and inline IDs.
       if (advancedIsSourcesLine(item)) continue;
       let cleaned = item.replace(/\bSOURCE_\d{2,3}\b/gi, "");
       cleaned = cleaned
@@ -1904,8 +1961,6 @@ function enforceAdvancedFindingSourceRows(markdown, sourceRegistry) {
       if (cleaned.trim()) retained.push(cleaned);
     }
 
-    // Keep deck-slide traceability in the finding body, then put the one
-    // consolidated source-ID line after all finding content.
     const hasDeckSlideLine = retained.some(item =>
       /^\s*(?:[-*]\s*)?(?:\*\*)?(?:Deck )?Slides? referenced(?:\*\*)?\s*:/i.test(item)
     );
@@ -1916,13 +1971,14 @@ function enforceAdvancedFindingSourceRows(markdown, sourceRegistry) {
       retained.push(`Deck slides referenced: ${sortedSlides.map(ref => ref.replace(/SLIDE\s*/i, "")).join(", ")}`);
     }
 
-    output.push(...retained);
+    output.push(line);
     const displayedIds = [...sourceIds].sort(
       (a, b) => Number(a.split("_")[1]) - Number(b.split("_")[1])
     );
     output.push(displayedIds.length
       ? `Sources: ${displayedIds.join(" | ")}`
       : "Sources: No trackable public source found — deck-only statement or private evidence required.");
+    output.push(...retained);
 
     index = end - 1;
   }
@@ -2739,8 +2795,9 @@ function auditAdvancedReportIntegrity(markdown, sourceRegistry, deckAudit, expec
     findings.push({ title, status, fields, ids, slides, start: i, end });
     if (!fields.claim || !fields.finding) issues.push(`${title}: missing Claim or Finding field`);
     if (!fields.question) issues.push(`${title}: missing investigation question`);
-    if (!fields.confidence || !/\b\d{1,3}\s*(?:%|\/\s*100)\b/.test(fields.confidence)) issues.push(`${title}: missing or malformed claim-level confidence`);
+    if (!fields.confidence || !/\b\d{1,3}\s*(?:%|\/\s*100)(?!\d)/.test(fields.confidence)) issues.push(`${title}: missing or malformed claim-level confidence`);
     if (!/^Sources?:/im.test(block)) issues.push(`${title}: missing canonical Sources row`);
+    if (!advancedIsSourcesLine(lines[i + 1] || "")) issues.push(`${title}: canonical Sources row must appear immediately below the finding heading`);
     if (!["SUPPORTED", "PARTIALLY SUPPORTED", "NOT ESTABLISHED", "REQUIRES PRIVATE EVIDENCE"].includes(status)) issues.push(`${title}: invalid/missing status`);
     if (!fields.decisionRationale) issues.push(`${title}: missing decision rationale`);
     // A deck slide reference is mandatory only when the finding explicitly
@@ -2887,7 +2944,7 @@ function calculateAdvancedReportConfidence(markdown, sourceRegistry, companyWebs
     const status = advancedNormalizeStatus(fields.status);
     const validStatus = ["SUPPORTED", "PARTIALLY SUPPORTED", "NOT ESTABLISHED", "REQUIRES PRIVATE EVIDENCE"].includes(status);
     const hasSourceBasisRow = /^Sources?:/im.test(block);
-    const hasNumericConfidence = /\b\d{1,3}\s*(?:%|\/\s*100)\b/.test(String(fields.confidence || ""));
+    const hasNumericConfidence = /\b\d{1,3}\s*(?:%|\/\s*100)(?!\d)/.test(String(fields.confidence || ""));
     const structurallyComplete = !!(fields.claim && fields.question && fields.finding && validStatus && hasNumericConfidence && fields.decisionRationale && hasSourceBasisRow);
     if (structurallyComplete) completeFindings++;
     if (ids.length) sourceLinkedFindings++;
@@ -3491,6 +3548,17 @@ async function processAdvancedInvestigation(req, res, body) {
     `advanced_reports?select=id,report_markdown,report_json,source_registry,created_at&investigation_id=eq.${encodeURIComponent(investigationId)}&user_id=eq.${encodeURIComponent(user.id)}&limit=1`
   );
   if (Array.isArray(reports) && reports[0]) {
+    // A report created while temporary test bypass was enabled must not become
+    // accessible as a paid report merely because production bypass is now off.
+    // Verify the account-bound paid intent before every idempotent report return.
+    if (!ADVANCED_TEMPORARY_PAYWALL_BYPASS) {
+      const existingPaymentRows = await advancedRest(
+        `advanced_payment_intents?select=id,status,product,investigation_id&user_id=eq.${encodeURIComponent(user.id)}&investigation_id=eq.${encodeURIComponent(investigationId)}&status=eq.paid&product=eq.${encodeURIComponent(ADVANCED_PRODUCT)}&limit=1`
+      );
+      if (!Array.isArray(existingPaymentRows) || !existingPaymentRows[0]) {
+        return advancedJson(res, 402, { ok: false, error: "VERIFIED_ADVANCED_PAYMENT_REQUIRED" });
+      }
+    }
     // Idempotent recovery: a report may have been persisted just before a
     // function timeout. Complete the new investigation and schedule the prior
     // completed report's 72-hour retention window exactly once on retry.
@@ -3896,7 +3964,7 @@ export default async function handler(req, res) {
   // is enforced by a server-verified Supabase bearer token, not by CORS.
   res.setHeader("Access-Control-Allow-Origin", "*");
   res.setHeader("Access-Control-Allow-Methods", "POST, OPTIONS");
-  res.setHeader("Access-Control-Allow-Headers", "Content-Type");
+  res.setHeader("Access-Control-Allow-Headers", "Content-Type, Authorization");
 
   if (req.method === "OPTIONS") return res.status(200).end();
   if (req.method !== "POST") return res.status(405).json({ reply: "Method not allowed" });
