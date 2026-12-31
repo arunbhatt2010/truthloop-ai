@@ -12,9 +12,6 @@
 
 <link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png">
 
-<link rel="preload" as="image" href="/logo-dark.png">
-
-<link rel="preload" as="image" href="/logo-light.png">
 <title>Founder &amp; Company Investigation | TruthLoop AI</title>    
     
 <meta name="description" content="Preparing to raise funding? Investigate your founder and company public footprint, examine claims, identify inconsistencies, and understand evidence gaps investors may examine." />    
@@ -56,7 +53,6 @@ gtag('config', 'AW-18466210652');
 </script>
     <!-- Force fresh deployment -->
 <!-- Razorpay -->    
-<script defer src="https://checkout.razorpay.com/v1/checkout.js"></script>    
     
 
 <style>    
@@ -1864,11 +1860,6 @@ body.tl-report-not-ready #starterPatterns {
   display: none !important;
 }
 </style>
-<script id="truthloop-report-context-gate-script">
-(function(){
-  document.body.classList.add("tl-report-not-ready");
-})();
-</script>
 
 
 <style id="truthloop-profile-card-layout-fix-v2">
@@ -2923,7 +2914,7 @@ html.tl-mode-chooser-only #tlAdvancedDeliverables .tla-preview-note{
 
 </head>    
     
-<body>    
+<body class="tl-report-not-ready">    
 <div id="restoreScreen" style="display:none;">
 
 <h2>Journey Found</h2>
@@ -3244,6 +3235,31 @@ const TL_TEMPORARY_TEST_BYPASS = false;
 // Temporary unlock test only: uncomment the next line and comment out the false line above.
 // const TL_TEMPORARY_TEST_BYPASS = true;    
 const RAZORPAY_KEY_ID="rzp_live_SkoC6fqjfhi4WP";    
+
+/* Load Razorpay only when a visitor actually proceeds to checkout.
+   A shared promise prevents duplicate script downloads from Standard/Advanced flows. */
+let tlRazorpayCheckoutLoadPromise = null;
+window.ensureTruthLoopRazorpayCheckout = function(){
+  if(typeof window.Razorpay === "function") return Promise.resolve(window.Razorpay);
+  if(tlRazorpayCheckoutLoadPromise) return tlRazorpayCheckoutLoadPromise;
+
+  tlRazorpayCheckoutLoadPromise = new Promise((resolve, reject) => {
+    const script = document.createElement("script");
+    script.src = "https://checkout.razorpay.com/v1/checkout.js";
+    script.async = true;
+    script.onload = () => {
+      if(typeof window.Razorpay === "function") resolve(window.Razorpay);
+      else reject(new Error("Razorpay Checkout loaded without its payment constructor."));
+    };
+    script.onerror = () => reject(new Error("Razorpay Checkout could not load. Please check your connection and try again."));
+    (document.head || document.body).appendChild(script);
+  }).catch(error => {
+    tlRazorpayCheckoutLoadPromise = null;
+    throw error;
+  });
+
+  return tlRazorpayCheckoutLoadPromise;
+};
     
 const outputBox=document.getElementById("outputBox");
 const paywallBox=document.getElementById("paywallBox");
@@ -5997,12 +6013,30 @@ function mountLoop7Bridge(profileLink = "", mode = window.tlLoop7ReportMode || "
   if(!host) return;
   host.hidden = false;
   host.style.display = "block";
-  host.innerHTML = renderLoop7EntryBridge(profileLink, bridgeMode);
+
+  /* First-time visits already contain the approved direct bridge in the HTML.
+     Reuse it instead of replacing the LCP heading and rebuilding the same DOM.
+     Restored journeys and non-empty/other-mode bridges still use the normal renderer. */
+  const existingInitialDirectBridge = bridgeMode === "direct" &&
+    !window.isRestoredJourney &&
+    !String(profileLink || "").trim() &&
+    host.querySelector("#loop7EntryBridge.tl-direct-bridge");
+  const canReuseInitialDirectBridge = !!(
+    existingInitialDirectBridge &&
+    existingInitialDirectBridge.querySelector("#tlModeSelector") &&
+    existingInitialDirectBridge.querySelector("#tlAdvancedDeliverables") &&
+    existingInitialDirectBridge.querySelector("#loop7ProfileLink") &&
+    existingInitialDirectBridge.querySelector("#tlDirectReportBtn")
+  );
+  if(!canReuseInitialDirectBridge){
+    host.innerHTML = renderLoop7EntryBridge(profileLink, bridgeMode);
+  }
   if(typeof window.truthLoopFroggySetStage === "function"){
     window.truthLoopFroggySetStage(bridgeMode === "direct" ? "direct_bridge" : "loop7_bridge", "bridge_rendered");
   }
   const input = document.getElementById("loop7ProfileLink");
-  if(input){
+  if(input && input.dataset.tlLoop7InputHandlerBound !== "1"){
+    input.dataset.tlLoop7InputHandlerBound = "1";
     input.addEventListener("input", syncLoop7BridgeAction);
     input.addEventListener("change", syncLoop7BridgeAction);
     input.addEventListener("paste", ()=>setTimeout(syncLoop7BridgeAction, 0));
@@ -7771,9 +7805,7 @@ async function showPaywall(){
     }
 
     try {
-      if(typeof window.Razorpay !== "function"){
-        throw new Error("Razorpay Checkout could not load. Please refresh and try again.");
-      }
+      await window.ensureTruthLoopRazorpayCheckout();
 
       // The server creates the authoritative order for the selected country/currency.
       const orderResponse = await fetch("/api/razorpay/create-order", {
@@ -8669,7 +8701,13 @@ async function detectCountry(){
 
   return countryDetectionPromise;
 }
-detectCountry();  
+/* Country lookup is not needed to render the first screen. Prefetch after the initial
+   render window; showPaywall() still awaits detection and blocks payment if unresolved. */
+window.setTimeout(function(){
+  if(document.visibilityState === "visible" && userCountryStatus !== "detected"){
+    detectCountry();
+  }
+}, 4000);
 const MEMORY_KEY = "truthloopMemory";
 
 function sanitizeLoop7Messages(list){
@@ -9770,6 +9808,7 @@ TRUTHLOOP_TEMP_ERUDA_DEBUGGER_END
     await ensureSupabaseClient();
     const current = (await sb.auth.getSession()).data.session;
     if (!current?.access_token) throw new Error("Your session expired. Please log in again.");
+    await window.ensureTruthLoopRazorpayCheckout();
     const orderResponse = await fetch("/api/advanced-create-order", {
       method: "POST",
       headers: { "Content-Type": "application/json", Authorization: `Bearer ${current.access_token}` },
@@ -9781,7 +9820,6 @@ TRUTHLOOP_TEMP_ERUDA_DEBUGGER_END
       await runPaidInvestigation(investigationId);
       return;
     }
-    if (!window.Razorpay) throw new Error("Razorpay Checkout did not load. Refresh the page and resume from history.");
     const checkout = new window.Razorpay({
       key: order.key_id, amount: order.amount, currency: order.currency,
       name: "TruthLoop AI", description: "Advanced Pre-Fundraising Investigation",
