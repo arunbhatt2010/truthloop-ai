@@ -3393,6 +3393,88 @@ function advancedNormalizeActionPlan(raw) {
     generated_at: new Date().toISOString()
   };
 }
+
+async function processAdvancedManualDelete(req, res, body) {
+  const token = advancedBearer(req);
+  if (!token) return advancedJson(res, 401, { ok: false, error: "AUTH_REQUIRED" });
+  const user = await advancedVerifyUser(token);
+  if (!user) return advancedJson(res, 401, { ok: false, error: "AUTH_INVALID_OR_EMAIL_UNVERIFIED" });
+
+  const investigationId = String(body.investigation_id || "").trim();
+  if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(investigationId)) {
+    return advancedJson(res, 400, { ok: false, error: "INVALID_INVESTIGATION_ID" });
+  }
+
+  const rows = await advancedRest(
+    `advanced_investigations?select=id,user_id,deck_object_path,report_id&id=eq.${encodeURIComponent(investigationId)}&user_id=eq.${encodeURIComponent(user.id)}&limit=1`
+  );
+  const investigation = Array.isArray(rows) ? rows[0] : null;
+  if (!investigation) return advancedJson(res, 404, { ok: false, error: "INVESTIGATION_NOT_FOUND_FOR_ACCOUNT" });
+
+  // Validate the private object path before touching storage. The path must
+  // belong to this authenticated user and this exact investigation.
+  const objectPath = investigation.deck_object_path;
+  if (objectPath) {
+    const expectedPrefix = `${user.id}/${investigationId}/`;
+    if (typeof objectPath !== "string" || !objectPath.startsWith(expectedPrefix) ||
+        objectPath.includes("..") || objectPath.startsWith("/") || objectPath.includes("\\")) {
+      throw new Error("PRIVATE_DECK_PATH_INVALID");
+    }
+  }
+
+  // Detach the report reference first so the parent row cannot retain a
+  // dangling report_id while the report content is removed.
+  if (investigation.report_id) {
+    await advancedRest(
+      `advanced_investigations?id=eq.${encodeURIComponent(investigationId)}&user_id=eq.${encodeURIComponent(user.id)}`,
+      "PATCH",
+      { report_id: null }
+    );
+  }
+
+  // Preserve payment/accounting history, but unlink it from the deleted
+  // investigation. Do not write optional audit columns that may not exist.
+  await advancedRest(
+    `advanced_payment_intents?investigation_id=eq.${encodeURIComponent(investigationId)}&user_id=eq.${encodeURIComponent(user.id)}`,
+    "PATCH",
+    { investigation_id: null }
+  );
+
+  // Remove report content before its owning investigation record.
+  await advancedRest(
+    `advanced_reports?investigation_id=eq.${encodeURIComponent(investigationId)}&user_id=eq.${encodeURIComponent(user.id)}`,
+    "DELETE"
+  );
+
+  // Delete only the validated private pitch-deck object.
+  if (objectPath) {
+    const base = advancedEnv("SUPABASE_URL").replace(/\/$/, "");
+    const serviceKey = advancedEnv("SUPABASE_SERVICE_ROLE_KEY");
+    const encodedPath = objectPath.split("/").map(encodeURIComponent).join("/");
+    const storageResponse = await fetch(
+      `${base}/storage/v1/object/${ADVANCED_BUCKET}/${encodedPath}`,
+      { method: "DELETE", headers: { apikey: serviceKey, Authorization: `Bearer ${serviceKey}` } }
+    );
+    if (!storageResponse.ok && storageResponse.status !== 404) {
+      throw new Error("PRIVATE_DECK_DELETE_FAILED");
+    }
+  }
+
+  const deleted = await advancedRest(
+    `advanced_investigations?id=eq.${encodeURIComponent(investigationId)}&user_id=eq.${encodeURIComponent(user.id)}`,
+    "DELETE"
+  );
+  if (!Array.isArray(deleted) || deleted.length !== 1) throw new Error("INVESTIGATION_DELETE_COUNT_INVALID");
+
+  return advancedJson(res, 200, {
+    ok: true,
+    deleted: true,
+    investigation_id: investigationId,
+    deleted_items: ["private_pitch_deck_object_if_present", "advanced_report_records", "advanced_investigation_record"],
+    retained_items: ["account", "other_investigations", "payment_and_accounting_records_with_investigation_reference_unlinked"]
+  });
+}
+
 async function processAdvancedFounderSupport(req, res, body) {
   const token = advancedBearer(req);
   if (!token) return advancedJson(res, 401, { ok: false, error: "AUTH_REQUIRED" });
@@ -4032,6 +4114,9 @@ export default async function handler(req, res) {
 
     // Advanced pre-due-diligence is an independent authenticated, paid path.
     // It returns before Standard request normalization or Loop 1–7 state is touched.
+    if (body?.mode === "advanced_manual_delete") {
+      return await processAdvancedManualDelete(req, res, body);
+    }
     if (body?.mode === "advanced_founder_support") {
       return await processAdvancedFounderSupport(req, res, body);
     }
