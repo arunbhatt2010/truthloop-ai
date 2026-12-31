@@ -43,7 +43,7 @@ async function razorpayGet(path, keyId, secret) {
   if (!r.ok) throw new Error('RAZORPAY_LOOKUP_FAILED');
   return data;
 }
-async function supabaseRequest(path, method, serviceKey, body, prefer = 'return=representation') {
+async function supabaseRequest(path, method, serviceKey, body, prefer = 'return=representation', operation = 'supabase_request') {
   const base = requiredEnv('SUPABASE_URL').replace(/\/$/, '');
   const r = await fetch(`${base}/rest/v1/${path}`, {
     method,
@@ -55,8 +55,23 @@ async function supabaseRequest(path, method, serviceKey, body, prefer = 'return=
     },
     ...(body === undefined ? {} : { body: JSON.stringify(body) })
   });
-  const data = await r.json().catch(() => []);
-  if (!r.ok) throw new Error('SUPABASE_PAYMENT_RECORD_ERROR');
+  const responseText = await r.text();
+  let data = [];
+  if (responseText) {
+    try { data = JSON.parse(responseText); }
+    catch { data = []; }
+  }
+  if (!r.ok) {
+    // Keep diagnostics useful without logging request bodies, credentials, or full URLs.
+    const errorCode = typeof data?.code === 'string' ? data.code.slice(0, 80) : 'UNKNOWN';
+    const errorMessage = typeof data?.message === 'string'
+      ? data.message.replace(/[\r\n]+/g, ' ').slice(0, 240)
+      : 'No Supabase error message returned';
+    const errorDetails = typeof data?.details === 'string'
+      ? data.details.replace(/[\r\n]+/g, ' ').slice(0, 160)
+      : '';
+    throw new Error(`SUPABASE_REQUEST_FAILED operation=${operation} status=${r.status} code=${errorCode} message=${errorMessage}${errorDetails ? ` details=${errorDetails}` : ''}`);
+  }
   return data;
 }
 
@@ -96,7 +111,9 @@ async function runRetentionCleanup(req, res) {
       await supabaseRequest(
         `advanced_payment_intents?investigation_id=eq.${encodeURIComponent(item.id)}`,
         'PATCH', serviceKey,
-        { investigation_id: null, deleted_investigation_at: now }
+        { investigation_id: null, deleted_investigation_at: now },
+        'return=representation',
+        'retention_payment_unlink'
       );
       await supabaseRequest(
         `advanced_reports?investigation_id=eq.${encodeURIComponent(item.id)}`,
