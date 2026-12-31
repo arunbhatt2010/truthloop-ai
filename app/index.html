@@ -9798,8 +9798,9 @@ TRUTHLOOP_TEMP_ERUDA_DEBUGGER_END
   $("logoutBtn").addEventListener("click", async () => { await ensureSupabaseClient(); await sb.auth.signOut(); session = null; renderAuth(); $("historyList").textContent = "Log in to view your saved investigations."; status("investigationStatus", "Log in with a verified email to begin."); });
 
   // Production mode: Advanced payment verification is required.
-  // const ADVANCED_TEMPORARY_PAYWALL_BYPASS = true; // temporary test bypass disabled
-  const ADVANCED_TEMPORARY_PAYWALL_BYPASS = true;
+  // Temporary Advanced paywall bypass disabled for production.
+  // const ADVANCED_TEMPORARY_PAYWALL_BYPASS = true;
+  const ADVANCED_TEMPORARY_PAYWALL_BYPASS = false;
   if (ADVANCED_TEMPORARY_PAYWALL_BYPASS) {
     $("paywallCard").querySelector("h2").textContent = "Start Advanced test investigation";
     $("paywallCard").querySelector(".tla-sub").textContent = "Temporary test mode is active. Payment is skipped while the Advanced report and Founder Support features are being tested.";
@@ -10075,22 +10076,44 @@ TRUTHLOOP_TEMP_ERUDA_DEBUGGER_END
       @page{size:A4;margin:16mm}*{box-sizing:border-box}body{font:12px/1.55 Arial,Helvetica,sans-serif;color:#202939;margin:0}h1{font:800 25px/1.2 Georgia,serif;color:#111827}h2{font-size:19px;color:#172554;border-bottom:1px solid #dbe3f0;padding-bottom:6px;margin:24px 0 10px}h3{font-size:16px;color:#312e81;margin:18px 0 8px}h4{font-size:13px;color:#344054;margin:12px 0 5px}p,li{font-size:11px;line-height:1.55}a{color:#2456bf;text-decoration:underline;overflow-wrap:anywhere}.tla-report-cover{background:#f8fafc;border:1px solid #d8dfeb;border-radius:10px;padding:15px;margin:12px 0}.tla-report-meta-grid{display:grid;grid-template-columns:repeat(3,1fr);gap:8px}.tla-report-meta{border:1px solid #dce3ee;border-radius:8px;background:white;padding:9px}.tla-report-meta small{display:block;color:#667085;font-size:9px;text-transform:uppercase}.tla-report-meta strong{font-size:11px;overflow-wrap:anywhere}.tla-report-score{background:#e9f8ef;border:1px solid #a9dfbd;border-radius:8px;padding:9px;margin-top:9px}.tla-report-score strong{font-size:20px}.tla-platforms{margin-top:10px}.tla-platform-chip{display:inline-block;font-size:9px;padding:4px 6px;border:1px solid #dbe3f0;border-radius:20px;margin:3px}.tla-report-content{overflow-wrap:anywhere}.tla-report-content table{width:100%;border-collapse:collapse;font-size:9px;margin:10px 0}.tla-report-content th,.tla-report-content td{border:1px solid #d8dfeb;padding:6px;vertical-align:top}.tla-report-content th{background:#f1f5f9}.tla-action-priority,.tla-roadmap-item{border:1px solid #dce3ee;border-radius:8px;padding:10px;margin:9px 0;break-inside:avoid}.tla-priority-tag{font-size:9px;font-weight:bold;color:#5630a3}.tla-action-roadmap{display:block}.tla-guidance-message{display:none}.report-section{break-before:page}
       </style></head><body><div class="tla-report-cover">${cover}</div><h2>Investigation Findings</h2><div class="tla-report-content">${reportBody}</div><section class="report-section"><h1>Founder Action Plan</h1>${planHtml}</section><script>window.onload=function(){setTimeout(function(){window.focus();window.print();},250)};<\/script></body></html>`;
   }
-  function revealG2ReviewLinkForActiveReport() {
-    if (!activeReportId) return;
-    const link = document.querySelector(`[data-g2-review-report-id="${activeReportId}"]`);
-    if (!link) return;
-    link.hidden = false;
-    link.style.display = "inline-flex";
+  const g2ReviewStateKey = reportId => `truthloop:g2-review:${reportId}`;
+  function revealG2ReviewLink(reportId) {
+    if (!reportId) return;
+    let state = {};
+    try { state = JSON.parse(localStorage.getItem(g2ReviewStateKey(reportId)) || "{}"); } catch {}
+    if (state.clicked) return;
+    try { localStorage.setItem(g2ReviewStateKey(reportId), JSON.stringify({ downloaded: true, clicked: false })); } catch {}
+    const link = document.querySelector(`[data-g2-review-report-id="${reportId}"]`);
+    if (link) { link.hidden = false; link.style.display = "inline-flex"; }
+  }
+  function syncG2ReviewLinks() {
+    document.querySelectorAll("[data-g2-review-report-id]").forEach(link => {
+      const reportId = link.getAttribute("data-g2-review-report-id");
+      let state = {};
+      try { state = JSON.parse(localStorage.getItem(g2ReviewStateKey(reportId)) || "{}"); } catch {}
+      const show = !!state.downloaded && !state.clicked;
+      link.hidden = !show;
+      link.style.display = show ? "inline-flex" : "none";
+      if (!link.dataset.g2Bound) {
+        link.dataset.g2Bound = "1";
+        link.addEventListener("click", () => {
+          try { localStorage.setItem(g2ReviewStateKey(reportId), JSON.stringify({ downloaded: true, clicked: true })); } catch {}
+          link.hidden = true;
+          link.style.display = "none";
+        });
+      }
+    });
   }
   $("downloadReport").addEventListener("click", () => {
     if (!activeReportMarkdown) return;
+    const reportIdForDownload = activeReportId;
     const printWindow = window.open("", "_blank");
     if (!printWindow) { status("investigationStatus", "Allow pop-ups for this site, then select Download report + Action Plan PDF again. In the print dialog choose Save as PDF.", "bad"); return; }
     let reviewLinkRevealed = false;
     const revealOnce = () => {
       if (reviewLinkRevealed) return;
       reviewLinkRevealed = true;
-      revealG2ReviewLinkForActiveReport();
+      revealG2ReviewLink(reportIdForDownload);
     };
     // Android browsers may not consistently fire afterprint. Poll the print
     // window and reveal the G2 link when the user closes it and returns.
@@ -10131,6 +10154,9 @@ TRUTHLOOP_TEMP_ERUDA_DEBUGGER_END
       const resumeLabel = ADVANCED_TEMPORARY_PAYWALL_BYPASS ? "Resume test investigation" : "Resume paid investigation";
       return `<div class="tla-history-item"><div><strong>${escapeHtml(new URL(item.website_url).hostname)}</strong><small>${escapeHtml(historyStatus)} · ${escapeHtml(when)}${escapeHtml(retained)}</small></div><div class="tla-actions">${report ? `<button class="tla-btn tla-secondary" type="button" data-report-id="${escapeHtml(report.id)}">Open report</button>` : testResumable || (item.payment_status === "paid" && ["failed","payment_verified","processing"].includes(item.status)) ? `<button class="tla-btn tla-secondary" type="button" data-retry-id="${escapeHtml(item.id)}">${resumeLabel}</button>` : item.payment_status === "created" && item.status === "ready_for_payment" ? `<button class="tla-btn tla-secondary" type="button" data-resume-payment-id="${escapeHtml(item.id)}">Continue payment</button>` : `<span class="tla-badge">${escapeHtml(item.payment_status)}</span>`}<div style="display:flex;flex-direction:column;align-items:stretch;gap:7px"><button class="tla-btn tla-secondary" type="button" data-delete-investigation-id="${escapeHtml(item.id)}" aria-label="Delete this investigation">Delete</button>${report ? `<a href="https://www.g2.com/products/truthloop-ai/reviews" target="_blank" rel="noopener noreferrer" data-g2-review-report-id="${escapeHtml(report.id)}" hidden style="display:none;align-items:center;justify-content:center;min-height:38px;padding:8px 12px;border:1px solid #64748b;border-radius:9px;background:#172554;color:#fff;text-decoration:none;font-size:12px;font-weight:700;text-align:center">Leave an Honest Review on G2</a>` : ""}</div></div></div>`;
     }).join("");
+    // Restore the per-report review CTA after every history render/refresh.
+    // It stays hidden until PDF download completes, then remains visible until tapped.
+    syncG2ReviewLinks();
     data.forEach(item => {
       const deleteButton = $("historyList").querySelector(`[data-delete-investigation-id="${item.id}"]`);
       if (deleteButton) deleteButton.addEventListener("click", async () => {
