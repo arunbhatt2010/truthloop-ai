@@ -2162,6 +2162,8 @@ body.tl-report-not-ready #starterPatterns {
   }
 }
 </style>
+<style id="tl-hide-froggy-in-advanced-mode">body.tl-advanced-mode #tlFroggyRoot{display:none!important;visibility:hidden!important;pointer-events:none!important}</style>
+
 
 
 <style id="tl-finding-preview-styles">
@@ -9676,7 +9678,7 @@ TRUTHLOOP_TEMP_ERUDA_DEBUGGER_END
   const modeAdvanced = $("tlModeAdvanced");
   let previousBodyOverflow = "";
   let sb = null, advancedInitPromise = null, authListenerBound = false;
-  function closeAdvancedWorkspace(){ if (!advancedWorkspace) return; advancedWorkspace.hidden = true; advancedWorkspace.setAttribute("aria-hidden", "true"); document.body.style.overflow = previousBodyOverflow; window.__tlInvestigationMode = "standard";  $("tlModeStandard")?.classList.add("is-active"); $("tlModeStandard")?.setAttribute("aria-pressed", "true"); $("tlModeAdvanced")?.classList.remove("is-active"); $("tlModeAdvanced")?.setAttribute("aria-pressed", "false"); }
+  function closeAdvancedWorkspace(){ if (!advancedWorkspace) return; advancedWorkspace.hidden = true; advancedWorkspace.setAttribute("aria-hidden", "true"); document.body.style.overflow = previousBodyOverflow; document.body.classList.remove("tl-advanced-mode"); window.__tlInvestigationMode = "standard";  $("tlModeStandard")?.classList.add("is-active"); $("tlModeStandard")?.setAttribute("aria-pressed", "true"); $("tlModeAdvanced")?.classList.remove("is-active"); $("tlModeAdvanced")?.setAttribute("aria-pressed", "false"); }
   async function loadSupabaseSdk(){
     if (window.supabase?.createClient) return;
     if (window.__tlSupabaseSdkPromise) return window.__tlSupabaseSdkPromise;
@@ -9723,7 +9725,7 @@ TRUTHLOOP_TEMP_ERUDA_DEBUGGER_END
     document.body.style.overflow="hidden";
     advancedWorkspace.hidden=false;
     advancedWorkspace.setAttribute("aria-hidden","false");
-    window.__tlInvestigationMode="advanced";
+    window.__tlInvestigationMode="advanced"; document.body.classList.add("tl-advanced-mode");
     $("tlModeAdvanced")?.classList.add("is-active"); $("tlModeAdvanced")?.setAttribute("aria-pressed","true");
     $("tlModeStandard")?.classList.remove("is-active"); $("tlModeStandard")?.setAttribute("aria-pressed","false");
     document.getElementById("tlAdvancedClose")?.focus();
@@ -9797,7 +9799,7 @@ TRUTHLOOP_TEMP_ERUDA_DEBUGGER_END
 
   // Production mode: Advanced payment verification is required.
   // const ADVANCED_TEMPORARY_PAYWALL_BYPASS = true; // temporary test bypass disabled
-  const ADVANCED_TEMPORARY_PAYWALL_BYPASS = false;
+  const ADVANCED_TEMPORARY_PAYWALL_BYPASS = true;
   if (ADVANCED_TEMPORARY_PAYWALL_BYPASS) {
     $("paywallCard").querySelector("h2").textContent = "Start Advanced test investigation";
     $("paywallCard").querySelector(".tla-sub").textContent = "Temporary test mode is active. Payment is skipped while the Advanced report and Founder Support features are being tested.";
@@ -10073,10 +10075,28 @@ TRUTHLOOP_TEMP_ERUDA_DEBUGGER_END
       @page{size:A4;margin:16mm}*{box-sizing:border-box}body{font:12px/1.55 Arial,Helvetica,sans-serif;color:#202939;margin:0}h1{font:800 25px/1.2 Georgia,serif;color:#111827}h2{font-size:19px;color:#172554;border-bottom:1px solid #dbe3f0;padding-bottom:6px;margin:24px 0 10px}h3{font-size:16px;color:#312e81;margin:18px 0 8px}h4{font-size:13px;color:#344054;margin:12px 0 5px}p,li{font-size:11px;line-height:1.55}a{color:#2456bf;text-decoration:underline;overflow-wrap:anywhere}.tla-report-cover{background:#f8fafc;border:1px solid #d8dfeb;border-radius:10px;padding:15px;margin:12px 0}.tla-report-meta-grid{display:grid;grid-template-columns:repeat(3,1fr);gap:8px}.tla-report-meta{border:1px solid #dce3ee;border-radius:8px;background:white;padding:9px}.tla-report-meta small{display:block;color:#667085;font-size:9px;text-transform:uppercase}.tla-report-meta strong{font-size:11px;overflow-wrap:anywhere}.tla-report-score{background:#e9f8ef;border:1px solid #a9dfbd;border-radius:8px;padding:9px;margin-top:9px}.tla-report-score strong{font-size:20px}.tla-platforms{margin-top:10px}.tla-platform-chip{display:inline-block;font-size:9px;padding:4px 6px;border:1px solid #dbe3f0;border-radius:20px;margin:3px}.tla-report-content{overflow-wrap:anywhere}.tla-report-content table{width:100%;border-collapse:collapse;font-size:9px;margin:10px 0}.tla-report-content th,.tla-report-content td{border:1px solid #d8dfeb;padding:6px;vertical-align:top}.tla-report-content th{background:#f1f5f9}.tla-action-priority,.tla-roadmap-item{border:1px solid #dce3ee;border-radius:8px;padding:10px;margin:9px 0;break-inside:avoid}.tla-priority-tag{font-size:9px;font-weight:bold;color:#5630a3}.tla-action-roadmap{display:block}.tla-guidance-message{display:none}.report-section{break-before:page}
       </style></head><body><div class="tla-report-cover">${cover}</div><h2>Investigation Findings</h2><div class="tla-report-content">${reportBody}</div><section class="report-section"><h1>Founder Action Plan</h1>${planHtml}</section><script>window.onload=function(){setTimeout(function(){window.focus();window.print();},250)};<\/script></body></html>`;
   }
+  let advancedReviewShown = false;
+  function showAdvancedReviewRequest() {
+    if (advancedReviewShown || document.getElementById("tlAdvancedReviewPrompt")) return;
+    advancedReviewShown = true;
+    const overlay = document.createElement("div");
+    overlay.id = "tlAdvancedReviewPrompt";
+    overlay.setAttribute("role", "dialog");
+    overlay.setAttribute("aria-modal", "true");
+    overlay.setAttribute("aria-labelledby", "tlAdvancedReviewTitle");
+    overlay.style.cssText = "position:fixed;inset:0;z-index:2147482500;background:rgba(0,0,0,.72);display:flex;align-items:center;justify-content:center;padding:18px";
+    overlay.innerHTML = `<div style="width:min(460px,100%);background:#111827;color:#f8fafc;border:1px solid #475569;border-radius:16px;padding:22px;box-shadow:0 20px 60px #0009"><h2 id="tlAdvancedReviewTitle" style="margin:0 0 9px;font-size:21px">Your honest feedback helps.</h2><p style="margin:0 0 16px;color:#cbd5e1;font-size:14px;line-height:1.55">If you have a moment, share your honest experience with TruthLoop AI. Positive, mixed or negative feedback is entirely your choice. No rating is expected.</p><p style="margin:0 0 14px;color:#cbd5e1;font-size:13px">TruthLoop AI’s G2 and Capterra review links will appear here once its official product listings are available. We will never filter feedback by rating or ask you to leave a positive review.</p><div style="display:flex;flex-wrap:wrap;gap:9px"><button type="button" class="tla-btn tla-secondary" id="tlAdvancedReviewLater">Maybe later</button></div></div>`;
+    document.body.appendChild(overlay);
+    overlay.querySelector("#tlAdvancedReviewLater").addEventListener("click", () => overlay.remove());
+    overlay.addEventListener("click", event => { if (event.target === overlay) overlay.remove(); });
+  }
   $("downloadReport").addEventListener("click", () => {
     if (!activeReportMarkdown) return;
     const printWindow = window.open("", "_blank");
     if (!printWindow) { status("investigationStatus", "Allow pop-ups for this site, then select Download report + Action Plan PDF again. In the print dialog choose Save as PDF.", "bad"); return; }
+    printWindow.addEventListener("afterprint", () => {
+      setTimeout(showAdvancedReviewRequest, 250);
+    }, { once: true });
     printWindow.document.open();
     printWindow.document.write(buildPrintDocument());
     printWindow.document.close();
@@ -10095,9 +10115,31 @@ TRUTHLOOP_TEMP_ERUDA_DEBUGGER_END
       const testStateLabels = { ready_for_payment: "ready to run", payment_verified: "ready to run", processing: "processing", failed: "failed · retry available" };
       const historyStatus = testResumable ? `test mode · payment skipped · ${testStateLabels[item.status] || item.status}` : item.status.replace(/_/g," ");
       const resumeLabel = ADVANCED_TEMPORARY_PAYWALL_BYPASS ? "Resume test investigation" : "Resume paid investigation";
-      return `<div class="tla-history-item"><div><strong>${escapeHtml(new URL(item.website_url).hostname)}</strong><small>${escapeHtml(historyStatus)} · ${escapeHtml(when)}${escapeHtml(retained)}</small></div><div class="tla-actions">${report ? `<button class="tla-btn tla-secondary" type="button" data-report-id="${escapeHtml(report.id)}">Open report</button>` : testResumable || (item.payment_status === "paid" && ["failed","payment_verified","processing"].includes(item.status)) ? `<button class="tla-btn tla-secondary" type="button" data-retry-id="${escapeHtml(item.id)}">${resumeLabel}</button>` : item.payment_status === "created" && item.status === "ready_for_payment" ? `<button class="tla-btn tla-secondary" type="button" data-resume-payment-id="${escapeHtml(item.id)}">Continue payment</button>` : `<span class="tla-badge">${escapeHtml(item.payment_status)}</span>`}</div></div>`;
+      return `<div class="tla-history-item"><div><strong>${escapeHtml(new URL(item.website_url).hostname)}</strong><small>${escapeHtml(historyStatus)} · ${escapeHtml(when)}${escapeHtml(retained)}</small></div><div class="tla-actions">${report ? `<button class="tla-btn tla-secondary" type="button" data-report-id="${escapeHtml(report.id)}">Open report</button>` : testResumable || (item.payment_status === "paid" && ["failed","payment_verified","processing"].includes(item.status)) ? `<button class="tla-btn tla-secondary" type="button" data-retry-id="${escapeHtml(item.id)}">${resumeLabel}</button>` : item.payment_status === "created" && item.status === "ready_for_payment" ? `<button class="tla-btn tla-secondary" type="button" data-resume-payment-id="${escapeHtml(item.id)}">Continue payment</button>` : `<span class="tla-badge">${escapeHtml(item.payment_status)}</span>`}<button class="tla-btn tla-secondary" type="button" data-delete-investigation-id="${escapeHtml(item.id)}" aria-label="Delete this investigation">Delete</button></div></div>`;
     }).join("");
     data.forEach(item => {
+      const deleteButton = $("historyList").querySelector(`[data-delete-investigation-id="${item.id}"]`);
+      if (deleteButton) deleteButton.addEventListener("click", async () => {
+        const host = new URL(item.website_url).hostname;
+        if (!window.confirm(`Delete this investigation for ${host}? Its saved report, uploaded pitch deck and associated active investigation data will be deleted. Your account and other investigations will remain. This cannot be undone.`)) return;
+        setBusy(deleteButton, true, "Deleting…");
+        try {
+          const current = (await sb.auth.getSession()).data.session;
+          if (!current?.access_token) throw new Error("Your session expired. Log in again and retry.");
+          const response = await fetch("/api/advanced-delete", { method: "POST", headers: { "Content-Type": "application/json", Authorization: `Bearer ${current.access_token}` }, body: JSON.stringify({ investigation_id: item.id }) });
+          const payload = await response.json().catch(() => ({}));
+          if (!response.ok || !payload.ok) throw new Error(payload.message || payload.error || "Deletion could not be completed.");
+          if (activeReportId && (Array.isArray(item.advanced_reports) ? item.advanced_reports[0]?.id : item.advanced_reports?.id) === activeReportId) {
+            activeReportId = ""; activeReportMarkdown = ""; activeReportJson = {}; activeFounderSupport = {};
+            $("reportCard").classList.add("tla-hidden");
+          }
+          await loadHistory();
+          status("investigationStatus", "Investigation and its active stored data have been deleted.", "good");
+        } catch (error) {
+          status("investigationStatus", error.message || "Deletion failed. Your investigation has not been confirmed as deleted; please retry.", "bad");
+          setBusy(deleteButton, false, "Delete");
+        }
+      });
       const report = Array.isArray(item.advanced_reports) ? item.advanced_reports[0] : item.advanced_reports;
       if (report) { const button = $("historyList").querySelector(`[data-report-id="${report.id}"]`); if (button) button.addEventListener("click", () => showReport(report)); }
       const retry = $("historyList").querySelector(`[data-retry-id="${item.id}"]`); if (retry) retry.addEventListener("click", async () => { setBusy(retry, true, "Resuming…"); try { await runPaidInvestigation(item.id); } catch (error) { status("investigationStatus", (ADVANCED_TEMPORARY_PAYWALL_BYPASS ? "Test-mode investigation needs attention. " : "Payment is already recorded. ") + (error.message || "Processing failed; you can retry."), "bad"); } finally { setBusy(retry, false, ADVANCED_TEMPORARY_PAYWALL_BYPASS ? "Resume test investigation" : "Resume paid investigation"); } });
