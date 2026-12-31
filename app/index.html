@@ -10166,7 +10166,7 @@ TRUTHLOOP_TEMP_ERUDA_DEBUGGER_END
         try {
           const current = (await sb.auth.getSession()).data.session;
           if (!current?.access_token) throw new Error("Your session expired. Log in again and retry.");
-          const response = await fetch("/api/advanced-delete", { method: "POST", headers: { "Content-Type": "application/json", Authorization: `Bearer ${current.access_token}` }, body: JSON.stringify({ investigation_id: item.id }) });
+          const response = await fetch("/api/chat", { method: "POST", headers: { "Content-Type": "application/json", Authorization: `Bearer ${current.access_token}` }, body: JSON.stringify({ mode: "advanced_manual_delete", investigation_id: item.id }) });
           const payload = await response.json().catch(() => ({}));
           if (!response.ok || !payload.ok) throw new Error(payload.message || payload.error || "Deletion could not be completed.");
           if (activeReportId && (Array.isArray(item.advanced_reports) ? item.advanced_reports[0]?.id : item.advanced_reports?.id) === activeReportId) {
