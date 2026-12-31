@@ -40,7 +40,7 @@ const ADVANCED_BUCKET = "truthloop-advanced-private";
 const ADVANCED_ALLOWED_ORIGINS = new Set(["https://truthloop.in", "https://www.truthloop.in"]);
 // Production mode: temporary Advanced paywall bypass is disabled.
 // const ADVANCED_TEMPORARY_PAYWALL_BYPASS = true;
-const ADVANCED_TEMPORARY_PAYWALL_BYPASS = false;
+const ADVANCED_TEMPORARY_PAYWALL_BYPASS = true;
 
 function advancedJson(res, status, payload) {
   return res.status(status).json(payload);
