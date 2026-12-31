@@ -10094,9 +10094,22 @@ TRUTHLOOP_TEMP_ERUDA_DEBUGGER_END
     if (!activeReportMarkdown) return;
     const printWindow = window.open("", "_blank");
     if (!printWindow) { status("investigationStatus", "Allow pop-ups for this site, then select Download report + Action Plan PDF again. In the print dialog choose Save as PDF.", "bad"); return; }
-    printWindow.addEventListener("afterprint", () => {
-      setTimeout(showAdvancedReviewRequest, 250);
-    }, { once: true });
+    let reviewPromptScheduled = false;
+    const scheduleAdvancedReviewPrompt = () => {
+      if (reviewPromptScheduled) return;
+      reviewPromptScheduled = true;
+      setTimeout(showAdvancedReviewRequest, 350);
+    };
+    // Desktop browsers usually fire afterprint. Android browsers may instead
+    // return focus to the app or close the print popup without a reliable event.
+    printWindow.addEventListener("afterprint", scheduleAdvancedReviewPrompt, { once: true });
+    printWindow.addEventListener("pagehide", scheduleAdvancedReviewPrompt, { once: true });
+    const handleReturnFromPrint = () => {
+      if (!printWindow.closed && document.visibilityState !== "visible") return;
+      if (printWindow.closed) scheduleAdvancedReviewPrompt();
+    };
+    window.addEventListener("focus", handleReturnFromPrint, { once: true });
+    document.addEventListener("visibilitychange", handleReturnFromPrint, { once: true });
     printWindow.document.open();
     printWindow.document.write(buildPrintDocument());
     printWindow.document.close();
