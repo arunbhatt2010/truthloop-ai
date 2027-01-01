@@ -225,4 +225,10 @@
     <ns0:changefreq>monthly</ns0:changefreq>
     <ns0:priority>0.8</ns0:priority>
 </ns0:url>
-<ns0:url><ns0:loc>https://truthloop.in/pre-due-diligence-founder-company-investigation.html</ns0:loc><ns0:lastmod>2026-12-18</ns0:lastmod><ns0:changefreq>monthly</ns0:changefreq><ns0:priority>0.90</ns0:priority></ns0:url></ns0:urlset>
+<ns0:url><ns0:loc>https://truthloop.in/pre-due-diligence-founder-company-investigation.html</ns0:loc><ns0:lastmod>2026-12-18</ns0:lastmod><ns0:changefreq>monthly</ns0:changefreq><ns0:priority>0.90</ns0:priority></ns0:url><ns0:url>
+  <ns0:loc>https://truthloop.in/TruthLoop_AI_Featured_Article.html</ns0:loc>
+  <ns0:lastmod>2027-01-01</ns0:lastmod>
+  <ns0:changefreq>monthly</ns0:changefreq>
+  <ns0:priority>0.90</ns0:priority>
+</ns0:url>
+</ns0:urlset>
