@@ -2956,14 +2956,16 @@ START NEW PATTERN
     <div id="tlLoop7BridgeMount">
       <div id="loop7EntryBridge" class="tl-direct-bridge">
         <div class="tl-direct-brand">TRUTHLOOP AI · FOUNDER &amp; COMPANY INVESTIGATION</div>
-        <h2 class="tl-direct-title">Before You Approach Investors, <span class="tl-direct-title-accent">Check Your Fundraising Readiness.</span></h2>        <section id="tlModeSelector" aria-label="Choose investigation mode">
+        <h2 class="tl-direct-title">Before You Approach Investors, <span class="tl-direct-title-accent">Check Your Fundraising Readiness.</span></h2>
+        <p class="tl-direct-subtitle">See what public evidence reveals about your founder or company. Identify gaps and inconsistencies before investors, customers or partners do.</p>
+        <section id="tlModeSelector" aria-label="Choose investigation mode">
           <div class="tl-mode-selector-label">CHOOSE YOUR INVESTIGATION MODE</div>
           <div class="tl-mode-options" role="group" aria-label="Investigation mode">
             <button id="tlModeStandard" class="tl-mode-choice tl-mode-standard is-active" type="button" aria-pressed="true">
               <span class="tl-mode-choice-tag">STANDARD</span>
               <span class="tl-mode-access">NO SIGNUP</span>
               <strong>Standard Investigation</strong>
-              <small>Investigate a founder or company using its public website. Review public evidence, patterns, inconsistencies and risk signals. No account required.</small>
+              <small>Examine a founder or company through its public website. Connect available evidence to identify patterns, inconsistencies and risk signals, and see where stronger verification is needed. No account required.</small>
               <span class="tl-mode-choice-state">CURRENT MODE</span>
             </button>
             <button id="tlModeAdvanced" class="tl-mode-choice tl-mode-advanced" type="button" aria-pressed="false">
@@ -5802,6 +5804,7 @@ return `
   ${directMode ? `
     <div class="tl-direct-brand">TRUTHLOOP AI · FOUNDER &amp; COMPANY INVESTIGATION</div>
     <h2 class="tl-direct-title">Before You Approach Investors, <span class="tl-direct-title-accent">Check Your Fundraising Readiness. </span></h2>
+    <p class="tl-direct-subtitle">See what public evidence reveals about your founder or company. Identify gaps and inconsistencies before investors, customers or partners do.</p>
     <section id="tlModeSelector" aria-label="Choose investigation mode">
       <div class="tl-mode-selector-label">CHOOSE YOUR INVESTIGATION MODE</div>
       <div class="tl-mode-options" role="group" aria-label="Investigation mode">
@@ -5809,7 +5812,7 @@ return `
           <span class="tl-mode-choice-tag">STANDARD</span>
               <span class="tl-mode-access">NO SIGNUP</span>
           <strong>Standard Investigation</strong>
-          <small>Investigate a founder or company using its public website. Review public evidence, patterns, inconsistencies and risk signals. No account required.</small>
+          <small>Examine a founder or company through its public website. Connect available evidence to identify patterns, inconsistencies and risk signals, and see where stronger verification is needed. No account required.</small>
           <span class="tl-mode-choice-state">CURRENT MODE</span>
         </button>
         <button id="tlModeAdvanced" class="tl-mode-choice tl-mode-advanced" type="button" aria-pressed="false">
@@ -10300,3 +10303,14 @@ TRUTHLOOP_TEMP_ERUDA_DEBUGGER_END
 </style>
 </body>    
   </html>
+
+<style id="tl-direct-subtitle-update">
+  #loop7EntryBridge .tl-direct-subtitle{
+    max-width:780px;margin:-8px auto 22px;padding:0 4px;
+    color:#cbd5e1;font-size:clamp(13px,1.35vw,16px);
+    line-height:1.55;font-weight:500;text-align:center;
+  }
+  @media(max-width:520px){
+    #loop7EntryBridge .tl-direct-subtitle{font-size:12px;line-height:1.5;margin:-8px auto 16px;padding:0 2px;}
+  }
+</style>
